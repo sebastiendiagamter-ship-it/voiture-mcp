@@ -689,10 +689,11 @@
     }
     const start = new Date(next.start);
     const today = dayLabel(start) === "Aujourd'hui";
-    $("home-next-time").textContent = today ? hm(start) : start.toLocaleDateString("fr-FR", { weekday: "short" });
+    $("home-next-time").textContent = hm(start);
     const where = (next.place || next.title || "").split(",").map((part) => part.trim()).filter(Boolean);
     const town = (where.length > 1 ? where[where.length - 1] : where[0] || "").replace(/^\d{5}\s*/, "");
-    $("home-next-label").textContent = today ? `RDV · ${town || "aujourd'hui"}` : `RDV · ${hm(start)} ${town}`.trim();
+    const day = today ? "" : ` ${start.toLocaleDateString("fr-FR", { weekday: "short" })}`;
+    $("home-next-label").textContent = town ? `RDV${day} · ${town}` : `RDV${day}`;
   }
 
   function renderNext(events) {
@@ -1067,6 +1068,62 @@
     if (!response.ok) throw new Error("Le serveur a refusé la photo.");
     return response;
   }
+
+  // Sets the photo on the socle by what it shows, not by its frame: the opaque
+  // pixels' box is measured once, then scaled to 84 % of the scene's width (or
+  // less, to fit its height) with its lowest point on the socle's centre line.
+  // The scene is 390 × 202 units; the socle's centre is 146 units down.
+  function placePhoto(img) {
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    if (!nw || !nh) return;
+    const scale = Math.min(1, 300 / nw);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(nw * scale));
+    canvas.height = Math.max(1, Math.round(nh * scale));
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let x0 = width;
+    let y0 = height;
+    let x1 = -1;
+    let y1 = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 3] > 160) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+    }
+    if (x1 < 0) {
+      x0 = 0;
+      y0 = 0;
+      x1 = width - 1;
+      y1 = height - 1;
+    }
+    const fx0 = x0 / width;
+    const fx1 = (x1 + 1) / width;
+    const fy0 = y0 / height;
+    const fy1 = (y1 + 1) / height;
+    const sceneW = 390;
+    const sceneH = 202;
+    const bottom = 150;
+    const contentRatio = ((fy1 - fy0) * nh) / ((fx1 - fx0) * nw);
+    const contentW = Math.min(sceneW * 0.84, (bottom - 4) / contentRatio);
+    const imgW = contentW / (fx1 - fx0);
+    const imgH = (imgW * nh) / nw;
+    const left = (sceneW - contentW) / 2 - fx0 * imgW;
+    const top = bottom - fy1 * imgH;
+    img.style.width = `${((imgW / sceneW) * 100).toFixed(2)}%`;
+    img.style.left = `${((left / sceneW) * 100).toFixed(2)}%`;
+    img.style.top = `${((top / sceneH) * 100).toFixed(2)}%`;
+    img.style.bottom = "auto";
+  }
+
+  $("carphoto").addEventListener("load", () => placePhoto($("carphoto")));
 
   function showPhoto(blob) {
     if (photo.url) URL.revokeObjectURL(photo.url);
