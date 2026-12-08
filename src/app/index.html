@@ -159,6 +159,14 @@ a.btn{display:block;color:inherit;text-decoration:none}
 .rdv-p{color:var(--mute);font-size:13px;line-height:1.3;margin-top:2px}
 .tag-perso{display:inline-block;vertical-align:2px;margin-right:6px;padding:1px 7px;border-radius:99px;border:1px solid #6d8bd6;color:#a9c0ff;font:600 11px/1.5 Barlow,sans-serif;letter-spacing:.3px}
 .home-edit{background:none;border:0;padding:6px 0;color:var(--accent-ink);font:500 14px/1.3 Barlow,sans-serif;align-self:flex-start;min-height:44px}
+.route-days{margin-bottom:6px;overflow-x:auto;grid-auto-columns:max-content}
+.seg.route-days button{white-space:nowrap;padding:9px 12px}
+.route-stop{display:flex;align-items:flex-start;gap:12px;padding:10px 2px;border-top:1px solid var(--line);cursor:pointer}
+.route-stop input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--accent);flex:none}
+.route-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.route-title{font-weight:600;font-size:15px;line-height:1.25}
+.route-place{color:var(--mute);font-size:13px;line-height:1.3}
+.route-buttons{grid-template-columns:2fr 1fr}
 .rdv-go{width:44px;height:44px;border-radius:22px;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;color:var(--accent-ink);flex:none}
 @media (prefers-reduced-motion:reduce){.icon-btn.spin{animation:none}.gauge #gaugefill,.tile,.round .ico,.toast,.switch,.switch::after{transition:none}}
 </style>
@@ -201,6 +209,8 @@ a.btn{display:block;color:inherit;text-decoration:none}
 <section class="view" id="v-trips">
   <h2 style="margin-top:14px">Prochain rendez-vous</h2>
   <div class="card next" id="trip-next"><p class="empty">Chargement de l'agenda…</p></div>
+  <h2>Composer un trajet</h2>
+  <div class="card next" id="route-card"><p class="empty">Chargement de l'agenda…</p></div>
   <h2>Retour à la maison</h2>
   <div class="card next" id="home-card"><p class="empty">Chargement…</p></div>
   <h2>Ma voiture</h2>
