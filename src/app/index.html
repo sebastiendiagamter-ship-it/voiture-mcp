@@ -207,6 +207,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .map-tiles img{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.4)}
 .map-car{position:absolute;left:0;top:0;width:34px;height:34px;pointer-events:none;filter:drop-shadow(0 0 10px var(--accent))}
 .map-car[hidden],.map-empty[hidden]{display:none}
+#upd-install[hidden],#upd-cancel[hidden],#upd-note[hidden]{display:none}
 .map-empty{position:absolute;inset:auto 16px 45% 16px;text-align:center;color:var(--mute)}
 .map-btn{position:absolute;right:12px;top:12px;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--card2);border:1px solid var(--edge);color:var(--ink)}
 .map-zoom{position:absolute;right:12px;top:68px;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;background:var(--card2);border:1px solid var(--edge)}
@@ -312,7 +313,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 <section class="view show" id="v-home">
   <div class="stats" aria-live="polite">
     <div><p class="stat-big" id="range">— km</p><p class="lab-acc">Autonomie</p></div>
-    <div class="r"><p class="stat-big" id="home-next-time">--:--</p><p class="lab-amb" id="home-next-label">Prochain rendez-vous</p></div>
+    <div class="r"><p class="stat-big" id="home-batt">-- %</p><p class="lab-acc">Batterie</p></div>
   </div>
   <div class="scene">
     <svg class="scene-art" viewBox="0 90 390 202" aria-hidden="true">
@@ -576,10 +577,10 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 <section class="view" id="v-vehicle">
   <h2 style="margin-top:14px">Mise à jour logicielle</h2>
   <div class="card">
-    <div class="d" id="upd-desc" style="margin-bottom:8px">—</div>
-    <div class="two" style="margin-top:0"><button type="button" class="btn" data-run="updNight" data-confirm>Installer à 2 h</button><button type="button" class="btn primary" data-run="updNow" data-confirm>Installer maintenant</button></div>
-    <button type="button" class="btn wide" data-run="updCancel" data-confirm>Annuler l'installation programmée</button>
-    <p class="small">La voiture ne peut pas rouler pendant l'installation (environ 45 min).</p>
+    <div class="d" id="upd-desc">—</div>
+    <div class="two" id="upd-install" style="margin-top:0" hidden><button type="button" class="btn" data-run="updNight" data-confirm>Installer à 2 h</button><button type="button" class="btn primary" data-run="updNow" data-confirm>Installer maintenant</button></div>
+    <button type="button" class="btn wide" id="upd-cancel" data-run="updCancel" data-confirm hidden>Annuler l'installation programmée</button>
+    <p class="small" id="upd-note" hidden>La voiture ne peut pas rouler pendant l'installation (environ 45 min).</p>
   </div>
   <h2>Pneus</h2>
   <div class="card"><div class="tires"><div><small>Avant gauche</small><b id="tp-fl">—</b></div><div><small>Avant droit</small><b id="tp-fr">—</b></div><div><small>Arrière gauche</small><b id="tp-rl">—</b></div><div><small>Arrière droit</small><b id="tp-rr">—</b></div></div><p class="small" id="tires-rec"></p></div>

@@ -192,6 +192,7 @@
     // Accueil
     $("battery").textContent = num(c.battery_level) ? String(c.battery_level) : "--";
     $("range").textContent = km(c.battery_range);
+    $("home-batt").textContent = num(c.battery_level) ? `${c.battery_level} %` : "-- %";
     const level = Math.max(0, Math.min(100, c.battery_level || 0));
     $("scene-batt").classList.toggle("low", num(c.battery_level) && level <= 20);
     $("climit-fill").style.width = `${level}%`;
@@ -388,6 +389,13 @@
       upd.version && upd.version.trim()
         ? `Version ${upd.version.trim()} : ${updateText(upd)}.`
         : `Logiciel à jour (${String(v.car_version || "—").split(" ")[0]}).`;
+    // Only offer to install when Tesla says an update is ready, and to cancel
+    // only when one is scheduled.
+    const canInstall = upd.status === "available" || upd.status === "scheduled";
+    $("upd-install").hidden = !canInstall;
+    $("upd-note").hidden = !canInstall;
+    $("upd-cancel").hidden = upd.status !== "scheduled";
+    $("upd-desc").style.marginBottom = canInstall ? "8px" : "0";
   }
 
   async function refresh(quiet = false) {
@@ -709,23 +717,11 @@
   const NAV_ICON = "M3 11l18-8-8 18-2-8z";
   const mapsLink = (place) => `https://maps.apple.com/?daddr=${encodeURIComponent(place)}`;
 
-  // The home tab's right-hand figure: the next appointment's time and place.
+  // The Trajets menu row shows the next appointment.
   function renderHomeNext(next) {
     $("m-trips").textContent = next
       ? `${dayLabel(new Date(next.start))} · ${hm(new Date(next.start))} · ${next.title || next.place || "Rendez-vous"}`
       : "Agenda et itinéraires";
-    if (!next) {
-      $("home-next-time").textContent = "--:--";
-      $("home-next-label").textContent = "Pas de rendez-vous";
-      return;
-    }
-    const start = new Date(next.start);
-    const today = dayLabel(start) === "Aujourd'hui";
-    $("home-next-time").textContent = hm(start);
-    const where = (next.place || next.title || "").split(",").map((part) => part.trim()).filter(Boolean);
-    const town = (where.length > 1 ? where[where.length - 1] : where[0] || "").replace(/^\d{5}\s*/, "");
-    const day = today ? "" : ` ${start.toLocaleDateString("fr-FR", { weekday: "short" })}`;
-    $("home-next-label").textContent = town ? `RDV${day} · ${town}` : `RDV${day}`;
   }
 
   function renderNext(events) {
