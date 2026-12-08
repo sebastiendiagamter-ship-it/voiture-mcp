@@ -243,11 +243,30 @@
     if (v.ft) open.push("coffre avant");
     if (open.length) notes.append(el("div", "note red", `Ouvert : ${open.join(", ")}.`));
     if (TIRES.some((t) => v[`tpms_soft_warning_${t}`] || v[`tpms_hard_warning_${t}`])) {
-      notes.append(el("div", "note amber", "Pression des pneus trop basse : détails dans l'onglet Plus."));
+      notes.append(el("div", "note amber", "Pression des pneus trop basse : détails dans Véhicule."));
     }
     if (upd.status && upd.version && upd.version.trim()) {
       notes.append(el("div", "note blue", `Mise à jour ${upd.version.trim()} : ${updateText(upd)}.`));
     }
+
+    // Menu lines, like the car's app: the live state under each title.
+    $("m-climate").textContent = k.is_climate_on
+      ? `En marche · ${deg(k.driver_temp_setting)}`
+      : num(k.inside_temp)
+        ? `Intérieur ${deg(k.inside_temp)}`
+        : "Arrêtée";
+    $("m-charge").textContent = num(c.battery_level) ? `${c.battery_level} % · ${chargeText}` : chargeText;
+    const guard = [v.locked === true ? "Verrouillée" : v.locked === false ? "Déverrouillée" : ""];
+    if (v.sentry_mode) guard.push("Sentinelle activée");
+    $("m-security").textContent = guard.filter(Boolean).join(" · ") || "—";
+    $("m-security").classList.toggle("warn", v.locked === false);
+    const tiresLow = TIRES.some((t) => v[`tpms_soft_warning_${t}`] || v[`tpms_hard_warning_${t}`]);
+    $("m-vehicle").textContent = tiresLow
+      ? "Pression des pneus basse"
+      : v.car_version
+        ? `Logiciel ${String(v.car_version).split(" ")[0]}`
+        : "Logiciel, pneus, alertes";
+    $("m-vehicle").classList.toggle("warn", tiresLow);
 
     setTile("climate", k.is_climate_on);
     setLabel("climate", k.is_climate_on ? "Couper la clim" : "Climatisation");
@@ -321,6 +340,9 @@
     $("now-title").textContent = m.now_playing_title || "—";
     $("now-src").textContent =
       [m.now_playing_station, m.now_playing_artist].filter(Boolean).join(" · ") || "Rien en lecture";
+    $("m-media").textContent =
+      [m.now_playing_title, m.now_playing_station || m.now_playing_artist].filter(Boolean).join(" · ") ||
+      "Rien en lecture";
     if (num(m.audio_volume) && notFocused("vol-in")) {
       const vol = Math.min(10, Math.round(m.audio_volume * 2) / 2);
       $("vol-in").value = String(vol);
@@ -682,6 +704,9 @@
 
   // The home tab's right-hand figure: the next appointment's time and place.
   function renderHomeNext(next) {
+    $("m-trips").textContent = next
+      ? `${dayLabel(new Date(next.start))} · ${hm(new Date(next.start))} · ${next.title || next.place || "Rendez-vous"}`
+      : "Agenda et itinéraires";
     if (!next) {
       $("home-next-time").textContent = "--:--";
       $("home-next-label").textContent = "Pas de rendez-vous";
@@ -1340,7 +1365,7 @@
           home.address = "";
         }
       }
-      if (!home.address) throw new Error("Enregistrez d'abord l'adresse de la maison dans l'onglet Trajets.");
+      if (!home.address) throw new Error("Enregistrez d'abord l'adresse de la maison dans Trajets.");
       await command("tesla_navigation_send_destination", { destination: home.address });
       return "Itinéraire vers la maison envoyé à la voiture.";
     },
@@ -2105,28 +2130,58 @@
     $("vol-out").textContent = String($("vol-in").value).replace(".", ",");
   });
 
-  const TAB_TITLES = { home: "Statut", trips: "Trajets", climate: "Climat", charge: "Recharge", more: "Plus" };
+  // One home page with a menu; each row opens its page, like the car's own
+  // app. Pages go through the history, so the back button and the iPhone's
+  // swipe back both return home.
+  const PAGE_TITLES = {
+    home: "Statut",
+    trips: "Trajets",
+    climate: "Climatisation",
+    charge: "Recharge",
+    media: "Média",
+    security: "Sécurité",
+    vehicle: "Véhicule",
+    settings: "Réglages",
+  };
   setDial();
 
-  function showTab(name) {
-    $("tabtitle").textContent = TAB_TITLES[name] || "";
-    for (const t of document.querySelectorAll("[data-tab]")) t.classList.toggle("sel", t.dataset.tab === name);
-    for (const view of document.querySelectorAll(".view")) view.classList.toggle("show", view.id === `v-${name}`);
+  function showPage(name) {
+    const page = PAGE_TITLES[name] ? name : "home";
+    $("tabtitle").textContent = PAGE_TITLES[page];
+    $("back").hidden = page === "home";
+    $("refresh").hidden = page !== "home";
+    for (const view of document.querySelectorAll(".view")) {
+      const shown = view.id === `v-${page}`;
+      view.classList.toggle("show", shown);
+      view.classList.toggle("slide", shown && page !== "home");
+    }
     disarm();
     window.scrollTo(0, 0);
-    if (name === "trips") {
+    if (page === "trips") {
       loadHome();
       loadAgenda(false);
     }
-    if (name === "more") loadWatch();
+    if (page === "settings") loadWatch();
   }
-  for (const tab of document.querySelectorAll("[data-tab]")) {
-    tab.addEventListener("click", () => showTab(tab.dataset.tab));
+
+  function openPage(name) {
+    history.pushState({ page: name }, "", `#${name}`);
+    showPage(name);
   }
+
+  for (const row of document.querySelectorAll("[data-page]")) {
+    row.addEventListener("click", () => openPage(row.dataset.page));
+  }
+  $("back").addEventListener("click", () => {
+    if (history.state?.page && history.state.page !== "home") history.back();
+    else showPage("home");
+  });
+  window.addEventListener("popstate", (event) => showPage(event.state?.page || "home"));
+  history.replaceState({ page: "home" }, "", location.pathname + location.search);
 
   $("refresh").addEventListener("click", () => {
     refresh();
-    if ($("v-trips").classList.contains("show")) loadAgenda(true);
+    loadAgenda(true);
   });
   $("logout").addEventListener("click", async () => {
     await fetch("/app/session", { method: "DELETE", credentials: "same-origin", headers: { "X-Voiture-App": "1" } });

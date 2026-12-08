@@ -13,16 +13,16 @@
 <link rel="apple-touch-icon" href="/app/icon-180.png">
 <link rel="icon" href="/app/icon-180.png">
 <style>
-:root{--bg:#060608;--card:#110a0c;--card2:#170c0e;--ink:#f4f1f2;--mute:#a9a3a6;--line:#3a1b1f;--accent:#ff2d2d;--accent-fill:#d92b2f;--accent-ink:#ff5a52;--glow:color-mix(in srgb,var(--accent) 45%,transparent);--edge:color-mix(in srgb,var(--accent) 50%,transparent);--green:#3ddc97;--amber:#ffb020;--red:#ff6b6b;--tab:74px;--font:"Helvetica Neue",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+:root{--bg:#060608;--card:#110a0c;--card2:#170c0e;--ink:#f4f1f2;--mute:#a9a3a6;--line:#3a1b1f;--accent:#ff2d2d;--accent-fill:#d92b2f;--accent-ink:#ff5a52;--glow:color-mix(in srgb,var(--accent) 45%,transparent);--edge:color-mix(in srgb,var(--accent) 50%,transparent);--green:#3ddc97;--amber:#ffb020;--red:#ff6b6b;--font:"Helvetica Neue",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 var(--font)}
-body{padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + var(--tab) + 24px);max-width:560px;margin:0 auto;-webkit-user-select:none;user-select:none;background:radial-gradient(120% 50% at 50% 38%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 70%) no-repeat fixed,var(--bg)}
+body{padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 28px);max-width:560px;margin:0 auto;-webkit-user-select:none;user-select:none;background:radial-gradient(120% 50% at 50% 38%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 70%) no-repeat fixed,var(--bg)}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .btn,.tile .lab,.seat,.seg button,.lock .big{overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
 header{display:flex;align-items:center;gap:12px}
 .head-c{flex:1;text-align:center;display:flex;flex-direction:column;align-items:center}
 .head-name{margin:0;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-header h1{margin:0;font-size:22px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;line-height:1.2}
+header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;line-height:1.2;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill{font-size:11px;color:var(--mute);white-space:nowrap}
 .pill.on{color:var(--accent-ink)}
 .pill.sleep{color:var(--amber)}
@@ -30,6 +30,18 @@ header h1{margin:0;font-size:22px;font-weight:700;letter-spacing:.12em;text-tran
 .icon-btn.spin svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .view{display:none}.view.show{display:block}
+.view.show.slide{animation:slidein .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes slidein{from{transform:translateX(36px);opacity:0}to{transform:none;opacity:1}}
+.menu{margin-top:22px;border-top:1px solid var(--line)}
+.mrow{display:flex;align-items:center;gap:16px;width:100%;min-height:72px;padding:12px 4px;text-align:left;border-bottom:1px solid var(--line)}
+.mrow:active{background:var(--card)}
+.m-ico{display:flex;color:var(--mute);flex:none}
+.m-txt{flex:1;display:flex;flex-direction:column;gap:2px}
+.m-t{font-size:19px;font-weight:600;line-height:1.2}
+.m-s{font-size:14px;color:var(--mute);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-s.warn{color:var(--amber)}
+.m-chev{color:var(--mute);flex:none;opacity:.7}
+#back[hidden],#refresh[hidden]{display:none}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:20px}
 .stats .r{text-align:right}
@@ -152,11 +164,7 @@ label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .tires b{font-weight:300;font-size:20px}
 .tires b.low{color:var(--amber)}
 a.link{color:var(--accent-ink);text-decoration:none;font-weight:600;white-space:nowrap}
-.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(5,5,6,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid #2c1517;padding:8px 6px calc(env(safe-area-inset-bottom) + 6px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:4}
-.tabs button{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0;font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#9a9497}
-.tabs button.sel{color:var(--accent-ink)}
-.tabs button.sel::before{content:"";position:absolute;top:-9px;width:34px;height:2px;border-radius:1px;background:var(--accent);box-shadow:0 0 10px var(--accent)}
-.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + var(--tab) + 10px);max-width:528px;margin:0 auto;background:var(--card2);border:1px solid var(--edge);border-radius:12px;padding:12px 14px;font-size:15px;box-shadow:0 8px 30px rgba(0,0,0,.5);transform:translateY(20px);opacity:0;visibility:hidden;transition:transform .25s,opacity .25s;z-index:6}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);max-width:528px;margin:0 auto;background:var(--card2);border:1px solid var(--edge);border-radius:12px;padding:12px 14px;font-size:15px;box-shadow:0 8px 30px rgba(0,0,0,.5);transform:translateY(20px);opacity:0;visibility:hidden;transition:transform .25s,opacity .25s;z-index:6}
 .toast.show{transform:none;opacity:1;visibility:visible}
 .toast.err{background:#3a0f13;border-color:var(--red)}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;z-index:7}
@@ -208,11 +216,12 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .voice-row input{flex:1;min-width:0}
 .voice-examples{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .voice-chip{background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:8px 12px;font-size:13px;color:var(--ink);min-height:36px}
-@media (prefers-reduced-motion:reduce){.icon-btn.spin svg,.voice-mic.on{animation:none}.dial-fill,.tile,.toast,.switch,.switch::after{transition:none}}
+@media (prefers-reduced-motion:reduce){.view.show.slide{animation:none}.icon-btn.spin svg,.voice-mic.on{animation:none}.dial-fill,.tile,.toast,.switch,.switch::after{transition:none}}
 </style>
 </head>
 <body>
 <header>
+  <button type="button" class="icon-btn" id="back" aria-label="Retour" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
   <button type="button" class="icon-btn" id="refresh" aria-label="Actualiser"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
   <div class="head-c">
     <p class="head-name" id="name">Ma voiture</p>
@@ -270,6 +279,15 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="tile" data-run="flash" data-confirm><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></svg></span><span class="lab">Phares</span><span class="hint">Toucher deux fois</span></button>
     <button type="button" class="tile" data-run="wake"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8M7 6.3a7 7 0 1 0 10 0"/></svg></span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
   </div>
+  <nav class="menu" aria-label="Menu">
+    <button type="button" class="mrow" data-page="trips"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.7-6-11a6 6 0 0 1 12 0c0 5.3-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></span><span class="m-txt"><span class="m-t">Trajets</span><span class="m-s" id="m-trips">Agenda et itinéraires</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="climate"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></span><span class="m-txt"><span class="m-t">Climatisation</span><span class="m-s" id="m-climate">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="charge"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><span class="m-txt"><span class="m-t">Recharge</span><span class="m-s" id="m-charge">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="media"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><span class="m-txt"><span class="m-t">Média</span><span class="m-s" id="m-media">Lecture et volume</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="security"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="m-txt"><span class="m-t">Sécurité</span><span class="m-s" id="m-security">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="vehicle"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M3 13l2-6h14l2 6v4H3z"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/></svg></span><span class="m-txt"><span class="m-t">Véhicule</span><span class="m-s" id="m-vehicle">Logiciel, pneus, alertes</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="settings"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><span class="m-txt"><span class="m-t">Réglages</span><span class="m-s" id="m-settings">Face ID, Apple Watch, photo</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+  </nav>
 </section>
 
 <section class="view" id="v-trips">
@@ -384,7 +402,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <button type="button" class="btn wide" data-run="findChargers">Chercher les bornes</button>
 </section>
 
-<section class="view" id="v-more">
+<section class="view" id="v-media">
   <h2 style="margin-top:14px">Média</h2>
   <div class="card now"><span id="now-title">—</span><small id="now-src">Rien en lecture</small></div>
   <div class="grid3">
@@ -401,31 +419,10 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="two"><button type="button" class="btn" data-run="volUp">Vol +</button><button type="button" class="btn primary" data-run="volApply">Appliquer</button></div>
   </div>
   <p class="stamp">Le multimédia ne répond que si quelqu'un est dans la voiture.</p>
-  <h2>Face ID</h2>
-  <div class="card" id="faceid-box">
-    <div class="t">Face ID à l'ouverture</div>
-    <div class="d" id="faceid-desc">—</div>
-    <label class="f" for="faceid-code">Code d'accès (clé n° 4), pour tout supprimer</label>
-    <input type="password" id="faceid-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MCP_BEARER_TOKEN">
-    <div class="two"><button type="button" class="btn" data-run="faceIdReset" data-confirm>Tout supprimer</button><button type="button" class="btn" data-run="lockNow">Verrouiller maintenant</button></div>
-  </div>
-  <div class="card" id="watch-box">
-    <div class="t">Apple Watch</div>
-    <div class="d" id="watch-desc">Commande vocale depuis la montre, avec un raccourci Siri.</div>
-    <div id="watch-code" hidden>
-      <label class="f" for="watch-token">Adresse du raccourci (avec votre code) : copiez-la, elle ne sera plus affichée</label>
-      <input type="text" id="watch-token" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button type="button" class="btn wide" id="watch-copy">Copier l'adresse</button>
-    </div>
-    <div class="two"><button type="button" class="btn" data-run="watchRevoke" data-confirm>Révoquer</button><button type="button" class="btn primary" data-run="watchCreate" data-confirm id="watch-create">Créer un code</button></div>
-  </div>
-  <div class="card" id="photo-box">
-    <div class="t">Photo de la voiture</div>
-    <div class="d" id="photo-desc">L'accueil montre un dessin. Choisissez une photo de profil ou de trois quarts ; une image au fond transparent (PNG) rend le mieux.</div>
-    <input type="file" id="photo-file" class="vh" accept="image/png,image/jpeg,image/webp">
-    <div class="two"><button type="button" class="btn" data-run="photoDelete" data-confirm>Retirer</button><label class="btn primary" for="photo-file">Choisir une photo</label></div>
-  </div>
-  <h2>Sécurité</h2>
+</section>
+
+<section class="view" id="v-security">
+  <h2 style="margin-top:14px">Sécurité</h2>
   <div class="grid">
     <button type="button" class="tile" data-run="lock" data-confirm><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span class="lab">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
     <button type="button" class="tile warn" data-run="unlock" data-confirm><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></span><span class="lab">Déverrouiller</span><span class="hint">Toucher deux fois</span></button>
@@ -460,16 +457,6 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="two"><button type="button" class="btn" data-run="speedOff" data-confirm>Désactiver</button><button type="button" class="btn primary" data-run="speedOn" data-confirm>Activer</button></div>
     <div class="two"><button type="button" class="btn" data-run="speedClearPin" data-confirm>Effacer le PIN</button><button type="button" class="btn" data-run="speedClearAdmin" data-confirm>Effacer sans PIN</button></div>
   </div>
-  <h2>Mise à jour logicielle</h2>
-  <div class="card">
-    <div class="d" id="upd-desc" style="margin-bottom:8px">—</div>
-    <div class="two" style="margin-top:0"><button type="button" class="btn" data-run="updNight" data-confirm>Installer à 2 h</button><button type="button" class="btn primary" data-run="updNow" data-confirm>Installer maintenant</button></div>
-    <button type="button" class="btn wide" data-run="updCancel" data-confirm>Annuler l'installation programmée</button>
-    <p class="small">La voiture ne peut pas rouler pendant l'installation (environ 45 min).</p>
-  </div>
-  <h2>Partager la voiture</h2>
-  <div class="card list" id="shares"><p class="empty">Touchez « Voir les accès ».</p></div>
-  <div class="two"><button type="button" class="btn" data-run="loadShares">Voir les accès</button><button type="button" class="btn primary" data-run="shareCreate" data-confirm>Créer un lien (24 h)</button></div>
   <h2>Zone dangereuse</h2>
   <div class="card">
     <div class="t">Effacer les données utilisateur</div>
@@ -486,6 +473,16 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="tile" data-run="ping" data-confirm><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/></svg></span><span class="lab">Son de localisation</span><span class="hint">Haut-parleur extérieur</span></button>
     <button type="button" class="tile" data-run="fart" data-confirm><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/></svg></span><span class="lab">Coussin péteur</span><span class="hint">Pour rire</span></button>
   </div>
+</section>
+
+<section class="view" id="v-vehicle">
+  <h2 style="margin-top:14px">Mise à jour logicielle</h2>
+  <div class="card">
+    <div class="d" id="upd-desc" style="margin-bottom:8px">—</div>
+    <div class="two" style="margin-top:0"><button type="button" class="btn" data-run="updNight" data-confirm>Installer à 2 h</button><button type="button" class="btn primary" data-run="updNow" data-confirm>Installer maintenant</button></div>
+    <button type="button" class="btn wide" data-run="updCancel" data-confirm>Annuler l'installation programmée</button>
+    <p class="small">La voiture ne peut pas rouler pendant l'installation (environ 45 min).</p>
+  </div>
   <h2>Pneus</h2>
   <div class="card"><div class="tires"><div><small>Avant gauche</small><b id="tp-fl">—</b></div><div><small>Avant droit</small><b id="tp-fr">—</b></div><div><small>Arrière gauche</small><b id="tp-rl">—</b></div><div><small>Arrière droit</small><b id="tp-rr">—</b></div></div><p class="small" id="tires-rec"></p></div>
   <h2>Véhicule</h2>
@@ -501,17 +498,39 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <h2>Superchargeurs payés</h2>
   <div class="card list" id="history"><p class="empty">Touchez « Afficher l'historique ».</p></div>
   <button type="button" class="btn wide" data-run="loadHistory">Afficher l'historique</button>
+  <h2>Partager la voiture</h2>
+  <div class="card list" id="shares"><p class="empty">Touchez « Voir les accès ».</p></div>
+  <div class="two"><button type="button" class="btn" data-run="loadShares">Voir les accès</button><button type="button" class="btn primary" data-run="shareCreate" data-confirm>Créer un lien (24 h)</button></div>
+</section>
+
+<section class="view" id="v-settings">
+  <h2 style="margin-top:14px">Face ID</h2>
+  <div class="card" id="faceid-box">
+    <div class="t">Face ID à l'ouverture</div>
+    <div class="d" id="faceid-desc">—</div>
+    <label class="f" for="faceid-code">Code d'accès (clé n° 4), pour tout supprimer</label>
+    <input type="password" id="faceid-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MCP_BEARER_TOKEN">
+    <div class="two"><button type="button" class="btn" data-run="faceIdReset" data-confirm>Tout supprimer</button><button type="button" class="btn" data-run="lockNow">Verrouiller maintenant</button></div>
+  </div>
+  <div class="card" id="watch-box">
+    <div class="t">Apple Watch</div>
+    <div class="d" id="watch-desc">Commande vocale depuis la montre, avec un raccourci Siri.</div>
+    <div id="watch-code" hidden>
+      <label class="f" for="watch-token">Adresse du raccourci (avec votre code) : copiez-la, elle ne sera plus affichée</label>
+      <input type="text" id="watch-token" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="button" class="btn wide" id="watch-copy">Copier l'adresse</button>
+    </div>
+    <div class="two"><button type="button" class="btn" data-run="watchRevoke" data-confirm>Révoquer</button><button type="button" class="btn primary" data-run="watchCreate" data-confirm id="watch-create">Créer un code</button></div>
+  </div>
+  <div class="card" id="photo-box">
+    <div class="t">Photo de la voiture</div>
+    <div class="d" id="photo-desc">L'accueil montre un dessin. Choisissez une photo de profil ou de trois quarts ; une image au fond transparent (PNG) rend le mieux.</div>
+    <input type="file" id="photo-file" class="vh" accept="image/png,image/jpeg,image/webp">
+    <div class="two"><button type="button" class="btn" data-run="photoDelete" data-confirm>Retirer</button><label class="btn primary" for="photo-file">Choisir une photo</label></div>
+  </div>
   <h2>Ce téléphone</h2>
   <button type="button" class="btn" style="width:100%" id="logout">Déconnecter ce téléphone</button>
 </section>
-
-<nav class="tabs">
-  <button type="button" class="sel" data-tab="home"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6h-6v6H4z"/></svg>Statut</button>
-  <button type="button" data-tab="trips"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.7-6-11a6 6 0 0 1 12 0c0 5.3-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>Trajets</button>
-  <button type="button" data-tab="climate"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg>Climat</button>
-  <button type="button" data-tab="charge"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg>Recharge</button>
-  <button type="button" data-tab="more"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Plus</button>
-</nav>
 
 <div class="toast" id="toast" role="status"></div>
 
