@@ -1,0 +1,333 @@
+// Client script for /app (served as /app/app.js). Calls this server's own
+// /mcp endpoint with the owner's bearer token, kept in this device's
+// localStorage only. Every command is a two-tap action.
+"use strict";
+(() => {
+  const TOKEN_KEY = "voiture.token";
+  const LAST_KEY = "voiture.last";
+  const $ = (id) => document.getElementById(id);
+  let status = null;
+  let rpcId = 0;
+  let toastTimer = 0;
+
+  const store = {
+    get(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    set(key, value) {
+      try {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      } catch {
+        /* private mode: keep working without persistence */
+      }
+    },
+  };
+
+  function toast(text, isError = false) {
+    const el = $("toast");
+    el.textContent = text;
+    el.className = `toast show${isError ? " err" : ""}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.className = "toast";
+    }, isError ? 6000 : 3500);
+  }
+
+  function openSheet() {
+    $("token").value = "";
+    $("sheet").classList.add("open");
+  }
+
+  async function callTool(name, args) {
+    const token = store.get(TOKEN_KEY);
+    if (!token) {
+      openSheet();
+      throw new Error("Code d'accès manquant.");
+    }
+    const id = ++rpcId;
+    const response = await fetch("/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+    });
+    if (response.status === 401) {
+      openSheet();
+      throw new Error("Code d'accès refusé. Vérifiez-le.");
+    }
+    if (!response.ok) throw new Error(`Le serveur a répondu ${response.status}.`);
+    const raw = await response.text();
+    let message = null;
+    if ((response.headers.get("Content-Type") || "").includes("text/event-stream")) {
+      for (const line of raw.split("\n")) {
+        if (line.startsWith("data:")) {
+          const candidate = JSON.parse(line.slice(5));
+          if (candidate.id === id) message = candidate;
+        }
+      }
+    } else {
+      message = JSON.parse(raw);
+    }
+    if (!message) throw new Error("Réponse vide du serveur.");
+    if (message.error) throw new Error(message.error.message || "Erreur du serveur.");
+    const result = message.result || {};
+    let data = result.structuredContent;
+    if (!data && result.content && result.content[0] && result.content[0].text) {
+      try {
+        data = JSON.parse(result.content[0].text);
+      } catch {
+        data = { summary: result.content[0].text };
+      }
+    }
+    return { ok: !result.isError, data: data || {} };
+  }
+
+  const CHARGE_LABELS = {
+    Disconnected: "Câble débranché",
+    Charging: "En charge",
+    Complete: "Charge terminée",
+    Stopped: "Charge arrêtée",
+    NoPower: "Borne sans courant",
+    Starting: "Démarrage de la charge",
+  };
+
+  function km(miles) {
+    return typeof miles === "number" ? `${Math.round(miles * 1.609344)} km` : "— km";
+  }
+
+  function temp(value) {
+    return typeof value === "number" ? `${value.toFixed(1).replace(".", ",")} °C` : "—";
+  }
+
+  function time(date) {
+    return date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function render(payload, stale) {
+    const vehicle = payload.vehicle || {};
+    if (vehicle.displayName) $("name").textContent = vehicle.displayName;
+    const state = payload.state;
+    const pill = $("state");
+    pill.textContent = state === "online" ? "En ligne" : state === "asleep" ? "Endormie" : state === "offline" ? "Hors ligne" : "…";
+    pill.className = `pill${state === "online" ? " on" : state === "asleep" || state === "offline" ? " sleep" : ""}`;
+    const s = payload.status;
+    if (!s) {
+      $("stamp").textContent = stale
+        ? `Dernières valeurs connues du ${stale}`
+        : "La voiture dort : les valeurs s'afficheront à son réveil.";
+      return;
+    }
+    status = s;
+    $("battery").textContent = typeof s.batteryPercent === "number" ? `${s.batteryPercent} %` : "--";
+    $("range").textContent = km(s.rangeMiles);
+    $("batbar").style.width = `${Math.max(0, Math.min(100, s.batteryPercent || 0))}%`;
+    $("batbar").style.background = (s.batteryPercent || 0) <= 20 ? "var(--red)" : "var(--green)";
+    $("limitmark").style.left = `${Math.min(99.5, s.chargeLimitPercent || 100)}%`;
+    $("charging").textContent = CHARGE_LABELS[s.chargingState] || s.chargingState || "—";
+    $("limit").textContent = s.chargeLimitPercent ? `Limite ${s.chargeLimitPercent} %` : "Limite —";
+    $("lock").textContent = s.locked === true ? "Verrouillées" : s.locked === false ? "Ouvertes" : "—";
+    $("lock").style.color = s.locked === false ? "var(--amber)" : "";
+    $("tin").textContent = temp(s.insideTempC);
+    $("tout").textContent = temp(s.outsideTempC);
+
+    const open = [];
+    const names = { driverFront: "avant gauche", passengerFront: "avant droite", driverRear: "arrière gauche", passengerRear: "arrière droite" };
+    for (const [key, isOpen] of Object.entries(s.doorsOpen || {})) if (isOpen) open.push(`porte ${names[key] || key}`);
+    for (const [key, isOpen] of Object.entries(s.windowsOpen || {})) if (isOpen) open.push(`vitre ${names[key] || key}`);
+    if (s.trunkOpen) open.push("coffre");
+    if (s.frunkOpen) open.push("coffre avant");
+    $("warn").hidden = open.length === 0;
+    $("warn").textContent = open.length ? `Ouvert : ${open.join(", ")}.` : "";
+
+    const climate = document.querySelector('[data-act="climate"]');
+    climate.classList.toggle("active", s.climateOn === true);
+    $("lab-climate").textContent = s.climateOn ? "Couper la clim" : "Climatisation";
+    const charging = s.chargingState === "Charging";
+    document.querySelector('[data-act="charge"]').classList.toggle("active", charging);
+    $("lab-charge").textContent = charging ? "Arrêter la recharge" : "Lancer la recharge";
+    document.querySelector('[data-act="sentry"]').classList.toggle("active", s.sentryMode === true);
+    $("stamp").textContent = stale ? `Dernières valeurs connues du ${stale}` : `Mis à jour à ${time(new Date())}`;
+  }
+
+  async function refresh(quiet = false) {
+    const button = $("refresh");
+    button.classList.add("spin");
+    try {
+      const { ok, data } = await callTool("tesla_vehicle_status", {});
+      if (!ok) throw new Error(data.summary || "Lecture impossible.");
+      if (data.status) store.set(LAST_KEY, JSON.stringify({ at: Date.now(), data }));
+      if (!data.status) {
+        const last = JSON.parse(store.get(LAST_KEY) || "null");
+        if (last) {
+          render({ ...last.data, state: data.state }, new Date(last.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }));
+          return data;
+        }
+      }
+      render(data, null);
+      return data;
+    } catch (error) {
+      if (!quiet) toast(error.message, true);
+      return null;
+    } finally {
+      button.classList.remove("spin");
+    }
+  }
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function wakeAndWait() {
+    toast("La voiture dort, je la réveille…");
+    const woke = await callTool("tesla_wake", { confirm: true });
+    if (!woke.ok) throw new Error(woke.data.summary || "Réveil impossible.");
+    for (let i = 0; i < 15; i++) {
+      await sleep(4000);
+      const data = await refresh(true);
+      if (data && data.state === "online") return;
+    }
+    throw new Error("La voiture ne s'est pas réveillée. Réessayez dans un instant.");
+  }
+
+  /** Runs one command; wakes the car once if it is asleep. */
+  async function command(name, args = {}) {
+    let { ok, data } = await callTool(name, { ...args, confirm: true });
+    if (!ok && data.error === "vehicle_asleep") {
+      await wakeAndWait();
+      ({ ok, data } = await callTool(name, { ...args, confirm: true }));
+    }
+    if (!ok) throw new Error(data.summary || "La commande a échoué.");
+    return data;
+  }
+
+  const ACTIONS = {
+    async climate() {
+      if (status && status.climateOn) {
+        await command("tesla_climate_stop");
+        return "Climatisation coupée.";
+      }
+      await command("tesla_climate_start");
+      return "Climatisation lancée.";
+    },
+    async warmup() {
+      await command("tesla_climate_start");
+      await command("tesla_seat_heater_set", { seats: [{ seat: "front_left", level: "high" }] });
+      await command("tesla_steering_wheel_heater_set", { on: true });
+      return "Clim, siège conducteur et volant chauffants lancés.";
+    },
+    async defrost() {
+      await command("tesla_climate_set_preconditioning_max", { on: true });
+      return "Dégivrage maximal lancé.";
+    },
+    async lock() {
+      const data = await command("tesla_lock");
+      return data.summary || "Voiture verrouillée.";
+    },
+    async charge() {
+      if (status && status.chargingState === "Charging") {
+        await command("tesla_charge_stop");
+        return "Recharge arrêtée.";
+      }
+      await command("tesla_charge_start");
+      return "Recharge lancée.";
+    },
+    async limit80() {
+      await command("tesla_charge_set_limit", { percent: 80 });
+      return "Limite de charge réglée à 80 %.";
+    },
+    async limit100() {
+      await command("tesla_charge_set_limit", { percent: 100 });
+      return "Limite de charge réglée à 100 %.";
+    },
+    async portclose() {
+      await command("tesla_charge_port_close");
+      return "Trappe de recharge fermée.";
+    },
+    async sentry() {
+      await command("tesla_sentry_mode_on");
+      return "Mode Sentinelle activé.";
+    },
+    async flash() {
+      await command("tesla_flash_lights");
+      return "Appel de phares envoyé.";
+    },
+    async honk() {
+      await command("tesla_honk_horn");
+      return "Coup de klaxon envoyé.";
+    },
+    async wake() {
+      await wakeAndWait();
+      return "La voiture est réveillée.";
+    },
+  };
+
+  let armed = null;
+  let armTimer = 0;
+
+  function disarm() {
+    if (armed) {
+      armed.classList.remove("confirm");
+      armed.querySelector(".hint").textContent = armed.dataset.hint;
+    }
+    armed = null;
+    clearTimeout(armTimer);
+  }
+
+  document.querySelectorAll(".tile").forEach((tile) => {
+    tile.dataset.hint = tile.querySelector(".hint").textContent;
+    tile.addEventListener("click", async () => {
+      if (armed !== tile) {
+        disarm();
+        armed = tile;
+        tile.classList.add("confirm");
+        tile.querySelector(".hint").textContent = "Toucher encore pour confirmer";
+        armTimer = setTimeout(disarm, 4000);
+        return;
+      }
+      disarm();
+      tile.classList.add("busy");
+      try {
+        const message = await ACTIONS[tile.dataset.act]();
+        toast(`✓ ${message}`);
+        setTimeout(() => refresh(true), 2500);
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        tile.classList.remove("busy");
+      }
+    });
+  });
+
+  $("refresh").addEventListener("click", () => refresh());
+  $("settings").addEventListener("click", openSheet);
+  $("forget").addEventListener("click", () => {
+    store.set(TOKEN_KEY, null);
+    $("sheet").classList.remove("open");
+    toast("Code d'accès effacé de ce téléphone.");
+  });
+  $("tokenform").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const value = $("token").value.trim();
+    if (!value) return;
+    store.set(TOKEN_KEY, value);
+    $("sheet").classList.remove("open");
+    refresh();
+  });
+  $("sheet").addEventListener("click", (event) => {
+    if (event.target === $("sheet") && store.get(TOKEN_KEY)) $("sheet").classList.remove("open");
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && store.get(TOKEN_KEY)) refresh(true);
+  });
+
+  const last = JSON.parse(store.get(LAST_KEY) || "null");
+  if (last) render({ ...last.data, state: undefined }, new Date(last.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }));
+  if (store.get(TOKEN_KEY)) refresh();
+  else openSheet();
+})();

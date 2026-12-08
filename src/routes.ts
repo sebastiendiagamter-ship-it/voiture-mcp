@@ -5,6 +5,7 @@
 // handlers and Durable Object classes.
 
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { bearerTokenAuthenticator, type McpAuthenticator, OWNER_ID } from "./auth";
 import { readBoundedBody } from "./body";
 import type { Env } from "./env";
@@ -63,9 +64,10 @@ function withCors(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-function secure(response: Response): Response {
+function secure(response: Response, contentSecurityPolicy?: string): Response {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+  if (contentSecurityPolicy) headers.set("Content-Security-Policy", contentSecurityPolicy);
   if (!headers.has("Cache-Control")) headers.set("Cache-Control", "no-store");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
@@ -190,6 +192,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (request.method === "GET" && url.pathname === "/callback") return handleCallback(url, env, signInOwnerId);
 
   if (url.pathname === PARTNER_SETUP_PATH) return handlePartnerSetup(request, env);
+  if (read && isAppPath(url.pathname)) {
+    const app = appResponse(url.pathname);
+    if (app) return app;
+  }
 
   const oauthPath =
     url.pathname === AUTHORIZATION_SERVER_METADATA_PATH ||
@@ -214,6 +220,7 @@ export async function handleRequest(
   options: RouteOptions = {},
 ): Promise<Response> {
   const response = await route(request, env, ctx, options);
-  const secured = secure(response);
-  return corsPath(new URL(request.url).pathname) ? withCors(secured) : secured;
+  const pathname = new URL(request.url).pathname;
+  const secured = secure(response, isAppPath(pathname) && response.ok ? APP_CSP : undefined);
+  return corsPath(pathname) ? withCors(secured) : secured;
 }
