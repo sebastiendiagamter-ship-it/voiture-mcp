@@ -1094,10 +1094,11 @@
     return response;
   }
 
-  // Sets the photo on the socle by what it shows, not by its frame: the opaque
+  // Sets the photo on the halo by what it shows, not by its frame: the opaque
   // pixels' box is measured once, then scaled to 84 % of the scene's width (or
-  // less, to fit its height) with its lowest point on the socle's centre line.
-  // The scene is 390 × 202 units; the socle's centre is 146 units down.
+  // less, to fit its height) with its lowest point a little below the halo's
+  // centre, and a soft dark shadow under the wheels so the car stands on the
+  // ground. The scene is 390 × 202 units; the halo's centre is 148 units down.
   function placePhoto(img) {
     const nw = img.naturalWidth;
     const nh = img.naturalHeight;
@@ -1135,7 +1136,7 @@
     const fy1 = (y1 + 1) / height;
     const sceneW = 390;
     const sceneH = 202;
-    const bottom = 150;
+    const bottom = 156;
     const contentRatio = ((fy1 - fy0) * nh) / ((fx1 - fx0) * nw);
     const contentW = Math.min(sceneW * 0.84, (bottom - 4) / contentRatio);
     const imgW = contentW / (fx1 - fx0);
@@ -1146,6 +1147,14 @@
     img.style.left = `${((left / sceneW) * 100).toFixed(2)}%`;
     img.style.top = `${((top / sceneH) * 100).toFixed(2)}%`;
     img.style.bottom = "auto";
+    const shadow = $("carshadow");
+    const shadowW = contentW * 0.94;
+    const shadowH = contentW * 0.13;
+    shadow.style.width = `${((shadowW / sceneW) * 100).toFixed(2)}%`;
+    shadow.style.height = `${((shadowH / sceneH) * 100).toFixed(2)}%`;
+    shadow.style.left = `${(((sceneW - shadowW) / 2 / sceneW) * 100).toFixed(2)}%`;
+    shadow.style.top = `${(((bottom - shadowH * 0.62) / sceneH) * 100).toFixed(2)}%`;
+    shadow.hidden = false;
   }
 
   $("carphoto").addEventListener("load", () => placePhoto($("carphoto")));
@@ -1158,6 +1167,8 @@
     if (blob) img.src = photo.url;
     else img.removeAttribute("src");
     $("carsvg").style.display = blob ? "none" : "";
+    $("svgshadow").style.display = blob ? "none" : "";
+    if (!blob) $("carshadow").hidden = true;
     $("photo-box").classList.toggle("on", Boolean(blob));
     $("photo-desc").textContent = blob
       ? "Votre photo s'affiche sur l'accueil."

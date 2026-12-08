@@ -56,10 +56,10 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .scene{position:relative;margin:18px -16px 0}
 .scene-art{display:block;width:100%;height:auto}
 .socle-glow{stop-color:var(--accent)}
-.halo-core{fill:var(--accent)}
 .car-light{stroke:var(--accent)}
 .car-photo{position:absolute;left:6%;width:88%;height:auto;bottom:20%;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))}
-.car-photo[hidden]{display:none}
+.car-photo[hidden],.car-shadow[hidden]{display:none}
+.car-shadow{position:absolute;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.9),rgba(0,0,0,.6) 45%,rgba(0,0,0,0))}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 label.btn{display:block;cursor:pointer}
 .scene-batt{position:absolute;left:20px;bottom:4%;display:flex;align-items:center;gap:8px}
@@ -244,13 +244,11 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <svg class="scene-art" viewBox="0 90 390 202" aria-hidden="true">
       <defs>
         <linearGradient id="carbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f7fb"/><stop offset=".55" stop-color="#a7b3c4"/><stop offset="1" stop-color="#3c4656"/></linearGradient>
-        <radialGradient id="halo" cx=".5" cy=".5" r=".5"><stop offset="0" class="socle-glow" stop-opacity=".85"/><stop offset=".45" class="socle-glow" stop-opacity=".38"/><stop offset="1" class="socle-glow" stop-opacity="0"/></radialGradient>
-        <filter id="soft" x="-30%" y="-150%" width="160%" height="400%"><feGaussianBlur stdDeviation="7"/></filter>
-        <filter id="softer" x="-30%" y="-150%" width="160%" height="400%"><feGaussianBlur stdDeviation="4"/></filter>
+        <radialGradient id="halo" cx=".5" cy=".5" r=".5"><stop offset="0" class="socle-glow" stop-opacity="1"/><stop offset=".3" class="socle-glow" stop-opacity=".7"/><stop offset=".65" class="socle-glow" stop-opacity=".25"/><stop offset="1" class="socle-glow" stop-opacity="0"/></radialGradient>
+        <radialGradient id="shade" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".85"/><stop offset=".55" stop-color="#000" stop-opacity=".45"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
       </defs>
-      <ellipse cx="195" cy="240" rx="200" ry="52" fill="url(#halo)"/>
-      <ellipse class="halo-core" cx="195" cy="238" rx="150" ry="16" filter="url(#soft)" opacity=".75"/>
-      <ellipse cx="195" cy="236" rx="140" ry="8" fill="#000" opacity=".6" filter="url(#softer)"/>
+      <ellipse cx="195" cy="244" rx="210" ry="44" fill="url(#halo)"/>
+      <ellipse id="svgshadow" cx="195" cy="232" rx="150" ry="14" fill="url(#shade)"/>
       <g id="carsvg" transform="translate(35 114)">
         <path d="M14 84c0-11 7-17 22-19l58-7c18-19 40-29 68-29h50c22 0 42 11 60 28l22 5c11 2 16 10 16 21v6c0 4-3 6-7 6H20c-4 0-7-3-6-7z" fill="url(#carbody)"/>
         <path d="M106 58c15-14 33-21 56-21h46c19 0 35 8 50 21z" fill="#0d0d12"/>
@@ -262,6 +260,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
         <circle cx="250" cy="96" r="21" fill="#05080e"/><circle cx="250" cy="96" r="13" fill="#5d6878" stroke="#cfd8e3" stroke-width="1.5"/>
       </g>
     </svg>
+    <div id="carshadow" class="car-shadow" hidden></div>
     <img id="carphoto" class="car-photo" alt="" hidden>
     <div class="scene-batt" id="scene-batt"><span class="bolt"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><strong><span id="battery">--</span><small class="pct">%</small></strong></div>
   </div>
