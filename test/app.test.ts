@@ -44,21 +44,12 @@ describe("/app", () => {
     }
   });
 
-  it("serves the page's fonts itself, and only the ones it has", async () => {
+  it("uses the phone's own fonts and loads none", async () => {
     const html = await (await SELF.fetch(`${BASE}/app`)).text();
-    const names = [...html.matchAll(/url\(\/app\/fonts\/([a-z0-9-]+\.woff2)\)/g)].map((match) => match[1]);
-    expect(names.length).toBeGreaterThan(0);
-    for (const name of names) {
-      const font = await SELF.fetch(`${BASE}/app/fonts/${name}`);
-      expect(font.status).toBe(200);
-      expect(font.headers.get("Content-Type")).toBe("font/woff2");
-      const bytes = new Uint8Array(await font.arrayBuffer());
-      expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("wOF2");
-    }
-    for (const name of ["missing.woff2", "constructor", "__proto__", "toString"]) {
-      expect((await SELF.fetch(`${BASE}/app/fonts/${name}`)).status).toBe(404);
-    }
-    expect(APP_CSP).toContain("font-src 'self'");
+    expect(html).not.toContain("@font-face");
+    expect(html).toContain('"Helvetica Neue"');
+    expect((await SELF.fetch(`${BASE}/app/fonts/barlow-400.woff2`)).status).toBe(404);
+    expect(APP_CSP).not.toContain("font-src");
   });
 
   it("keeps the default policy and 404 for other paths and methods", async () => {

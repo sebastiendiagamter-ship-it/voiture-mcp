@@ -159,6 +159,28 @@
     return document.activeElement !== $(id);
   }
 
+  // The charge tab's battery bar: 20 segments of 5 %, lit up to the level,
+  // dimmer up to the charge limit, with a mark at the limit.
+  function renderSegbar(level, limit) {
+    const bar = $("segbar");
+    bar.replaceChildren();
+    const lit = Math.round(level / 5);
+    for (let i = 0; i < 20; i++) {
+      bar.append(el("i", i < lit ? (level <= 20 ? "low" : "on") : i < limit / 5 ? "to" : ""));
+    }
+    if (limit < 100) {
+      const mark = el("b");
+      mark.style.left = `calc(${limit}% - 1px)`;
+      bar.append(mark);
+    }
+  }
+
+  // The climate tab's dial: a 270° arc (471.2 of a 628.3 turn) for 15 to 28 °C.
+  function setDial() {
+    const share = Math.max(0, Math.min(1, (tempValue - 15) / 13));
+    $("dialfill").setAttribute("stroke-dasharray", `${(471.2 * share).toFixed(1)} 628.3`);
+  }
+
   function renderState(state) {
     const pill = $("state");
     pill.textContent =
@@ -192,13 +214,9 @@
     // Accueil
     $("battery").textContent = num(c.battery_level) ? String(c.battery_level) : "--";
     $("range").textContent = km(c.battery_range);
-    // The gauge is a 270° arc of a circle of radius 100 (full turn 628.3).
     const level = Math.max(0, Math.min(100, c.battery_level || 0));
-    $("gaugefill").setAttribute("stroke-dasharray", `${(4.712 * level).toFixed(1)} 628.3`);
-    $("gaugefill").setAttribute("stroke", level <= 20 ? "var(--amber)" : "var(--accent-ink)");
-    const limit = Math.max(50, Math.min(100, c.charge_limit_soc || 100));
-    $("limitmark").setAttribute("transform", `rotate(${(225 + 2.7 * limit).toFixed(1)} 120 120)`);
-    $("limitmark").setAttribute("opacity", limit < 100 ? ".7" : "0");
+    $("scene-batt").classList.toggle("low", num(c.battery_level) && level <= 20);
+    renderSegbar(level, Math.max(50, Math.min(100, c.charge_limit_soc || 100)));
     let chargeText = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
     if (charging && num(c.charger_power)) chargeText += ` · ${c.charger_power} kW`;
     if (charging && num(c.minutes_to_full_charge) && c.minutes_to_full_charge > 0) {
@@ -247,6 +265,7 @@
     if (num(k.driver_temp_setting)) {
       tempValue = k.driver_temp_setting;
       $("tval").textContent = deg(tempValue);
+      setDial();
     }
     for (const seat of document.querySelectorAll("[data-seat]")) {
       const level = k[SEAT_FIELDS[seat.dataset.seat]] || 0;
@@ -511,6 +530,7 @@
     unlock.token = token;
     $("lockscreen").classList.remove("open");
     refresh();
+    loadAgenda(false);
   }
 
   async function unlockWithFaceId() {
@@ -659,16 +679,33 @@
   const NAV_ICON = "M3 11l18-8-8 18-2-8z";
   const mapsLink = (place) => `https://maps.apple.com/?daddr=${encodeURIComponent(place)}`;
 
+  // The home tab's right-hand figure: the next appointment's time and place.
+  function renderHomeNext(next) {
+    if (!next) {
+      $("home-next-time").textContent = "--:--";
+      $("home-next-label").textContent = "Pas de rendez-vous";
+      return;
+    }
+    const start = new Date(next.start);
+    const today = dayLabel(start) === "Aujourd'hui";
+    $("home-next-time").textContent = today ? hm(start) : start.toLocaleDateString("fr-FR", { weekday: "short" });
+    const where = (next.place || next.title || "").split(",").map((part) => part.trim()).filter(Boolean);
+    const town = (where.length > 1 ? where[where.length - 1] : where[0] || "").replace(/^\d{5}\s*/, "");
+    $("home-next-label").textContent = today ? `RDV · ${town || "aujourd'hui"}` : `RDV · ${hm(start)} ${town}`.trim();
+  }
+
   function renderNext(events) {
     const box = $("trip-next");
     box.replaceChildren();
     if (!events) {
+      renderHomeNext(null);
       box.append(el("p", "empty", "Le prochain rendez-vous s'affichera ici."));
       return;
     }
     const now = Date.now();
     const coming = events.filter((ev) => !ev.allDay && new Date(ev.end).getTime() > now);
     const next = coming.find((ev) => ev.place) || coming[0];
+    renderHomeNext(next);
     if (!next) {
       box.append(el("p", "empty", "Plus de rendez-vous prévu cette semaine."));
       return;
@@ -1917,6 +1954,7 @@
   function stepTemp(delta) {
     tempValue = Math.min(28, Math.max(15, Math.round((tempValue + delta) * 2) / 2));
     $("tval").textContent = deg(tempValue);
+    setDial();
   }
   $("tminus").addEventListener("click", () => stepTemp(-0.5));
   $("tplus").addEventListener("click", () => stepTemp(0.5));
@@ -1933,7 +1971,11 @@
     $("vol-out").textContent = String($("vol-in").value).replace(".", ",");
   });
 
+  const TAB_TITLES = { home: "Statut", trips: "Trajets", climate: "Climat", charge: "Recharge", more: "Plus" };
+  setDial();
+
   function showTab(name) {
+    $("tabtitle").textContent = TAB_TITLES[name] || "";
     for (const t of document.querySelectorAll("[data-tab]")) t.classList.toggle("sel", t.dataset.tab === name);
     for (const view of document.querySelectorAll(".view")) view.classList.toggle("show", view.id === `v-${name}`);
     disarm();
