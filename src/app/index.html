@@ -52,12 +52,12 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .hb-top{display:flex;align-items:center;gap:10px}
 .hb-cell{position:relative;width:40px;height:20px;border:2px solid var(--mute);border-radius:5px;padding:2px;margin-right:4px}
 .hb-cell::after{content:"";position:absolute;right:-6px;top:4px;width:3px;height:8px;border-radius:0 2px 2px 0;background:var(--mute)}
-.hb-cell i{display:block;height:100%;width:0;border-radius:2px;background:var(--accent)}
-.hb-top b{font-size:34px;font-weight:600;line-height:1;color:var(--accent-ink)}
+.hb-fill{display:block;height:100%;width:0;border-radius:2px;background:var(--accent)}
+.hb-pct{font-size:34px;font-weight:600;line-height:1;color:var(--accent-ink)}
 .hb-bolt{color:var(--accent-ink)}
 .hb-bolt[hidden],#hc-amps[hidden],#hc-charge[hidden]{display:none}
-.hb.low .hb-top b,.hb.low .hb-bolt{color:var(--amber)}
-.hb.low .hb-cell i{background:var(--amber)}
+.hb.low .hb-pct,.hb.low .hb-bolt{color:var(--amber)}
+.hb.low .hb-fill{background:var(--amber)}
 .hb-sub{margin:8px 0 0;color:var(--mute);font-size:15px;line-height:1.35}
 .qrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:6px}
 .qrow .q{height:56px;display:grid;place-items:center;color:var(--mute);border-radius:12px;padding:0}
@@ -332,7 +332,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 
 <section class="view show" id="v-home">
   <div class="hb" id="hb" aria-live="polite">
-    <div class="hb-top"><span class="hb-cell"><i id="hb-fill"></i></span><b id="home-batt">-- %</b><svg class="hb-bolt" id="hb-bolt" hidden width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></div>
+    <div class="hb-top"><span class="hb-cell"><i class="hb-fill" id="hb-fill"></i></span><b class="hb-pct" id="home-batt">-- %</b><svg class="hb-bolt" id="hb-bolt" hidden width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></div>
     <p class="hb-sub" id="hb-sub">—</p>
   </div>
   <div class="scene">
