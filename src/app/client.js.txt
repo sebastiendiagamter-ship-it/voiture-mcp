@@ -1084,41 +1084,174 @@
   }
 
   // ---------------------------------------------------------------- localisation
-  // OpenStreetMap tiles at zoom 17 around the car, darkened by CSS, with the
-  // car's arrow turned to its heading. Tiles load only while the page is open.
-  const MAP_ZOOM = 17;
-  let mapKey = "";
-  function renderMap(g) {
-    const has = num(g.latitude) && num(g.longitude);
-    $("map-car").hidden = !has;
-    $("map-empty").hidden = has;
-    if (!has || !$("v-location").classList.contains("show")) return;
-    $("map-car").style.transform = `rotate(${num(g.heading) ? g.heading : 0}deg)`;
-    const key = `${g.latitude.toFixed(5)},${g.longitude.toFixed(5)}`;
-    if (key === mapKey) return;
-    mapKey = key;
-    const n = 2 ** MAP_ZOOM;
-    const x = ((g.longitude + 180) / 360) * n;
-    const lat = (g.latitude * Math.PI) / 180;
-    const y = ((1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2) * n;
-    const tx = Math.floor(x);
-    const ty = Math.floor(y);
-    const ox = (x - tx) * 256;
-    const oy = (y - ty) * 256;
+  // A real slippy map: OpenStreetMap tiles, darkened by CSS, that follow the
+  // finger (drag, pinch, double tap, wheel, + / − buttons). The car arrow is
+  // turned to its heading; « recentrer » brings the view back to the car.
+  // Tiles load only while the Localisation page is open.
+  const MIN_ZOOM = 3;
+  const MAX_ZOOM = 19;
+  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, tiles: new Map(), drawn: false };
+  const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+  function toWorld(lat, lon) {
+    const r = (lat * Math.PI) / 180;
+    return [(lon + 180) / 360, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2];
+  }
+  function centerOnCar() {
+    if (!map.car) return;
+    [map.mx, map.my] = map.car;
+  }
+  let mapFrame = 0;
+  function drawMap() {
+    mapFrame = 0;
     const box = $("map-tiles");
-    box.replaceChildren();
-    for (let dx = -2; dx <= 2; dx++) {
-      for (let dy = -2; dy <= 2; dy++) {
-        const img = document.createElement("img");
-        img.alt = "";
-        img.decoding = "async";
-        img.referrerPolicy = "origin";
-        img.src = `https://tile.openstreetmap.org/${MAP_ZOOM}/${(tx + dx + n) % n}/${ty + dy}.png`;
-        img.style.left = `calc(50% + ${Math.round(dx * 256 - ox)}px)`;
-        img.style.top = `calc(50% + ${Math.round(dy * 256 - oy)}px)`;
-        box.append(img);
+    const W = box.clientWidth;
+    const H = box.clientHeight;
+    if (!W || !$("v-location").classList.contains("show")) return;
+    map.drawn = true;
+    const tz = Math.round(map.z);
+    const n = 2 ** tz;
+    const ws = 256 * 2 ** map.z;
+    const ts = ws / n;
+    const left = map.mx * ws - W / 2;
+    const top = map.my * ws - H / 2;
+    const keep = new Set();
+    for (let x = Math.floor(left / ts); x <= Math.floor((left + W) / ts); x++) {
+      for (let y = Math.max(0, Math.floor(top / ts)); y <= Math.min(n - 1, Math.floor((top + H) / ts)); y++) {
+        const key = `${tz}/${x}/${y}`;
+        keep.add(key);
+        let img = map.tiles.get(key);
+        if (!img) {
+          img = document.createElement("img");
+          img.alt = "";
+          img.decoding = "async";
+          img.draggable = false;
+          img.referrerPolicy = "origin";
+          img.src = `https://tile.openstreetmap.org/${tz}/${((x % n) + n) % n}/${y}.png`;
+          map.tiles.set(key, img);
+          box.append(img);
+        }
+        img.style.width = img.style.height = `${ts + 0.5}px`;
+        img.style.transform = `translate(${x * ts - left}px,${y * ts - top}px)`;
       }
     }
+    for (const [key, img] of map.tiles) {
+      if (!keep.has(key)) {
+        img.remove();
+        map.tiles.delete(key);
+      }
+    }
+    const car = $("map-car");
+    car.hidden = !map.car;
+    if (map.car) {
+      car.style.transform = `translate(${map.car[0] * ws - left - 17}px,${map.car[1] * ws - top - 17}px) rotate(${map.heading}deg)`;
+    }
+    $("map-center").classList.toggle("on", map.follow);
+  }
+  function paintMap() {
+    if (!mapFrame) mapFrame = requestAnimationFrame(drawMap);
+  }
+  function renderMap(g) {
+    const has = num(g.latitude) && num(g.longitude);
+    $("map-empty").hidden = has;
+    if (has) {
+      map.car = toWorld(g.latitude, g.longitude);
+      map.heading = num(g.heading) ? g.heading : 0;
+      if (map.follow || !map.drawn) centerOnCar();
+    }
+    paintMap();
+  }
+  // Zoom by `delta` levels around the point (px, py) of the map box.
+  function zoomAt(delta, px, py) {
+    const box = $("map-tiles");
+    const W = box.clientWidth;
+    const H = box.clientHeight;
+    const ws = 256 * 2 ** map.z;
+    const u = map.mx + (px - W / 2) / ws;
+    const v = map.my + (py - H / 2) / ws;
+    map.z = clampZoom(map.z + delta);
+    const ws2 = 256 * 2 ** map.z;
+    if (!map.follow) {
+      map.mx = u - (px - W / 2) / ws2;
+      map.my = v - (py - H / 2) / ws2;
+    }
+    paintMap();
+  }
+  {
+    const el = $("map");
+    const pointers = new Map();
+    let last = null;
+    let moved = 0;
+    let lastTap = 0;
+    const gesture = () => {
+      const pts = [...pointers.values()];
+      if (!pts.length) return null;
+      const x = pts.reduce((t, p) => t + p[0], 0) / pts.length;
+      const y = pts.reduce((t, p) => t + p[1], 0) / pts.length;
+      const d = pts.length > 1 ? Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) : 0;
+      return { x, y, d };
+    };
+    const at = (e) => {
+      const r = el.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+    el.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("a,button")) return;
+      el.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, at(e));
+      if (pointers.size === 1) moved = 0;
+      last = gesture();
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, at(e));
+      const g = gesture();
+      if (!last || !g) return;
+      const W = el.clientWidth;
+      const H = el.clientHeight;
+      const ws = 256 * 2 ** map.z;
+      const u = map.mx + (last.x - W / 2) / ws;
+      const v = map.my + (last.y - H / 2) / ws;
+      if (g.d && last.d) map.z = clampZoom(map.z + Math.log2(g.d / last.d));
+      const ws2 = 256 * 2 ** map.z;
+      map.mx = u - (g.x - W / 2) / ws2;
+      map.my = Math.min(1, Math.max(0, v - (g.y - H / 2) / ws2));
+      moved += Math.abs(g.x - last.x) + Math.abs(g.y - last.y) + Math.abs(g.d - last.d);
+      if (moved > 6) map.follow = false;
+      last = g;
+      paintMap();
+    });
+    const up = (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      const p = pointers.get(e.pointerId);
+      pointers.delete(e.pointerId);
+      last = gesture();
+      if (pointers.size || moved > 6) return;
+      const now = Date.now();
+      if (now - lastTap < 320) {
+        zoomAt(1, p[0], p[1]);
+        lastTap = 0;
+      } else lastTap = now;
+    };
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const [x, y] = at(e);
+        zoomAt(-e.deltaY / 300, x, y);
+      },
+      { passive: false },
+    );
+    $("map-plus").addEventListener("click", () => zoomAt(1, el.clientWidth / 2, el.clientHeight / 2));
+    $("map-minus").addEventListener("click", () => zoomAt(-1, el.clientWidth / 2, el.clientHeight / 2));
+    $("map-center").addEventListener("click", () => {
+      map.follow = true;
+      map.z = 17;
+      centerOnCar();
+      paintMap();
+    });
+    window.addEventListener("resize", paintMap);
   }
 
   // Récents: home and the coming appointments that have an address.
