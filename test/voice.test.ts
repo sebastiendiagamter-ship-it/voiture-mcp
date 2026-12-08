@@ -103,6 +103,19 @@ describe("Apple Watch", () => {
     expect(await unknown.text()).toBe("Je n'ai pas compris « bonjour ».");
     expect(await (await voix(created.token, JSON.stringify({ texte: "  " }))).text()).toBe("Je n'ai rien entendu.");
 
+    const inAddress = await SELF.fetch(`${BASE}/voix?cle=${created.token}`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain", "CF-Connecting-IP": "198.51.100.250" },
+      body: "bonjour",
+    });
+    expect(inAddress.status).toBe(200);
+    expect(await inAddress.text()).toBe("Je n'ai pas compris « bonjour ».");
+    const wrongInAddress = await SELF.fetch(`${BASE}/voix?cle=${"y".repeat(43)}`, {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.251" },
+      body: "klaxonne",
+    });
+    expect(wrongInAddress.status).toBe(401);
     expect(await (await code({ action: "revoke" })).json()).toEqual({ exists: false });
     expect((await voix(created.token, JSON.stringify({ texte: "klaxonne" }))).status).toBe(401);
   });
