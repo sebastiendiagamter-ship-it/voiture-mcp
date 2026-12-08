@@ -159,28 +159,6 @@
     return document.activeElement !== $(id);
   }
 
-  // The charge tab's battery bar: 20 segments of 5 %, lit up to the level,
-  // dimmer up to the charge limit, with a mark at the limit.
-  function renderSegbar(level, limit) {
-    const bar = $("segbar");
-    bar.replaceChildren();
-    const lit = Math.round(level / 5);
-    for (let i = 0; i < 20; i++) {
-      bar.append(el("i", i < lit ? (level <= 20 ? "low" : "on") : i < limit / 5 ? "to" : ""));
-    }
-    if (limit < 100) {
-      const mark = el("b");
-      mark.style.left = `calc(${limit}% - 1px)`;
-      bar.append(mark);
-    }
-  }
-
-  // The climate tab's dial: a 270° arc (471.2 of a 628.3 turn) for 15 to 28 °C.
-  function setDial() {
-    const share = Math.max(0, Math.min(1, (tempValue - 15) / 13));
-    $("dialfill").setAttribute("stroke-dasharray", `${(471.2 * share).toFixed(1)} 628.3`);
-  }
-
   function renderState(state) {
     const pill = $("state");
     pill.textContent =
@@ -216,7 +194,7 @@
     $("range").textContent = km(c.battery_range);
     const level = Math.max(0, Math.min(100, c.battery_level || 0));
     $("scene-batt").classList.toggle("low", num(c.battery_level) && level <= 20);
-    renderSegbar(level, Math.max(50, Math.min(100, c.charge_limit_soc || 100)));
+    $("climit-fill").style.width = `${level}%`;
     let chargeText = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
     if (charging && num(c.charger_power)) chargeText += ` · ${c.charger_power} kW`;
     if (charging && num(c.minutes_to_full_charge) && c.minutes_to_full_charge > 0) {
@@ -242,9 +220,9 @@
     if (v.rt) open.push("coffre");
     if (v.ft) open.push("coffre avant");
     if (open.length) notes.append(el("div", "note red", `Ouvert : ${open.join(", ")}.`));
-    if (TIRES.some((t) => v[`tpms_soft_warning_${t}`] || v[`tpms_hard_warning_${t}`])) {
-      notes.append(el("div", "note amber", "Pression des pneus trop basse : détails dans Véhicule."));
-    }
+    // Low tyre pressure: the dashboard's amber tyre symbol, which opens Véhicule.
+    const tiresLowNote = TIRES.some((t) => v[`tpms_soft_warning_${t}`] || v[`tpms_hard_warning_${t}`]);
+    $("tpms").hidden = !tiresLowNote;
     if (upd.status && upd.version && upd.version.trim()) {
       notes.append(el("div", "note blue", `Mise à jour ${upd.version.trim()} : ${updateText(upd)}.`));
     }
@@ -272,7 +250,9 @@
     setLabel("climate", k.is_climate_on ? "Couper la clim" : "Climatisation");
     setTile("charge", charging);
     setLabel("charge", charging ? "Arrêter la recharge" : "Lancer la recharge");
-    setLabel("charge2", charging ? "Arrêter" : "Lancer");
+    setLabel("charge2", charging ? "Arrêter la recharge" : "Démarrer la recharge");
+    const plugged = c.charging_state && c.charging_state !== "Disconnected";
+    setLabel("port", plugged ? "Déverrouiller la prise" : c.charge_port_door_open ? "Fermer la trappe" : "Ouvrir la trappe");
     setTile("sentry", v.sentry_mode);
     setLabel("sentry", v.sentry_mode ? "Activée · toucher pour couper" : "Activer");
     setLabel("lock", v.locked === true ? "Déverrouiller" : "Verrouiller");
@@ -280,11 +260,11 @@
 
     // Climat
     setSwitch("climate", k.is_climate_on);
-    $("climate-desc").textContent = k.is_climate_on ? `En marche · réglée sur ${deg(k.driver_temp_setting)}` : "Arrêtée";
+    $("climate-desc").textContent = `Intérieur ${deg(k.inside_temp)} · Extérieur ${deg(k.outside_temp)}`;
+    setLabel("cpow", k.is_climate_on ? "Marche" : "Arrêt");
     if (num(k.driver_temp_setting)) {
       tempValue = k.driver_temp_setting;
       $("tval").textContent = deg(tempValue);
-      setDial();
     }
     for (const seat of document.querySelectorAll("[data-seat]")) {
       const level = k[SEAT_FIELDS[seat.dataset.seat]] || 0;
@@ -324,16 +304,11 @@
       $("limit-out").textContent = `${c.charge_limit_soc} %`;
     }
     if (num(c.charge_current_request) && notFocused("amps-in")) {
-      $("amps-in").max = String(c.charge_current_request_max || 16);
+      $("amps-in").dataset.max = String(c.charge_current_request_max || 16);
       $("amps-in").value = String(c.charge_current_request);
       $("amps-out").textContent = `${c.charge_current_request} A`;
     }
-    $("port-desc").textContent = c.charge_port_door_open ? "Ouverte" : "Fermée";
-    const scheduled = c.scheduled_charging_mode === "StartAt" && num(c.scheduled_charging_start_time_minutes);
-    $("sc-desc").textContent = scheduled
-      ? `Actuellement : démarrage programmé à ${hhmm(c.scheduled_charging_start_time_minutes)}.`
-      : "Actuellement : pas de recharge programmée.";
-    if (scheduled && notFocused("sc-time")) $("sc-time").value = hhmm(c.scheduled_charging_start_time_minutes);
+    renderSchedules(data);
 
     // Média
     const m = v.media_info || {};
@@ -348,6 +323,29 @@
       $("vol-in").value = String(vol);
       $("vol-out").textContent = String(vol).replace(".", ",");
     }
+
+    // Contrôles
+    setLabel("trunk", v.rt ? "Fermer" : "Ouvrir");
+    const windowsOpen = [v.fd_window, v.fp_window, v.rd_window, v.rp_window].some((w) => num(w) && w > 0);
+    setLabel("vent", windowsOpen ? "Fermer" : "Aérer");
+    const shut = [
+      v.locked === true ? "Verrouillée" : v.locked === false ? "Déverrouillée" : "",
+      v.ft ? "frunk ouvert" : "",
+      v.rt ? "coffre ouvert" : "",
+      windowsOpen ? "vitres entrouvertes" : "",
+      c.charge_port_door_open ? "trappe ouverte" : "",
+    ].filter(Boolean);
+    $("ctl-desc").textContent = shut.join(" · ");
+    $("m-controls").textContent = shut.join(" · ") || "Ouvrants, verrou, klaxon";
+    $("m-controls").classList.toggle("warn", v.locked === false || Boolean(v.ft || v.rt) || windowsOpen);
+
+    // Localisation
+    renderMap(g);
+    $("m-location").textContent = num(g.latitude)
+      ? num(g.speed) && g.speed > 0
+        ? `En route · ${Math.round(g.speed * 1.609344)} km/h`
+        : "En stationnement"
+      : "Carte et navigation";
 
     // Plus
     if (num(g.latitude) && num(g.longitude)) {
@@ -374,8 +372,9 @@
       $("soft").textContent = `${String(v.car_version).split(" ")[0]}${next}`;
     }
     setSwitch("acc", store.get(ACC_KEY) === "1");
-    $("valet-desc").textContent = v.valet_mode === true ? "Activé" : v.valet_mode === false ? "Désactivé" : "—";
+    setSwitch("valet", v.valet_mode === true);
     const sl = v.speed_limit_mode || {};
+    setSwitch("speed", sl.active === true);
     if (num(sl.current_limit_mph)) {
       const kmh = Math.round(sl.current_limit_mph * 1.609344);
       $("sl-desc").textContent = `${sl.active ? "Active" : "Inactive"} · réglée à ${kmh} km/h${sl.pin_code_set ? " · PIN défini" : ""}`;
@@ -395,7 +394,14 @@
     button.classList.add("spin");
     try {
       const live = await callTool("tesla_vehicle_data", {
-        endpoints: ["charge_state", "climate_state", "vehicle_state", "location_data"],
+        endpoints: [
+          "charge_state",
+          "climate_state",
+          "vehicle_state",
+          "location_data",
+          "charge_schedule_data",
+          "preconditioning_schedule_data",
+        ],
       });
       if (live.ok) {
         const data = live.data.data || {};
@@ -749,6 +755,7 @@
   }
 
   function renderAgenda(events, message) {
+    renderRecents();
     renderRoute();
     const box = $("agenda");
     box.replaceChildren();
@@ -853,6 +860,7 @@
   }
 
   function renderHome() {
+    renderRecents();
     renderRoute();
     const box = $("home-card");
     box.replaceChildren();
@@ -1074,6 +1082,264 @@
       // The box keeps its default text.
     }
   }
+
+  // ---------------------------------------------------------------- localisation
+  // OpenStreetMap tiles at zoom 17 around the car, darkened by CSS, with the
+  // car's arrow turned to its heading. Tiles load only while the page is open.
+  const MAP_ZOOM = 17;
+  let mapKey = "";
+  function renderMap(g) {
+    const has = num(g.latitude) && num(g.longitude);
+    $("map-car").hidden = !has;
+    $("map-empty").hidden = has;
+    if (!has || !$("v-location").classList.contains("show")) return;
+    $("map-car").style.transform = `rotate(${num(g.heading) ? g.heading : 0}deg)`;
+    const key = `${g.latitude.toFixed(5)},${g.longitude.toFixed(5)}`;
+    if (key === mapKey) return;
+    mapKey = key;
+    const n = 2 ** MAP_ZOOM;
+    const x = ((g.longitude + 180) / 360) * n;
+    const lat = (g.latitude * Math.PI) / 180;
+    const y = ((1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2) * n;
+    const tx = Math.floor(x);
+    const ty = Math.floor(y);
+    const ox = (x - tx) * 256;
+    const oy = (y - ty) * 256;
+    const box = $("map-tiles");
+    box.replaceChildren();
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 2; dy++) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.decoding = "async";
+        img.referrerPolicy = "origin";
+        img.src = `https://tile.openstreetmap.org/${MAP_ZOOM}/${(tx + dx + n) % n}/${ty + dy}.png`;
+        img.style.left = `calc(50% + ${Math.round(dx * 256 - ox)}px)`;
+        img.style.top = `calc(50% + ${Math.round(dy * 256 - oy)}px)`;
+        box.append(img);
+      }
+    }
+  }
+
+  // Récents: home and the coming appointments that have an address.
+  function renderRecents() {
+    const items = [];
+    if (home.address) items.push({ title: "Maison", place: home.address });
+    const now = Date.now();
+    for (const ev of agenda.events || []) {
+      if (!ev.place || new Date(ev.end).getTime() <= now || items.length >= 8) continue;
+      const start = new Date(ev.start);
+      items.push({ title: `${dayLabel(start)} · ${hm(start)} · ${ev.title || "Rendez-vous"}`, place: ev.place });
+    }
+    listInto(
+      "loc-recent",
+      items.map((item) => {
+        const go = el("button", "btn", "Envoyer");
+        go.type = "button";
+        go.dataset.run = "sendPlace";
+        go.dataset.confirm = "";
+        go.dataset.place = item.place;
+        return listItem(item.title, item.place, go);
+      }),
+      "Aucune adresse : enregistrez la maison dans Trajets, ou ajoutez des lieux à vos rendez-vous.",
+    );
+  }
+
+  for (const tab of document.querySelectorAll("[data-loctab]")) {
+    tab.addEventListener("click", () => {
+      for (const other of document.querySelectorAll("[data-loctab]")) other.classList.toggle("sel", other === tab);
+      $("loc-recent").hidden = tab.dataset.loctab !== "recent";
+      $("loc-charge").hidden = tab.dataset.loctab !== "charge";
+    });
+  }
+
+  // ---------------------------------------------------------------- planifier
+  // The car's charge and preconditioning schedules (firmware 2024.26+);
+  // days_of_week is Tesla's bitmask, Sunday = 1 through Saturday = 64. A
+  // schedule applies where the car is when it is made.
+  const DAY_KEYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+  const DAY_SHORT = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+  const DAY_LONG = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+  const sched = { charge: [], pre: [], edit: null };
+
+  function daysText(mask) {
+    const days = mask & 127;
+    if (days === 127) return "Lun - Dim";
+    if (days === 62) return "Lun - Ven";
+    if (days === 65) return "Sam - Dim";
+    return [1, 2, 3, 4, 5, 6, 0]
+      .filter((i) => days & (1 << i))
+      .map((i) => DAY_SHORT[i])
+      .join(", ");
+  }
+
+  function nextCharge() {
+    let best = null;
+    const now = new Date();
+    for (const item of sched.charge) {
+      if (!item.enabled || !item.start_enabled || !num(item.start_time)) continue;
+      for (let add = 0; add < 8; add++) {
+        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + add, 0, item.start_time);
+        if (day <= now || !(item.days_of_week & (1 << day.getDay()))) continue;
+        if (!best || day < best) best = day;
+        break;
+      }
+    }
+    return best;
+  }
+
+  function schedRow(kind, item) {
+    const row = el("div", "sch-row");
+    const text = el("div", "s-txt");
+    const time =
+      kind === "charge"
+        ? [item.start_enabled ? hhmm(item.start_time) : "", item.end_enabled ? hhmm(item.end_time) : ""]
+            .filter(Boolean)
+            .join(" - ")
+        : `Prête à ${hhmm(item.precondition_time)}`;
+    text.append(
+      el("div", "d", daysText(item.days_of_week || 0)),
+      el("div", "", time || "—"),
+      el("div", "d", item.one_time ? "Une seule fois" : "Répéter chaque semaine"),
+    );
+    const toggle = el("button", `switch${item.enabled ? " on" : ""}`);
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", item.enabled ? "Désactiver" : "Activer");
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      quick(toggle, () => saveSchedule(kind, { ...item, enabled: !item.enabled }));
+    });
+    row.append(text, toggle);
+    row.addEventListener("click", () => openSched(kind, item));
+    return row;
+  }
+
+  function renderSchedules(data) {
+    if (!data.charge_schedule_data && !data.preconditioning_schedule_data) return;
+    const valid = (list) => (Array.isArray(list) ? list.filter((item) => item && num(item.id)) : []);
+    sched.charge = valid((data.charge_schedule_data || {}).charge_schedules);
+    sched.pre = valid((data.preconditioning_schedule_data || {}).precondition_schedules);
+    for (const [id, kind] of [
+      ["sch-charge", "charge"],
+      ["sch-pre", "pre"],
+    ]) {
+      const box = $(id);
+      box.replaceChildren();
+      const list = sched[kind];
+      if (!list.length) box.append(el("p", "empty", "Aucune programmation."));
+      for (const item of list) box.append(schedRow(kind, item));
+    }
+    const next = nextCharge();
+    const text = next ? `${DAY_LONG[next.getDay()]} ${hm(next)}` : "";
+    $("c-next").textContent = next ? `La recharge commencera à ${hm(next)} le ${DAY_LONG[next.getDay()]}` : "";
+    $("sch-next").textContent = text ? `Prochain planning : ${text}` : "Aucune recharge programmée";
+    const count = sched.charge.filter((item) => item.enabled).length + sched.pre.filter((item) => item.enabled).length;
+    $("m-schedule").textContent = text
+      ? `Recharge ${text}`
+      : count
+        ? `${count} programmation${count > 1 ? "s" : ""} active${count > 1 ? "s" : ""}`
+        : "Recharge et pré-conditionnement";
+  }
+
+  async function saveSchedule(kind, item) {
+    const g = (d && d.drive_state) || {};
+    const has = (value) => num(value) && value !== 0;
+    const latitude = has(item.latitude) ? item.latitude : g.latitude;
+    const longitude = has(item.longitude) ? item.longitude : g.longitude;
+    if (!num(latitude) || !num(longitude)) {
+      throw new Error("Position de la voiture inconnue : actualisez quand elle est réveillée.");
+    }
+    const days = DAY_KEYS.filter((_, i) => (item.days_of_week || 0) & (1 << i));
+    if (!days.length) throw new Error("Choisissez au moins un jour.");
+    const base = { days_of_week: days, one_time: Boolean(item.one_time), enabled: item.enabled !== false, latitude, longitude };
+    if (num(item.id)) base.id = item.id;
+    if (item.name) base.name = String(item.name).slice(0, 64);
+    if (kind === "charge") {
+      await command("tesla_charge_schedule_add", {
+        ...base,
+        start_enabled: Boolean(item.start_enabled),
+        start_time_minutes: item.start_enabled ? item.start_time : undefined,
+        end_enabled: Boolean(item.end_enabled),
+        end_time_minutes: item.end_enabled ? item.end_time : undefined,
+      });
+    } else {
+      await command("tesla_precondition_schedule_add", { ...base, precondition_time_minutes: item.precondition_time });
+    }
+    return base.enabled ? "Programmation enregistrée." : "Programmation désactivée.";
+  }
+
+  function openSched(kind, item) {
+    sched.edit = { kind, item };
+    const charging = kind === "charge";
+    $("sched-title").textContent = charging
+      ? item
+        ? "Recharge"
+        : "Nouvelle recharge"
+      : item
+        ? "Pré-conditionnement"
+        : "Nouveau pré-conditionnement";
+    const mask = item ? item.days_of_week || 0 : 127;
+    for (const button of document.querySelectorAll("#sched-days [data-day]")) {
+      button.setAttribute("aria-pressed", String(Boolean(mask & (1 << DAY_KEYS.indexOf(button.dataset.day)))));
+    }
+    $("sched-start-lab").textContent = charging ? "Début" : "Voiture prête à";
+    $("sched-end-wrap").hidden = !charging;
+    const start = item ? (charging ? item.start_time : item.precondition_time) : charging ? 90 : 450;
+    $("sched-start").value = hhmm(num(start) ? start : 90);
+    $("sched-end").value = hhmm(item && item.end_enabled && num(item.end_time) ? item.end_time : 390);
+    $("sched-once").classList.toggle("on", Boolean(item && item.one_time));
+    $("sched-delete").hidden = !item;
+    $("sched-delete").textContent = "Supprimer";
+    delete $("sched-delete").dataset.armed;
+    $("sched-sheet").classList.add("open");
+  }
+
+  for (const button of document.querySelectorAll("#sched-days [data-day]")) {
+    button.addEventListener("click", () =>
+      button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true")),
+    );
+  }
+  $("sched-once").addEventListener("click", () => $("sched-once").classList.toggle("on"));
+  $("sched-cancel").addEventListener("click", () => $("sched-sheet").classList.remove("open"));
+  for (const button of document.querySelectorAll("[data-sched-new]")) {
+    button.addEventListener("click", () => openSched(button.dataset.schedNew, null));
+  }
+  $("sched-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const { kind, item } = sched.edit;
+    let mask = 0;
+    for (const button of document.querySelectorAll("#sched-days [data-day]")) {
+      if (button.getAttribute("aria-pressed") === "true") mask |= 1 << DAY_KEYS.indexOf(button.dataset.day);
+    }
+    const next = { ...(item || {}), days_of_week: mask, one_time: $("sched-once").classList.contains("on"), enabled: true };
+    const start = Math.min(minutesOf($("sched-start").value), 1439);
+    if (kind === "charge") {
+      next.start_enabled = true;
+      next.start_time = start;
+      next.end_enabled = true;
+      next.end_time = Math.min(minutesOf($("sched-end").value), 1439);
+    } else {
+      next.precondition_time = start;
+    }
+    $("sched-sheet").classList.remove("open");
+    quick($("sched-form"), () => saveSchedule(kind, next));
+  });
+  $("sched-delete").addEventListener("click", () => {
+    const button = $("sched-delete");
+    if (!button.dataset.armed) {
+      button.dataset.armed = "1";
+      button.textContent = "Toucher encore pour supprimer";
+      return;
+    }
+    const { kind, item } = sched.edit;
+    $("sched-sheet").classList.remove("open");
+    quick(button, async () => {
+      await command(kind === "charge" ? "tesla_charge_schedule_remove" : "tesla_precondition_schedule_remove", {
+        id: item.id,
+      });
+      return "Programmation supprimée.";
+    });
+  });
 
   // ---------------------------------------------------------------- photo de la voiture
   // The owner's picture, kept on the server, shown over the socle in place of
@@ -1679,28 +1945,14 @@
       await command("tesla_charge_port_close");
       return "Trappe de recharge fermée.";
     },
-    async schedOn() {
-      const minutes = Math.min(minutesOf($("sc-time").value), 1439);
-      await command("tesla_charge_set_scheduled_charging", { enabled: true, time_minutes: minutes });
-      return `Recharge programmée à ${hhmm(minutes)}.`;
-    },
-    async schedOff() {
-      await command("tesla_charge_set_scheduled_charging", { enabled: false });
-      return "Recharge programmée désactivée.";
-    },
-    async depOn() {
-      const minutes = minutesOf($("dep-time").value);
-      await command("tesla_charge_set_scheduled_departure", {
-        departure_minutes: minutes,
-        preconditioning: $("dep-pre").value,
-        off_peak_charging: $("dep-peak").value,
-        off_peak_end_minutes: minutesOf($("dep-peakend").value),
-      });
-      return `Départ programmé à ${hhmm(minutes)}.`;
-    },
-    async depOff() {
-      await command("tesla_charge_clear_scheduled_departure");
-      return "Départ programmé désactivé.";
+    async portToggle() {
+      const c = charge();
+      if (c.charging_state && c.charging_state !== "Disconnected") {
+        await command("tesla_charge_port_open");
+        return "Prise déverrouillée : vous pouvez débrancher.";
+      }
+      if (c.charge_port_door_open) return ACTIONS.portClose();
+      return ACTIONS.portOpen();
     },
     async findChargers() {
       const res = await callTool("tesla_vehicle_nearby_charging_sites", {});
@@ -1835,6 +2087,25 @@
       }
       await command("tesla_sentry_mode_on");
       return "Mode Sentinelle activé.";
+    },
+    async trunkToggle() {
+      if (v().rt) return ACTIONS.trunkClose();
+      return ACTIONS.trunkOpen();
+    },
+    async ventToggle() {
+      const now = v();
+      if ([now.fd_window, now.fp_window, now.rd_window, now.rp_window].some((w) => num(w) && w > 0)) {
+        return ACTIONS.windowsClose();
+      }
+      return ACTIONS.windowsVent();
+    },
+    async valetToggle() {
+      if (v().valet_mode === true) return ACTIONS.valetOff();
+      return ACTIONS.valetOn();
+    },
+    async speedToggle() {
+      if ((v().speed_limit_mode || {}).active === true) return ACTIONS.speedOff();
+      return ACTIONS.speedOn();
     },
     async lockToggle() {
       // Unlock only when the car is known to be locked; anything else locks.
@@ -2184,19 +2455,31 @@
     );
   }
 
+  let tempTimer = 0;
   function stepTemp(delta) {
     tempValue = Math.min(28, Math.max(15, Math.round((tempValue + delta) * 2) / 2));
     $("tval").textContent = deg(tempValue);
-    setDial();
+    clearTimeout(tempTimer);
+    tempTimer = setTimeout(() => quick($("tval"), ACTIONS.setTemp), 1500);
   }
   $("tminus").addEventListener("click", () => stepTemp(-0.5));
   $("tplus").addEventListener("click", () => stepTemp(0.5));
   $("limit-in").addEventListener("input", () => {
     $("limit-out").textContent = `${$("limit-in").value} %`;
   });
-  $("amps-in").addEventListener("input", () => {
-    $("amps-out").textContent = `${$("amps-in").value} A`;
-  });
+  $("limit-in").addEventListener("change", () => quick($("limit-in"), ACTIONS.limitApply));
+  let ampsTimer = 0;
+  function stepAmps(delta) {
+    const input = $("amps-in");
+    const max = Number(input.dataset.max || 16);
+    const amps = Math.min(max, Math.max(1, Number(input.value || max) + delta));
+    input.value = String(amps);
+    $("amps-out").textContent = `${amps} A`;
+    clearTimeout(ampsTimer);
+    ampsTimer = setTimeout(() => quick($("amps-out"), ACTIONS.ampsApply), 1500);
+  }
+  $("amps-minus").addEventListener("click", () => stepAmps(-1));
+  $("amps-plus").addEventListener("click", () => stepAmps(1));
   $("sl-in").addEventListener("input", () => {
     $("sl-out").textContent = `${$("sl-in").value} km/h`;
   });
@@ -2209,6 +2492,9 @@
   // swipe back both return home.
   const PAGE_TITLES = {
     home: "Statut",
+    controls: "Contrôles",
+    location: "Localisation",
+    schedule: "Planifier",
     trips: "Trajets",
     climate: "Climatisation",
     charge: "Recharge",
@@ -2217,7 +2503,6 @@
     vehicle: "Véhicule",
     settings: "Réglages",
   };
-  setDial();
 
   function showPage(name) {
     const page = PAGE_TITLES[name] ? name : "home";
@@ -2235,6 +2520,12 @@
       loadHome();
       loadAgenda(false);
     }
+    if (page === "location") {
+      loadHome();
+      loadAgenda(false);
+      renderRecents();
+      renderMap((d && d.drive_state) || {});
+    }
     if (page === "settings") {
       loadWatch();
       loadIcon();
@@ -2246,6 +2537,7 @@
     showPage(name);
   }
 
+  $("tpms").addEventListener("click", () => openPage("vehicle"));
   for (const row of document.querySelectorAll("[data-page]")) {
     row.addEventListener("click", () => openPage(row.dataset.page));
   }
