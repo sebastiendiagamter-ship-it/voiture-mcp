@@ -296,11 +296,14 @@ export async function handleWebAuthn(request: Request, env: Env): Promise<Respon
   const url = new URL(request.url);
   const action = url.pathname.slice(WEBAUTHN_PREFIX.length);
   try {
-    if (action === "status" && request.method === "GET") {
-      return json({ enrolled: (await loadCredentials(env)).length });
-    }
+    // Everything is POST: browsers send the Origin header the session check
+    // needs on POST, but Safari leaves it out of same-origin GET requests.
     if (request.method !== "POST") return json({ error: "not_found" }, 404);
     const body = await readJson(request);
+
+    if (action === "status") {
+      return json({ enrolled: (await loadCredentials(env)).length });
+    }
 
     if (action === "register/options") {
       const refused = await checkBearer(request, env, body.token);
