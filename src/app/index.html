@@ -349,7 +349,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <nav class="menu" aria-label="Menu">
     <button type="button" class="mrow" data-page="controls"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M3 13l2-6h14l2 6v4H3z"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/></svg></span><span class="m-txt"><span class="m-t">Contrôles</span><span class="m-s" id="m-controls">Ouvrants, verrou, klaxon</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     <button type="button" class="mrow" data-page="climate"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></span><span class="m-txt"><span class="m-t">Climatisation</span><span class="m-s" id="m-climate">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-    <button type="button" class="mrow" data-page="location"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 20 21l-8-4-8 4z"/></svg></span><span class="m-txt"><span class="m-t">Localisation</span><span class="m-s" id="m-location">Carte et navigation</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="location"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 20 21l-8-4-8 4z"/></svg></span><span class="m-txt"><span class="m-t">Localisation</span><span class="m-s" id="m-location">Carte, trajet du jour, retour maison</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     <button type="button" class="mrow" data-page="charge"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><span class="m-txt"><span class="m-t">Recharge</span><span class="m-s" id="m-charge">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     <button type="button" class="mrow" data-page="schedule"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M19 3l3 3"/></svg></span><span class="m-txt"><span class="m-t">Planifier</span><span class="m-s" id="m-schedule">Recharge et pré-conditionnement</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     <button type="button" class="mrow" data-page="security"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="m-txt"><span class="m-t">Sécurité</span><span class="m-s" id="m-security">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
@@ -363,10 +363,6 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 <section class="view" id="v-trips">
   <h2 style="margin-top:14px">Prochain rendez-vous</h2>
   <div class="card next" id="trip-next"><p class="empty">Chargement de l'agenda…</p></div>
-  <h2>Composer un trajet</h2>
-  <div class="card next" id="route-card"><p class="empty">Chargement de l'agenda…</p></div>
-  <h2>Retour à la maison</h2>
-  <div class="card next" id="home-card"><p class="empty">Chargement…</p></div>
   <h2>Rendez-vous des 7 prochains jours</h2>
   <div id="agenda"><p class="empty">Chargement de l'agenda…</p></div>
 </section>
@@ -424,8 +420,13 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <div class="loc-sheet">
     <div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div>
     <div class="search"><input type="text" id="dest" placeholder="Naviguer" autocomplete="off" aria-label="Destination"><button type="button" class="btn primary" data-run="sendDest" data-confirm>Envoyer</button></div>
-    <div class="seg loc-tabs"><button type="button" class="sel" data-loctab="recent">Récents</button><button type="button" data-loctab="charge">Recharge</button></div>
-    <div class="list" id="loc-recent"><p class="empty">Chargement…</p></div>
+    <div class="seg loc-tabs"><button type="button" class="sel" data-loctab="route">Trajet</button><button type="button" data-loctab="recent">Récents</button><button type="button" data-loctab="charge">Recharge</button></div>
+    <div id="loc-route">
+      <div class="next" id="route-card"><p class="empty">Chargement de l'agenda…</p></div>
+      <h2>Retour à la maison</h2>
+      <div class="next" id="home-card"><p class="empty">Chargement…</p></div>
+    </div>
+    <div class="list" id="loc-recent" hidden><p class="empty">Chargement…</p></div>
     <div id="loc-charge" hidden>
       <div class="list" id="chargers"><p class="empty">Touchez « Chercher les bornes ».</p></div>
       <button type="button" class="btn wide" data-run="findChargers">Chercher les bornes</button>
