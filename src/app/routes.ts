@@ -6,14 +6,15 @@
 
 import { bytesFromBase64 } from "../bytes";
 import SCRIPT from "./client.js.txt";
+import { FONTS_WOFF2_B64 } from "./fonts";
 import { ICON_180_PNG_B64, ICON_512_PNG_B64 } from "./icons";
 import PAGE from "./index.html";
 
 export const APP_PATH = "/app";
 
-/** Same-origin script and fetch only; inline styles for the single page. */
+/** Same-origin script, fonts and fetch only; inline styles for the single page. */
 export const APP_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const MANIFEST = JSON.stringify({
   name: "Ma voiture",
@@ -21,8 +22,8 @@ const MANIFEST = JSON.stringify({
   start_url: "/app",
   scope: "/app",
   display: "standalone",
-  background_color: "#14161d",
-  theme_color: "#14161d",
+  background_color: "#0d1524",
+  theme_color: "#0d1524",
   lang: "fr",
   icons: [
     { src: "/app/icon-180.png", sizes: "180x180", type: "image/png" },
@@ -57,7 +58,12 @@ export function appResponse(pathname: string): Response | null {
       return asset(bytesFromBase64(ICON_180_PNG_B64, 65_536), "image/png", 86_400);
     case `${APP_PATH}/icon-512.png`:
       return asset(bytesFromBase64(ICON_512_PNG_B64, 65_536), "image/png", 86_400);
-    default:
-      return null;
+    default: {
+      const file = pathname.startsWith(FONT_PREFIX) ? pathname.slice(FONT_PREFIX.length) : "";
+      const font = Object.hasOwn(FONTS_WOFF2_B64, file) ? FONTS_WOFF2_B64[file] : undefined;
+      return font ? asset(bytesFromBase64(font, 65_536), "font/woff2", 604_800) : null;
+    }
   }
 }
+
+const FONT_PREFIX = `${APP_PATH}/fonts/`;
