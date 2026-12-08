@@ -190,11 +190,15 @@
     }
 
     // Accueil
-    $("battery").textContent = num(c.battery_level) ? `${c.battery_level} %` : "--";
+    $("battery").textContent = num(c.battery_level) ? String(c.battery_level) : "--";
     $("range").textContent = km(c.battery_range);
-    $("batbar").style.width = `${Math.max(0, Math.min(100, c.battery_level || 0))}%`;
-    $("batbar").style.background = (c.battery_level || 0) <= 20 ? "var(--red)" : "var(--green)";
-    $("limitmark").style.left = `${Math.min(99.5, c.charge_limit_soc || 100)}%`;
+    // The gauge is a 270° arc of a circle of radius 100 (full turn 628.3).
+    const level = Math.max(0, Math.min(100, c.battery_level || 0));
+    $("gaugefill").setAttribute("stroke-dasharray", `${(4.712 * level).toFixed(1)} 628.3`);
+    $("gaugefill").setAttribute("stroke", level <= 20 ? "var(--amber)" : "var(--accent-ink)");
+    const limit = Math.max(50, Math.min(100, c.charge_limit_soc || 100));
+    $("limitmark").setAttribute("transform", `rotate(${(225 + 2.7 * limit).toFixed(1)} 120 120)`);
+    $("limitmark").setAttribute("opacity", limit < 100 ? ".7" : "0");
     let chargeText = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
     if (charging && num(c.charger_power)) chargeText += ` · ${c.charger_power} kW`;
     if (charging && num(c.minutes_to_full_charge) && c.minutes_to_full_charge > 0) {
@@ -235,7 +239,7 @@
     setTile("sentry", v.sentry_mode);
     setLabel("sentry", v.sentry_mode ? "Activée · toucher pour couper" : "Activer");
     setLabel("lock", v.locked === true ? "Déverrouiller" : "Verrouiller");
-    setLabel("lockico", v.locked === true ? "🔓" : "🔒");
+    for (const node of document.querySelectorAll("[data-lockico]")) node.classList.toggle("to-lock", v.locked !== true);
 
     // Climat
     setSwitch("climate", k.is_climate_on);
