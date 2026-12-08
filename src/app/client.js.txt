@@ -681,23 +681,7 @@
     if (next.personal) what.prepend(el("span", "tag-perso", "Perso"));
     box.append(when, what, el("div", "next-where", next.place || "Pas d'adresse dans ce rendez-vous"));
     if (charge().battery_range) box.append(el("div", "next-where", `Autonomie actuelle : ${km(charge().battery_range)}`));
-    const buttons = el("div", "three");
-    if (next.place) {
-      const gps = el("button", "btn primary", "GPS voiture");
-      gps.type = "button";
-      gps.dataset.run = "sendPlace";
-      gps.dataset.place = next.place;
-      const maps = el("a", "btn", "Plans");
-      maps.href = mapsLink(next.place);
-      maps.target = "_blank";
-      maps.rel = "noopener";
-      buttons.append(gps, maps);
-    }
-    const heat = el("button", "btn", "Préchauffer");
-    heat.type = "button";
-    heat.dataset.run = "preheat";
-    buttons.append(heat);
-    box.append(buttons);
+    box.append(tripButtons(next.place));
   }
 
   function renderAgenda(events, message) {
@@ -760,6 +744,100 @@
     } finally {
       agenda.busy = false;
     }
+  }
+
+  // ---------------------------------------------------------------- retour à la maison
+  const home = { address: null, editing: false };
+
+  async function homeRequest(body) {
+    const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+    if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+    const response = await fetch("/app/home", { method: "POST", credentials: "same-origin", headers, body: JSON.stringify(body) });
+    if (response.status === 401) {
+      openSheet();
+      throw new Error("Session expirée.");
+    }
+    if (response.status === 403) {
+      lockApp(false);
+      throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error("Adresse refusée par le serveur.");
+    return data.address || "";
+  }
+
+  function tripButtons(place) {
+    const buttons = el("div", "three");
+    if (place) {
+      const gps = el("button", "btn primary", "GPS voiture");
+      gps.type = "button";
+      gps.dataset.run = "sendPlace";
+      gps.dataset.place = place;
+      const maps = el("a", "btn", "Plans");
+      maps.href = mapsLink(place);
+      maps.target = "_blank";
+      maps.rel = "noopener";
+      buttons.append(gps, maps);
+    }
+    const heat = el("button", "btn", "Préchauffer");
+    heat.type = "button";
+    heat.dataset.run = "preheat";
+    buttons.append(heat);
+    return buttons;
+  }
+
+  function renderHome() {
+    const box = $("home-card");
+    box.replaceChildren();
+    if (home.address === null) {
+      box.append(el("p", "empty", "Chargement…"));
+      return;
+    }
+    if (!home.address || home.editing) {
+      const label = el("label", "f", "Adresse de la maison");
+      label.htmlFor = "home-address";
+      label.style.marginTop = "0";
+      const input = el("input");
+      input.type = "text";
+      input.id = "home-address";
+      input.autocomplete = "street-address";
+      input.placeholder = "Ex. 12 rue des Vignes, 33850 Léognan";
+      input.value = home.address || "";
+      const save = el("button", "btn primary wide", "Enregistrer l'adresse");
+      save.type = "button";
+      save.dataset.run = "homeSave";
+      box.append(label, input, save);
+      if (home.address) {
+        const cancel = el("button", "home-edit", "Annuler");
+        cancel.type = "button";
+        cancel.addEventListener("click", () => {
+          home.editing = false;
+          renderHome();
+        });
+        box.append(cancel);
+      }
+      return;
+    }
+    box.append(el("div", "next-what", "Maison"), el("div", "next-where", home.address));
+    if (charge().battery_range) box.append(el("div", "next-where", `Autonomie actuelle : ${km(charge().battery_range)}`));
+    box.append(tripButtons(home.address));
+    const edit = el("button", "home-edit", "Modifier l'adresse");
+    edit.type = "button";
+    edit.addEventListener("click", () => {
+      home.editing = true;
+      renderHome();
+    });
+    box.append(edit);
+  }
+
+  async function loadHome() {
+    if (home.address !== null && !home.editing) return renderHome();
+    try {
+      home.address = await homeRequest({});
+    } catch {
+      home.address = home.address ?? "";
+    }
+    renderHome();
   }
 
   /** Seat, wheel and auto-seat settings need the climate on: start it first. */
@@ -965,6 +1043,14 @@
     async sendPlace(button) {
       await command("tesla_navigation_send_destination", { destination: button.dataset.place });
       return "Adresse envoyée au GPS de la voiture.";
+    },
+    async homeSave() {
+      const value = $("home-address").value.trim();
+      if (!value) throw new Error("Tapez d'abord l'adresse de la maison.");
+      home.address = await homeRequest({ address: value });
+      home.editing = false;
+      renderHome();
+      return "Adresse de la maison enregistrée.";
     },
     async preheat() {
       await command("tesla_climate_start");
@@ -1390,7 +1476,10 @@
     for (const view of document.querySelectorAll(".view")) view.classList.toggle("show", view.id === `v-${name}`);
     disarm();
     window.scrollTo(0, 0);
-    if (name === "trips") loadAgenda(false);
+    if (name === "trips") {
+      loadHome();
+      loadAgenda(false);
+    }
   }
   for (const tab of document.querySelectorAll("[data-tab]")) {
     tab.addEventListener("click", () => showTab(tab.dataset.tab));

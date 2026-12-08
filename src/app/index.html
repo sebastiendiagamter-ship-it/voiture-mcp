@@ -158,6 +158,7 @@ a.btn{display:block;color:inherit;text-decoration:none}
 .rdv-t{font-weight:600;font-size:15px;line-height:1.25}
 .rdv-p{color:var(--mute);font-size:13px;line-height:1.3;margin-top:2px}
 .tag-perso{display:inline-block;vertical-align:2px;margin-right:6px;padding:1px 7px;border-radius:99px;border:1px solid #6d8bd6;color:#a9c0ff;font:600 11px/1.5 Barlow,sans-serif;letter-spacing:.3px}
+.home-edit{background:none;border:0;padding:6px 0;color:var(--accent-ink);font:500 14px/1.3 Barlow,sans-serif;align-self:flex-start;min-height:44px}
 .rdv-go{width:44px;height:44px;border-radius:22px;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;color:var(--accent-ink);flex:none}
 @media (prefers-reduced-motion:reduce){.icon-btn.spin{animation:none}.gauge #gaugefill,.tile,.round .ico,.toast,.switch,.switch::after{transition:none}}
 </style>
@@ -200,6 +201,8 @@ a.btn{display:block;color:inherit;text-decoration:none}
 <section class="view" id="v-trips">
   <h2 style="margin-top:14px">Prochain rendez-vous</h2>
   <div class="card next" id="trip-next"><p class="empty">Chargement de l'agenda…</p></div>
+  <h2>Retour à la maison</h2>
+  <div class="card next" id="home-card"><p class="empty">Chargement…</p></div>
   <h2>Ma voiture</h2>
   <div class="card">
     <div class="row"><div><div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div></div><a class="link" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener">Plans ↗</a></div>
