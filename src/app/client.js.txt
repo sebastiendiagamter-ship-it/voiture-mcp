@@ -621,6 +621,143 @@
     return null;
   }
 
+  // ---------------------------------------------------------------- trajets (agenda)
+  const agenda = { events: null, at: 0, busy: false };
+  const AGENDA_ERRORS = {
+    bad_key: "Clé de l'agenda refusée : vérifie AGENDA_KEY dans Cloudflare.",
+    not_public: "Le script Google n'est pas ouvert : déploie-le avec l'accès « Tout le monde ».",
+    bad_url: "Adresse du script incorrecte : vérifie AGENDA_URL dans Cloudflare.",
+    agenda_timeout: "Google Agenda ne répond pas. Réessaie dans un instant.",
+    agenda_unavailable: "Google Agenda ne répond pas. Réessaie dans un instant.",
+    agenda_error: "Le script Google a renvoyé une erreur.",
+    too_large: "Trop de rendez-vous à afficher.",
+  };
+  const hm = (date) => date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const delay = (minutes) =>
+    minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${String(minutes % 60).padStart(2, "0")}` : ""}`;
+
+  function dayLabel(date) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const day = new Date(date);
+    day.setHours(0, 0, 0, 0);
+    const diff = Math.round((day - today) / 86_400_000);
+    if (diff === 0) return "Aujourd'hui";
+    if (diff === 1) return "Demain";
+    return date.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  }
+
+  function lineIcon(d) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    for (const [k, val] of Object.entries({ width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, String(val));
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+    return svg;
+  }
+  const NAV_ICON = "M3 11l18-8-8 18-2-8z";
+  const mapsLink = (place) => `https://maps.apple.com/?daddr=${encodeURIComponent(place)}`;
+
+  function renderNext(events) {
+    const box = $("trip-next");
+    box.replaceChildren();
+    if (!events) {
+      box.append(el("p", "empty", "Le prochain rendez-vous s'affichera ici."));
+      return;
+    }
+    const now = Date.now();
+    const coming = events.filter((ev) => !ev.allDay && new Date(ev.end).getTime() > now);
+    const next = coming.find((ev) => ev.place) || coming[0];
+    if (!next) {
+      box.append(el("p", "empty", "Plus de rendez-vous prévu cette semaine."));
+      return;
+    }
+    const start = new Date(next.start);
+    const when = el("div", "next-when", `${dayLabel(start)} · ${hm(start)}`);
+    const minutes = Math.round((start.getTime() - now) / 60_000);
+    when.append(el("span", "next-in", minutes <= 0 ? "en cours" : minutes < 1440 ? `dans ${delay(minutes)}` : ""));
+    box.append(when, el("div", "next-what", next.title), el("div", "next-where", next.place || "Pas d'adresse dans ce rendez-vous"));
+    if (charge().battery_range) box.append(el("div", "next-where", `Autonomie actuelle : ${km(charge().battery_range)}`));
+    const buttons = el("div", "three");
+    if (next.place) {
+      const gps = el("button", "btn primary", "GPS voiture");
+      gps.type = "button";
+      gps.dataset.run = "sendPlace";
+      gps.dataset.place = next.place;
+      const maps = el("a", "btn", "Plans");
+      maps.href = mapsLink(next.place);
+      maps.target = "_blank";
+      maps.rel = "noopener";
+      buttons.append(gps, maps);
+    }
+    const heat = el("button", "btn", "Préchauffer");
+    heat.type = "button";
+    heat.dataset.run = "preheat";
+    buttons.append(heat);
+    box.append(buttons);
+  }
+
+  function renderAgenda(events, message) {
+    const box = $("agenda");
+    box.replaceChildren();
+    if (message) box.append(el("p", "note amber", message));
+    renderNext(events);
+    if (!events) return;
+    if (!events.length) box.append(el("p", "empty", "Aucun rendez-vous dans les 7 prochains jours."));
+    const now = Date.now();
+    let lastDay = "";
+    for (const ev of events) {
+      const start = new Date(ev.start);
+      const end = new Date(ev.end);
+      const day = dayLabel(start);
+      if (day !== lastDay) {
+        box.append(el("div", "day", day));
+        lastDay = day;
+      }
+      const row = el("div", `rdv${end.getTime() < now ? " past" : ""}`);
+      const time = el("div", "rdv-h", ev.allDay ? "Journée" : hm(start));
+      if (!ev.allDay) time.append(el("span", "rdv-dur", delay(Math.max(0, Math.round((end - start) / 60_000)))));
+      const body = el("div", "rdv-b");
+      body.append(el("div", "rdv-t", ev.title), el("div", "rdv-p", ev.place || "Pas d'adresse"));
+      row.append(time, body);
+      if (ev.place) {
+        const go = el("button", "rdv-go");
+        go.type = "button";
+        go.dataset.run = "sendPlace";
+        go.dataset.place = ev.place;
+        go.setAttribute("aria-label", `Envoyer ${ev.place} au GPS de la voiture`);
+        go.append(lineIcon(NAV_ICON));
+        row.append(go);
+      }
+      box.append(row);
+    }
+  }
+
+  async function loadAgenda(force) {
+    if (agenda.busy || (!force && agenda.events && Date.now() - agenda.at < 120_000)) return;
+    agenda.busy = true;
+    try {
+      const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+      if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+      const response = await fetch("/app/agenda", { method: "POST", credentials: "same-origin", headers, body: "{}" });
+      if (response.status === 401) return void openSheet();
+      if (response.status === 403) return void lockApp(false);
+      const data = await response.json().catch(() => ({}));
+      if (data.configured === false) {
+        return renderAgenda(null, "Agenda pas encore relié : il reste à installer le script Google.");
+      }
+      if (data.error) return renderAgenda(agenda.events, AGENDA_ERRORS[data.error] || "Agenda indisponible.");
+      agenda.events = Array.isArray(data.events) ? data.events : [];
+      agenda.at = Date.now();
+      renderAgenda(agenda.events, null);
+    } catch {
+      renderAgenda(agenda.events, "Pas de connexion internet.");
+    } finally {
+      agenda.busy = false;
+    }
+  }
+
   /** Seat, wheel and auto-seat settings need the climate on: start it first. */
   async function withClimate(name, args) {
     if (!climate().is_climate_on) {
@@ -820,6 +957,14 @@
         longitude: Number(button.dataset.lon),
       });
       return `Itinéraire vers ${button.dataset.place || "la borne"} envoyé à la voiture.`;
+    },
+    async sendPlace(button) {
+      await command("tesla_navigation_send_destination", { destination: button.dataset.place });
+      return "Adresse envoyée au GPS de la voiture.";
+    },
+    async preheat() {
+      await command("tesla_climate_start");
+      return "Clim lancée : la voiture sera prête au départ.";
     },
     async sendDest() {
       const destination = $("dest").value.trim();
@@ -1241,12 +1386,16 @@
     for (const view of document.querySelectorAll(".view")) view.classList.toggle("show", view.id === `v-${name}`);
     disarm();
     window.scrollTo(0, 0);
+    if (name === "trips") loadAgenda(false);
   }
   for (const tab of document.querySelectorAll("[data-tab]")) {
     tab.addEventListener("click", () => showTab(tab.dataset.tab));
   }
 
-  $("refresh").addEventListener("click", () => refresh());
+  $("refresh").addEventListener("click", () => {
+    refresh();
+    if ($("v-trips").classList.contains("show")) loadAgenda(true);
+  });
   $("logout").addEventListener("click", async () => {
     await fetch("/app/session", { method: "DELETE", credentials: "same-origin", headers: { "X-Voiture-App": "1" } });
     toast("Ce téléphone est déconnecté.");
@@ -1276,7 +1425,10 @@
       return;
     }
     if (Date.now() - hiddenAt > RELOCK_AFTER_MS) lockApp(true);
-    else refresh(true);
+    else {
+      refresh(true);
+      if ($("v-trips").classList.contains("show")) loadAgenda(false);
+    }
   });
   $("lock-go").addEventListener("click", () => {
     if (lockAction === "code") return openSheet();

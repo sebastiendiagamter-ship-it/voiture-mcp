@@ -39,4 +39,8 @@ export interface Env {
   TESLA_BOOTSTRAP_REFRESH_TOKEN?: string;
   /** Passphrase the owner types on /authorize to approve a client. */
   OAUTH_ADMIN_PASSPHRASE?: string;
+  /** Web-app URL of the owner's Google Apps Script "Ma voiture – agenda"
+   * (scripts/agenda.gs), and the key it checks. Unset: no agenda in /app. */
+  AGENDA_URL?: string;
+  AGENDA_KEY?: string;
 }
