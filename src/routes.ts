@@ -12,6 +12,7 @@ import { escapeHtml } from "./html";
 import { createMcpServer } from "./mcp/server";
 import { handleAdminClients, isAdminClientsPath } from "./oauth/admin";
 import { handleAuthorize } from "./oauth/authorize";
+import { handlePartnerSetup, PARTNER_SETUP_PATH } from "./oauth/partner";
 import {
   AUTHORIZATION_SERVER_METADATA_PATH,
   AUTHORIZE_PATH,
@@ -187,6 +188,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   const signInOwnerId = options.signInOwnerId ?? OWNER_ID;
   if (request.method === "GET" && url.pathname === "/login") return handleLogin(env, signInOwnerId);
   if (request.method === "GET" && url.pathname === "/callback") return handleCallback(url, env, signInOwnerId);
+
+  if (url.pathname === PARTNER_SETUP_PATH) return handlePartnerSetup(request, env);
 
   const oauthPath =
     url.pathname === AUTHORIZATION_SERVER_METADATA_PATH ||

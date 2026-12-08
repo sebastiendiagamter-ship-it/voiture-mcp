@@ -24,6 +24,9 @@ export interface Env {
   /** Comma-separated redirect URIs allowed for OAuth clients beyond the
    * built-in Claude and loopback ones. */
   OAUTH_EXTRA_REDIRECT_URIS: string;
+  /** Domain registered with Tesla as the partner domain (where Tesla fetches
+   * the public key), for /setup/partner. Empty: the page is disabled. */
+  TESLA_PARTNER_DOMAIN?: string;
 
   MCP_BEARER_TOKEN?: string;
   TESLA_CLIENT_ID?: string;
