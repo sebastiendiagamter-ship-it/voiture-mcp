@@ -345,7 +345,7 @@
       ? num(g.speed) && g.speed > 0
         ? `En route · ${Math.round(g.speed * 1.609344)} km/h`
         : "En stationnement"
-      : "Carte et navigation";
+      : "Carte, trajet du jour, retour maison";
 
     // Plus
     if (num(g.latitude) && num(g.longitude)) {
@@ -1148,6 +1148,7 @@
   for (const tab of document.querySelectorAll("[data-loctab]")) {
     tab.addEventListener("click", () => {
       for (const other of document.querySelectorAll("[data-loctab]")) other.classList.toggle("sel", other === tab);
+      $("loc-route").hidden = tab.dataset.loctab !== "route";
       $("loc-recent").hidden = tab.dataset.loctab !== "recent";
       $("loc-charge").hidden = tab.dataset.loctab !== "charge";
     });
