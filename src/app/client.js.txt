@@ -1485,10 +1485,10 @@
     },
     async watchCreate() {
       const data = await watchRequest({ action: "create" });
-      $("watch-token").value = data.token;
+      $("watch-token").value = `${location.origin}/voix?cle=${data.token}`;
       $("watch-code").hidden = false;
       showWatchStatus(true);
-      return "Code Apple Watch créé : copiez-le dans le raccourci.";
+      return "Code Apple Watch créé : copiez l'adresse dans le raccourci.";
     },
     async watchRevoke() {
       await watchRequest({ action: "revoke" });
@@ -1990,10 +1990,10 @@
   $("watch-copy").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText($("watch-token").value);
-      toast("✓ Code copié.");
+      toast("✓ Adresse copiée.");
     } catch {
       $("watch-token").select();
-      toast("Sélectionnez le code puis copiez-le.");
+      toast("Sélectionnez l'adresse puis copiez-la.");
     }
   });
   $("voice-mic").addEventListener("click", listen);

@@ -1,5 +1,7 @@
 // Voice commands from the Apple Watch. A Shortcuts shortcut dictates a
-// sentence and POSTs it to /voix with "Authorization: Bearer <watch code>";
+// sentence and POSTs it to /voix, as plain text or {"texte": "…"}, with the
+// watch code either in "Authorization: Bearer <code>" or in the address
+// (/voix?cle=<code>, which the app hands over ready to paste);
 // the sentence goes through the same parser as the app's voice panel
 // (voice-parser.ts), the command runs through the same MCP tools as /app/mcp,
 // and the answer comes back as plain French text for the watch to read aloud.
@@ -277,7 +279,9 @@ export async function handleWatchVoice(request: Request, env: Env): Promise<Resp
   const window = await failureWindow(env, ip, now);
   if (window && window.count >= PASSPHRASE_FAILURE_LIMIT) return say("Trop d'essais. Réessaie dans 15 minutes.", 429);
   const stored = await env.OAUTH_KV.get(TOKEN_KEY);
-  const presented = /^Bearer\s+([A-Za-z0-9_-]{20,100})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const fromHeader = /^Bearer\s+([A-Za-z0-9_-]{20,100})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const fromAddress = new URL(request.url).searchParams.get("cle") ?? "";
+  const presented = fromHeader ?? (/^[A-Za-z0-9_-]{20,100}$/.test(fromAddress) ? fromAddress : undefined);
   if (!stored || !presented || !(await secretsEqual(await sha256Hex(presented), stored))) {
     await recordFailure(env, ip, now);
     return say("Code Apple Watch refusé. Crée un nouveau code dans l'appli, onglet Plus.", 401);
