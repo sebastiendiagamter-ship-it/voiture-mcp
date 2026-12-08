@@ -116,7 +116,7 @@ label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .tires small{display:block;color:var(--mute);font-size:12px}
 .tires b.low{color:var(--amber)}
 a.link{color:var(--accent-ink);text-decoration:none;font-weight:600;white-space:nowrap}
-.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(10,17,32,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:4}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(10,17,32,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));z-index:4}
 .tabs button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;font-size:12px;font-weight:500;color:var(--mute)}
 .tabs button.sel{color:var(--accent-ink)}
 .toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + var(--tab) + 10px);max-width:528px;margin:0 auto;background:#24324f;border-radius:14px;padding:12px 14px;font-size:15px;box-shadow:0 8px 30px rgba(0,0,0,.4);transform:translateY(20px);opacity:0;visibility:hidden;transition:transform .25s,opacity .25s;z-index:6}
@@ -142,6 +142,22 @@ a.link{color:var(--accent-ink);text-decoration:none;font-weight:600;white-space:
 .round .tile.confirm{background:none;color:inherit}
 .round .tile.confirm .ico{box-shadow:0 0 0 3px var(--accent-ink)}
 .round .tile.confirm .hint{color:var(--accent-ink)}
+.next{display:flex;flex-direction:column;gap:4px}
+.next-when{font:600 28px/1.15 var(--cond);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.next-in{font:500 15px/1.2 Barlow,sans-serif;color:var(--accent-ink)}
+.next-what{font-weight:600;font-size:17px}
+.next-where{color:var(--mute);font-size:14px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px;margin-top:10px}
+a.btn{display:block;color:inherit;text-decoration:none}
+.day{font:600 14px/1.3 var(--cond);letter-spacing:1.2px;text-transform:uppercase;color:var(--mute);margin:18px 4px 2px}
+.rdv{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;background:var(--card);border:1px solid var(--line);border-radius:16px;margin-top:8px}
+.rdv.past{opacity:.5}
+.rdv-h{font:600 20px/1.1 var(--cond);min-width:54px;flex:none}
+.rdv-dur{display:block;font:500 12px/1.3 Barlow,sans-serif;color:var(--mute)}
+.rdv-b{flex:1}
+.rdv-t{font-weight:600;font-size:15px;line-height:1.25}
+.rdv-p{color:var(--mute);font-size:13px;line-height:1.3;margin-top:2px}
+.rdv-go{width:44px;height:44px;border-radius:22px;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;color:var(--accent-ink);flex:none}
 @media (prefers-reduced-motion:reduce){.icon-btn.spin{animation:none}.gauge #gaugefill,.tile,.round .ico,.toast,.switch,.switch::after{transition:none}}
 </style>
 </head>
@@ -178,6 +194,22 @@ a.link{color:var(--accent-ink);text-decoration:none;font-weight:600;white-space:
     <button type="button" class="tile" data-run="flash" data-confirm><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></svg></span><span class="lab">Phares</span><span class="hint">Toucher deux fois</span></button>
     <button type="button" class="tile" data-run="wake"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8M7 6.3a7 7 0 1 0 10 0"/></svg></span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
   </div>
+</section>
+
+<section class="view" id="v-trips">
+  <h2 style="margin-top:14px">Prochain rendez-vous</h2>
+  <div class="card next" id="trip-next"><p class="empty">Chargement de l'agenda…</p></div>
+  <h2>Ma voiture</h2>
+  <div class="card">
+    <div class="row"><div><div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div></div><a class="link" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener">Plans ↗</a></div>
+  </div>
+  <div class="card">
+    <label class="f" for="dest" style="margin-top:0">Envoyer une destination au GPS</label>
+    <input type="text" id="dest" placeholder="Adresse ou lieu, ex. Mérignac centre" autocomplete="off">
+    <button type="button" class="btn primary wide" data-run="sendDest" data-confirm>Envoyer à la voiture</button>
+  </div>
+  <h2>Rendez-vous des 7 prochains jours</h2>
+  <div id="agenda"><p class="empty">Chargement de l'agenda…</p></div>
 </section>
 
 <section class="view" id="v-climate">
@@ -295,15 +327,6 @@ a.link{color:var(--accent-ink);text-decoration:none;font-weight:600;white-space:
     <input type="password" id="faceid-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MCP_BEARER_TOKEN">
     <div class="two"><button type="button" class="btn" data-run="faceIdReset" data-confirm>Tout supprimer</button><button type="button" class="btn" data-run="lockNow">Verrouiller maintenant</button></div>
   </div>
-  <h2>Position</h2>
-  <div class="card">
-    <div class="row"><div><div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div></div><a class="link" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener">Plans ↗</a></div>
-  </div>
-  <div class="card">
-    <label class="f" for="dest" style="margin-top:0">Envoyer une destination au GPS</label>
-    <input type="text" id="dest" placeholder="Adresse ou lieu, ex. Mérignac centre" autocomplete="off">
-    <button type="button" class="btn primary wide" data-run="sendDest" data-confirm>Envoyer à la voiture</button>
-  </div>
   <h2>Sécurité</h2>
   <div class="grid">
     <button type="button" class="tile" data-run="lock" data-confirm><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span class="lab">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
@@ -386,6 +409,7 @@ a.link{color:var(--accent-ink);text-decoration:none;font-weight:600;white-space:
 
 <nav class="tabs">
   <button type="button" class="sel" data-tab="home"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6h-6v6H4z"/></svg>Accueil</button>
+  <button type="button" data-tab="trips"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.7-6-11a6 6 0 0 1 12 0c0 5.3-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>Trajets</button>
   <button type="button" data-tab="climate"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg>Climat</button>
   <button type="button" data-tab="charge"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg>Recharge</button>
   <button type="button" data-tab="media"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/></svg>Média</button>

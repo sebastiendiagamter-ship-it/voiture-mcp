@@ -219,6 +219,19 @@ describe("Face ID lock at app opening", () => {
     expect(enrolled.data.enrolled).toBe(1);
     expect(enrolled.data.expiresIn).toBe(12 * 3600);
     expect((await callTool("tesla_auth_status", enrolled.data.token as string)).status).toBe(200);
+    const agenda = (unlock?: string) =>
+      SELF.fetch(`${BASE}/app/agenda`, {
+        method: "POST",
+        headers: {
+          Origin: BASE,
+          "X-Voiture-App": "1",
+          Cookie: cookie,
+          ...(unlock ? { "X-Voiture-Unlock": unlock } : {}),
+        },
+        body: "{}",
+      });
+    expect((await agenda()).status).toBe(403);
+    expect(await (await agenda(enrolled.data.token as string)).json()).toEqual({ configured: false, events: [] });
     expect((await api("/app/webauthn/status", {})).data).toEqual({ enrolled: 1 });
   });
 
