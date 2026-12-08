@@ -55,6 +55,7 @@ h2{font-size:15px;color:var(--mute);font-weight:600;margin:20px 4px 8px}
 .tile .lab{font-weight:600;font-size:15px}
 .tile .hint{font-size:12px;color:var(--mute)}
 .tile.active{background:#1e3a6e}
+.tile.warn .lab{color:var(--amber)}
 .tile.confirm,.btn.confirm{background:var(--blue);color:#fff}
 .tile.confirm .hint{color:#fff}
 .switch.confirm{box-shadow:0 0 0 3px var(--blue)}
@@ -142,7 +143,7 @@ a.link{color:#9db9ff;text-decoration:none;font-weight:600;white-space:nowrap}
   <div class="grid">
     <button type="button" class="tile" data-run="climateToggle" data-tile="climate"><span class="ico">❄︎</span><span class="lab" data-label="climate">Climatisation</span><span class="hint">Marche / arrêt</span></button>
     <button type="button" class="tile" data-run="warmup"><span class="ico">☀︎</span><span class="lab">Préparer (hiver)</span><span class="hint">Clim, siège et volant</span></button>
-    <button type="button" class="tile" data-run="lock" data-confirm><span class="ico">🔒</span><span class="lab">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="lockToggle" data-confirm><span class="ico" data-label="lockico">🔒</span><span class="lab" data-label="lock">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
     <button type="button" class="tile" data-run="chargeToggle" data-confirm data-tile="charge"><span class="ico">⚡︎</span><span class="lab" data-label="charge">Lancer la recharge</span><span class="hint">Toucher deux fois</span></button>
     <button type="button" class="tile" data-run="flash" data-confirm><span class="ico">✶</span><span class="lab">Trouver (phares)</span><span class="hint">Toucher deux fois</span></button>
     <button type="button" class="tile" data-run="wake"><span class="ico">☼</span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
@@ -211,7 +212,7 @@ a.link{color:#9db9ff;text-decoration:none;font-weight:600;white-space:nowrap}
     <button type="button" class="btn wide" data-run="ampsApply" data-confirm>Appliquer l'intensité</button>
   </div>
   <div class="card">
-    <div class="row"><div><div class="t">Trappe de recharge</div><div class="d" id="port-desc">—</div></div><button type="button" class="btn" data-run="portClose" data-confirm>Fermer</button></div>
+    <div class="row"><div><div class="t">Trappe de recharge</div><div class="d" id="port-desc">—</div></div><div class="inline"><button type="button" class="btn" data-run="portOpen" data-confirm>Ouvrir</button><button type="button" class="btn" data-run="portClose" data-confirm>Fermer</button></div></div>
   </div>
   <h2>Recharge programmée</h2>
   <div class="card">
@@ -267,10 +268,14 @@ a.link{color:#9db9ff;text-decoration:none;font-weight:600;white-space:nowrap}
   </div>
   <h2>Sécurité</h2>
   <div class="grid">
-    <button type="button" class="tile" data-run="sentryOn" data-confirm data-tile="sentry"><span class="ico">◉</span><span class="lab">Sentinelle</span><span class="hint" data-label="sentry">Activer</span></button>
-    <button type="button" class="tile" data-run="windowsClose" data-confirm><span class="ico">▤</span><span class="lab">Fermer les vitres</span><span class="hint">Toucher deux fois</span></button>
-    <button type="button" class="tile" data-run="trunkClose" data-confirm><span class="ico">⬒</span><span class="lab">Fermer le coffre</span><span class="hint">Toucher deux fois</span></button>
     <button type="button" class="tile" data-run="lock" data-confirm><span class="ico">🔒</span><span class="lab">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile warn" data-run="unlock" data-confirm><span class="ico">🔓</span><span class="lab">Déverrouiller</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="sentryToggle" data-confirm data-tile="sentry"><span class="ico">◉</span><span class="lab">Sentinelle</span><span class="hint" data-label="sentry">Activer</span></button>
+    <button type="button" class="tile" data-run="trunkOpen" data-confirm><span class="ico">⬒</span><span class="lab">Ouvrir le coffre</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="trunkClose" data-confirm><span class="ico">⬓</span><span class="lab">Fermer le coffre</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="frunkOpen" data-confirm><span class="ico">⬔</span><span class="lab">Ouvrir le frunk</span><span class="hint">Coffre avant</span></button>
+    <button type="button" class="tile" data-run="windowsVent" data-confirm><span class="ico">▥</span><span class="lab">Entrouvrir les vitres</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="windowsClose" data-confirm><span class="ico">▤</span><span class="lab">Fermer les vitres</span><span class="hint">Toucher deux fois</span></button>
   </div>
   <h2>Signaler la voiture</h2>
   <div class="grid">

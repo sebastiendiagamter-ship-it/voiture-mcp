@@ -1,8 +1,10 @@
 // The dangerous-command gate. Any tool that can unlock, open, start, or
 // otherwise weaken the car's security names one of these actions and is only
-// registered when DANGEROUS_COMMANDS_ENABLED is exactly "true". OwnerState
-// checks the same flag again before it sends any of these commands, so a tool
-// registered by mistake still cannot act.
+// registered when its action is allowed: all of them when
+// DANGEROUS_COMMANDS_ENABLED is exactly "true", or only the actions listed
+// (comma separated, exact names) in DANGEROUS_COMMANDS_ALLOWED. OwnerState
+// checks the same allowance again before it sends any of these commands, so a
+// tool registered by mistake still cannot act.
 
 import type { SignedCommandName } from "../tesla/vcp/protocol";
 
@@ -65,11 +67,29 @@ export function dangerousSignedCommand(
   return DANGEROUS_SIGNED_COMMANDS[command];
 }
 
-export function dangerousCommandsEnabled(env: { DANGEROUS_COMMANDS_ENABLED?: string }): boolean {
+export type DangerousEnv = { DANGEROUS_COMMANDS_ENABLED?: string; DANGEROUS_COMMANDS_ALLOWED?: string };
+
+export function dangerousCommandsEnabled(env: DangerousEnv): boolean {
   return env.DANGEROUS_COMMANDS_ENABLED === "true";
 }
 
-/** Drop every definition tagged with a dangerous action unless enabled. */
-export function gateTools<T extends { dangerousAction?: DangerousAction }>(tools: readonly T[], enabled: boolean): T[] {
-  return tools.filter((tool) => enabled || tool.dangerousAction === undefined);
+/** The dangerous actions this server may perform: every one when
+ * DANGEROUS_COMMANDS_ENABLED is exactly "true", otherwise the exact names
+ * listed in DANGEROUS_COMMANDS_ALLOWED. Unknown names are ignored. */
+export function allowedDangerousActions(env: DangerousEnv): ReadonlySet<DangerousAction> {
+  if (dangerousCommandsEnabled(env)) return new Set(DANGEROUS_ACTIONS);
+  const listed = (env.DANGEROUS_COMMANDS_ALLOWED ?? "").split(",").map((name) => name.trim());
+  return new Set(DANGEROUS_ACTIONS.filter((action) => listed.includes(action)));
+}
+
+/** Drop every definition tagged with a dangerous action that is not allowed.
+ * `allowed` is true for all, false for none, or the set of allowed actions. */
+export function gateTools<T extends { dangerousAction?: DangerousAction }>(
+  tools: readonly T[],
+  allowed: boolean | ReadonlySet<DangerousAction>,
+): T[] {
+  return tools.filter((tool) => {
+    if (tool.dangerousAction === undefined || allowed === true) return true;
+    return allowed !== false && allowed.has(tool.dangerousAction);
+  });
 }

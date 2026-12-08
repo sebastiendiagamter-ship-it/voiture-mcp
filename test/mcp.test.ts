@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DANGEROUS_ACTIONS, type DangerousAction, gateTools } from "../src/mcp/dangerous";
+import { allowedDangerousActions, DANGEROUS_ACTIONS, type DangerousAction, gateTools } from "../src/mcp/dangerous";
 import type { OwnerState } from "../src/owner/state";
 import { FakeTesla } from "./helpers/fake-tesla";
 import { connect, type ToolResult } from "./helpers/mcp";
@@ -206,6 +206,14 @@ describe("dangerous-command gate", () => {
     await enabled.close();
   });
 
+  it("registers only the dangerous tools whose actions DANGEROUS_COMMANDS_ALLOWED lists", async () => {
+    const { client } = await connect({ DANGEROUS_COMMANDS_ALLOWED: "unlock,trunk_open, sentry_off ,bogus" });
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    const dangerous = names.filter((name) => DANGEROUS_TOOLS.includes(name)).sort();
+    expect(dangerous).toEqual(["tesla_sentry_mode_off", "tesla_trunk_open", "tesla_unlock"]);
+    await client.close();
+  });
+
   it("filters any tool tagged with a dangerous action unless explicitly enabled", () => {
     const tools: { name: string; dangerousAction?: DangerousAction }[] = [
       { name: "safe" },
@@ -213,5 +221,11 @@ describe("dangerous-command gate", () => {
     ];
     expect(gateTools(tools, false).map((tool) => tool.name)).toEqual(["safe"]);
     expect(gateTools(tools, true)).toHaveLength(tools.length);
+    expect(gateTools(tools, new Set<DangerousAction>(["unlock"])).map((tool) => tool.name)).toEqual(["safe", "unlock"]);
+    expect(allowedDangerousActions({ DANGEROUS_COMMANDS_ALLOWED: " unlock,UNLOCK,frunk_open,x" })).toEqual(
+      new Set(["unlock", "frunk_open"]),
+    );
+    expect(allowedDangerousActions({ DANGEROUS_COMMANDS_ENABLED: "true" }).size).toBe(DANGEROUS_ACTIONS.length);
+    expect(allowedDangerousActions({}).size).toBe(0);
   });
 });

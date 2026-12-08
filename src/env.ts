@@ -15,6 +15,9 @@ export interface Env {
   TESLA_AUTH_TOKEN_URL: string;
   TESLA_PUBLIC_KEY_PEM: string;
   DANGEROUS_COMMANDS_ENABLED: string;
+  /** Comma-separated dangerous actions allowed when DANGEROUS_COMMANDS_ENABLED
+   * is not "true" (exact names from DANGEROUS_ACTIONS). Empty: none. */
+  DANGEROUS_COMMANDS_ALLOWED?: string;
   /** https origin (or base URL) Tesla redirects to: sign-in uses
    * `${OAUTH_REDIRECT_BASE}/callback`. */
   OAUTH_REDIRECT_BASE: string;

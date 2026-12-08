@@ -225,7 +225,9 @@
     setLabel("charge", charging ? "Arrêter la recharge" : "Lancer la recharge");
     setLabel("charge2", charging ? "Arrêter" : "Lancer");
     setTile("sentry", v.sentry_mode);
-    setLabel("sentry", v.sentry_mode ? "Activée" : "Activer");
+    setLabel("sentry", v.sentry_mode ? "Activée · toucher pour couper" : "Activer");
+    setLabel("lock", v.locked === true ? "Déverrouiller" : "Verrouiller");
+    setLabel("lockico", v.locked === true ? "🔓" : "🔒");
 
     // Climat
     setSwitch("climate", k.is_climate_on);
@@ -383,6 +385,7 @@
 
   const climate = () => (d && d.climate_state) || {};
   const charge = () => (d && d.charge_state) || {};
+  const v = () => (d && d.vehicle_state) || {};
 
   function listInto(id, items, empty) {
     const box = $(id);
@@ -583,9 +586,38 @@
       await command("tesla_media_set_volume", { volume });
       return `Volume réglé sur ${String(volume).replace(".", ",")}.`;
     },
-    async sentryOn() {
+    async sentryToggle() {
+      if (v().sentry_mode) {
+        await command("tesla_sentry_mode_off");
+        return "Mode Sentinelle désactivé.";
+      }
       await command("tesla_sentry_mode_on");
       return "Mode Sentinelle activé.";
+    },
+    async lockToggle() {
+      // Unlock only when the car is known to be locked; anything else locks.
+      if (v().locked === true) return ACTIONS.unlock();
+      return ACTIONS.lock();
+    },
+    async unlock() {
+      await command("tesla_unlock");
+      return "Voiture déverrouillée.";
+    },
+    async trunkOpen() {
+      await command("tesla_trunk_open");
+      return "Coffre ouvert.";
+    },
+    async frunkOpen() {
+      await command("tesla_frunk_open");
+      return "Frunk ouvert.";
+    },
+    async windowsVent() {
+      await command("tesla_windows_vent");
+      return "Vitres entrouvertes.";
+    },
+    async portOpen() {
+      await command("tesla_charge_port_open");
+      return "Trappe de recharge ouverte.";
     },
     async windowsClose() {
       await command("tesla_windows_close");
