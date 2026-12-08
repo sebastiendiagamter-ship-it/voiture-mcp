@@ -531,6 +531,7 @@
     $("lockscreen").classList.remove("open");
     refresh();
     loadAgenda(false);
+    loadPhoto();
   }
 
   async function unlockWithFaceId() {
@@ -1048,6 +1049,77 @@
     }
   }
 
+  // ---------------------------------------------------------------- photo de la voiture
+  // The owner's picture, kept on the server, shown over the socle in place of
+  // the drawing. It comes back as image bytes, shown through a blob: URL.
+  const photo = { url: "" };
+
+  async function photoRequest(body, type) {
+    const headers = { "Content-Type": type, "X-Voiture-App": "1" };
+    if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+    const response = await fetch("/app/photo", { method: "POST", credentials: "same-origin", headers, body });
+    if (response.status === 403) {
+      lockApp(false);
+      throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+    }
+    if (response.status === 413) throw new Error("Photo trop lourde, même réduite.");
+    if (response.status === 415) throw new Error("Ce fichier n'est pas une photo PNG, JPEG ou WebP.");
+    if (!response.ok) throw new Error("Le serveur a refusé la photo.");
+    return response;
+  }
+
+  function showPhoto(blob) {
+    if (photo.url) URL.revokeObjectURL(photo.url);
+    photo.url = blob ? URL.createObjectURL(blob) : "";
+    const img = $("carphoto");
+    img.hidden = !blob;
+    if (blob) img.src = photo.url;
+    else img.removeAttribute("src");
+    $("carsvg").style.display = blob ? "none" : "";
+    $("photo-box").classList.toggle("on", Boolean(blob));
+    $("photo-desc").textContent = blob
+      ? "Votre photo s'affiche sur l'accueil."
+      : "L'accueil montre un dessin. Choisissez une photo de profil ou de trois quarts ; une image au fond transparent (PNG) rend le mieux.";
+  }
+
+  async function loadPhoto() {
+    try {
+      const response = await photoRequest("{}", "application/json");
+      const type = response.headers.get("Content-Type") || "";
+      showPhoto(type.startsWith("image/") ? await response.blob() : null);
+    } catch {
+      // The drawing stays.
+    }
+  }
+
+  // Large photos are scaled down to 1200 px wide; PNG keeps its transparency.
+  async function shrinkPhoto(file) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1200 / bitmap.width);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const type = file.type === "image/png" ? "image/png" : "image/jpeg";
+    return new Promise((resolve, reject) =>
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Photo illisible."))), type, 0.86),
+    );
+  }
+
+  $("photo-file").addEventListener("change", async () => {
+    const file = $("photo-file").files[0];
+    $("photo-file").value = "";
+    if (!file) return;
+    try {
+      const blob = await shrinkPhoto(file);
+      await photoRequest(blob, blob.type);
+      showPhoto(blob);
+      toast("✓ Photo enregistrée : elle s'affiche sur l'accueil.");
+    } catch (error) {
+      toast(error.message || "Photo non enregistrée.", true);
+    }
+  });
+
   // ---------------------------------------------------------------- commande vocale
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const voice = { rec: null, listening: false, heard: "" };
@@ -1526,6 +1598,11 @@
       $("watch-code").hidden = false;
       showWatchStatus(true);
       return "Code Apple Watch créé : copiez l'adresse dans le raccourci.";
+    },
+    async photoDelete() {
+      await photoRequest(JSON.stringify({ action: "delete" }), "application/json");
+      showPhoto(null);
+      return "Photo retirée : l'accueil montre de nouveau le dessin.";
     },
     async watchRevoke() {
       await watchRequest({ action: "revoke" });

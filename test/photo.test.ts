@@ -1,0 +1,47 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { handlePhoto, imageType, MAX_PHOTO_BYTES } from "../src/app/photo";
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
+const WEBP = new TextEncoder().encode("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ");
+
+const post = (body: BodyInit | undefined, type: string) =>
+  handlePhoto(
+    new Request("https://tesla-mcp.example/app/photo", { method: "POST", headers: { "Content-Type": type }, body }),
+    env,
+  );
+
+describe("car photo", () => {
+  beforeEach(async () => {
+    await env.OAUTH_KV.delete("app:car-photo");
+  });
+
+  it("starts empty, stores a picture, gives it back, and removes it", async () => {
+    expect(await (await post("{}", "application/json")).json()).toEqual({ exists: false });
+    expect(await (await post(PNG, "image/png")).json()).toEqual({ exists: true });
+    const stored = await post("{}", "application/json");
+    expect(stored.headers.get("Content-Type")).toBe("image/png");
+    expect(stored.headers.get("Cache-Control")).toBe("no-store");
+    expect(new Uint8Array(await stored.arrayBuffer())).toEqual(PNG);
+    expect(await (await post(JSON.stringify({ action: "delete" }), "application/json")).json()).toEqual({
+      exists: false,
+    });
+    expect(await (await post(undefined, "application/json")).json()).toEqual({ exists: false });
+  });
+
+  it("knows the three image types by their first bytes", () => {
+    expect(imageType(PNG)).toBe("image/png");
+    expect(imageType(JPEG)).toBe("image/jpeg");
+    expect(imageType(WEBP)).toBe("image/webp");
+    expect(imageType(new TextEncoder().encode("<svg></svg>"))).toBeNull();
+  });
+
+  it("refuses what is not the image it claims, too large a picture, and bad JSON", async () => {
+    expect((await post(new TextEncoder().encode("<svg onload=x>"), "image/svg+xml")).status).toBe(415);
+    expect((await post(JPEG, "image/png")).status).toBe(415);
+    expect((await post(new Uint8Array(MAX_PHOTO_BYTES + 1), "image/png")).status).toBe(413);
+    expect((await post("nope", "application/json")).status).toBe(400);
+    expect(await (await post("{}", "application/json")).json()).toEqual({ exists: false });
+  });
+});
