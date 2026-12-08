@@ -1,8 +1,9 @@
 // /app/agenda: the owner's appointments for the next days, for the app's
 // "Trajets" tab. They come from a Google Apps Script web app in the owner's
 // own Google account (scripts/agenda.gs): AGENDA_URL is its /exec address and
-// AGENDA_KEY the key it checks. The script answers only title, times, place
-// and calendar name; this module re-validates and trims every field before
+// AGENDA_KEY the key it checks. The script reads Google Agenda and any
+// published ICS calendar (Exchange, Outlook) the owner adds to it, and answers
+// only title, times, place, calendar name and whether it is personal; this module re-validates and trims every field before
 // the page sees it. The caller has already checked the session cookie and the
 // Face ID unlock token.
 
@@ -21,6 +22,8 @@ export type AgendaEvent = {
   allDay: boolean;
   place: string;
   calendar: string;
+  /** From a published (ICS) personal calendar rather than Google Agenda. */
+  personal: boolean;
 };
 
 function text(value: unknown, max: number): string {
@@ -54,6 +57,7 @@ export function cleanEvents(answer: unknown): AgendaEvent[] {
       allDay: raw.allDay === true,
       place: text(raw.place, 300),
       calendar: text(raw.calendar, 80),
+      personal: raw.personal === true,
     });
     if (events.length >= MAX_EVENTS) break;
   }

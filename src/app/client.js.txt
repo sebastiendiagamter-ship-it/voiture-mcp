@@ -677,7 +677,9 @@
     const when = el("div", "next-when", `${dayLabel(start)} · ${hm(start)}`);
     const minutes = Math.round((start.getTime() - now) / 60_000);
     when.append(el("span", "next-in", minutes <= 0 ? "en cours" : minutes < 1440 ? `dans ${delay(minutes)}` : ""));
-    box.append(when, el("div", "next-what", next.title), el("div", "next-where", next.place || "Pas d'adresse dans ce rendez-vous"));
+    const what = el("div", "next-what", next.title);
+    if (next.personal) what.prepend(el("span", "tag-perso", "Perso"));
+    box.append(when, what, el("div", "next-where", next.place || "Pas d'adresse dans ce rendez-vous"));
     if (charge().battery_range) box.append(el("div", "next-where", `Autonomie actuelle : ${km(charge().battery_range)}`));
     const buttons = el("div", "three");
     if (next.place) {
@@ -719,7 +721,9 @@
       const time = el("div", "rdv-h", ev.allDay ? "Journée" : hm(start));
       if (!ev.allDay) time.append(el("span", "rdv-dur", delay(Math.max(0, Math.round((end - start) / 60_000)))));
       const body = el("div", "rdv-b");
-      body.append(el("div", "rdv-t", ev.title), el("div", "rdv-p", ev.place || "Pas d'adresse"));
+      const title = el("div", "rdv-t", ev.title);
+      if (ev.personal) title.prepend(el("span", "tag-perso", "Perso"));
+      body.append(title, el("div", "rdv-p", ev.place || "Pas d'adresse"));
       row.append(time, body);
       if (ev.place) {
         const go = el("button", "rdv-go");

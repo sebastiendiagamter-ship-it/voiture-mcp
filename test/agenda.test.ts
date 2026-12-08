@@ -22,8 +22,10 @@ describe("agenda", () => {
           start: "2026-12-09T10:00:00.000Z",
           end: "2026-12-09T11:00:00.000Z",
           place: " 1 rue X, 33000 Bordeaux ",
+          calendar: "Perso",
+          personal: true,
         },
-        { title: "A", start: "2026-12-08T08:00:00.000Z", allDay: true },
+        { title: "A", start: "2026-12-08T08:00:00.000Z", allDay: true, personal: "yes" },
         { title: "sans date" },
         { title: "bad", start: "pas une date" },
         "n'importe quoi",
@@ -37,6 +39,7 @@ describe("agenda", () => {
         allDay: true,
         place: "",
         calendar: "",
+        personal: false,
       },
       {
         title: "B rdv",
@@ -44,7 +47,8 @@ describe("agenda", () => {
         end: "2026-12-09T11:00:00.000Z",
         allDay: false,
         place: "1 rue X, 33000 Bordeaux",
-        calendar: "",
+        calendar: "Perso",
+        personal: true,
       },
     ]);
     const many = Array.from({ length: 200 }, (_, i) => ({
