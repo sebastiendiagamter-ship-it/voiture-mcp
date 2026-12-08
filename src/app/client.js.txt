@@ -336,6 +336,7 @@
       c.charge_port_door_open ? "trappe ouverte" : "",
     ].filter(Boolean);
     $("ctl-desc").textContent = shut.join(" · ");
+    fitControls();
     $("m-controls").textContent = shut.join(" · ") || "Ouvrants, verrou, klaxon";
     $("m-controls").classList.toggle("warn", v.locked === false || Boolean(v.ft || v.rt) || windowsOpen);
 
@@ -1082,6 +1083,22 @@
       // The box keeps its default text.
     }
   }
+
+  // Contrôles: size the top-view car so the header, the car and both rows of
+  // buttons fit on one screen without scrolling.
+  function fitControls() {
+    const view = $("v-controls");
+    const car = view.querySelector(".topcar");
+    if (!view.classList.contains("show")) return;
+    const rest = view.offsetHeight - car.offsetHeight;
+    const top = view.getBoundingClientRect().top + window.scrollY;
+    const after = Number.parseFloat(getComputedStyle(document.body).paddingBottom) || 28;
+    const free = window.innerHeight - top - rest - after;
+    const h = Math.round(Math.min(546, Math.max(200, free)));
+    car.style.height = `${h}px`;
+    car.style.width = `${Math.round((h * 200) / 420)}px`;
+  }
+  window.addEventListener("resize", () => fitControls());
 
   // ---------------------------------------------------------------- localisation
   // A real slippy map: OpenStreetMap tiles, darkened by CSS, that follow the
@@ -2793,6 +2810,7 @@
       loadHome();
       loadAgenda(false);
     }
+    if (page === "controls") fitControls();
     if (page === "location") {
       loadHome();
       loadAgenda(false);
