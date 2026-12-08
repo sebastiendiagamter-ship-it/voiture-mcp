@@ -1,6 +1,8 @@
 // Script « Ma voiture – agenda »
 // Donne à l'appli « Ma voiture » tes rendez-vous des prochains jours : titre,
-// heure, adresse et nom de l'agenda. Rien d'autre n'est lu ni envoyé.
+// heure, adresse (avec son identifiant Google Maps, pour envoyer un trajet à
+// plusieurs étapes à la voiture) et nom de l'agenda. Rien d'autre n'est lu ni
+// envoyé.
 //
 // Installation (une seule fois) :
 //  1. Colle ce code dans un nouveau projet sur script.google.com, puis enregistre.
@@ -28,6 +30,8 @@ function doGet(e) {
   const p = e?.parameter || {};
   const cle = PropertiesService.getScriptProperties().getProperty("CLE");
   if (!cle || p.k !== cle) return reponse({ ok: false, erreur: "cle" });
+  // ?adresse=… : seulement l'identifiant Google Maps de cette adresse.
+  if (p.adresse) return reponse({ ok: true, placeId: identifiantLieu(String(p.adresse).slice(0, 300)) });
   const jours = Math.min(14, Math.max(1, Number(p.jours) || 7));
   const debut = new Date();
   debut.setHours(0, 0, 0, 0);
@@ -52,7 +56,11 @@ function doGet(e) {
     });
   });
   events.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-  return reponse({ ok: true, events: events.slice(0, 80) });
+  const retenus = events.slice(0, 80);
+  retenus.forEach((ev) => {
+    ev.placeId = identifiantLieu(ev.place);
+  });
+  return reponse({ ok: true, events: retenus });
 }
 
 function calendriers() {
@@ -73,6 +81,26 @@ function lieu(location, description) {
     if (/\b\d{5}\b/.test(ligne)) return ligne;
   }
   return "";
+}
+
+// L'identifiant Google Maps (« ChIJ… ») d'une adresse, gardé 6 heures en cache.
+// Vide si Google ne trouve pas l'adresse.
+function identifiantLieu(adresse) {
+  if (!adresse) return "";
+  const cache = CacheService.getScriptCache();
+  const empreinte = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, adresse, Utilities.Charset.UTF_8);
+  const cleCache = `lieu:${Utilities.base64EncodeWebSafe(empreinte)}`;
+  const enCache = cache.get(cleCache);
+  if (enCache !== null) return enCache;
+  let id = "";
+  try {
+    const resultat = Maps.newGeocoder().setRegion("fr").setLanguage("fr").geocode(adresse);
+    if (resultat.status === "OK" && resultat.results.length) id = resultat.results[0].place_id || "";
+  } catch (_erreur) {
+    return "";
+  }
+  cache.put(cleCache, id, 21600);
+  return id;
 }
 
 function reponse(objet) {

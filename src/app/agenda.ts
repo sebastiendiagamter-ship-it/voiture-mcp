@@ -24,7 +24,12 @@ export type AgendaEvent = {
   calendar: string;
   /** From a published (ICS) personal calendar rather than Google Agenda. */
   personal: boolean;
+  /** Google Maps place id of `place` ("" if unknown), for multi-stop routes. */
+  placeId: string;
 };
+
+/** A Google Maps place id, as the car's waypoint command accepts it. */
+export const PLACE_ID = /^[A-Za-z0-9_-]{10,256}$/;
 
 function text(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
@@ -58,30 +63,33 @@ export function cleanEvents(answer: unknown): AgendaEvent[] {
       place: text(raw.place, 300),
       calendar: text(raw.calendar, 80),
       personal: raw.personal === true,
+      placeId: typeof raw.placeId === "string" && PLACE_ID.test(raw.placeId) ? raw.placeId : "",
     });
     if (events.length >= MAX_EVENTS) break;
   }
   return events.sort((a, b) => a.start.localeCompare(b.start));
 }
 
-function fail(error: string, status = 502): Response {
-  return Response.json({ configured: true, error, events: [] }, { status });
-}
+type ScriptAnswer = { ok?: unknown; erreur?: unknown; events?: unknown; placeId?: unknown };
 
-/** Asks the owner's script for the next days' events. */
-export async function fetchAgenda(env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
+/** One call to the owner's script, or the error code to report. */
+export async function callScript(
+  env: Env,
+  params: Record<string, string>,
+  fetcher: typeof fetch = fetch,
+): Promise<{ answer: ScriptAnswer } | { error: string; status: number } | null> {
   const address = env.AGENDA_URL?.trim();
   const key = env.AGENDA_KEY?.trim();
-  if (!address || !key) return Response.json({ configured: false, events: [] });
+  if (!address || !key) return null;
   let target: URL;
   try {
     target = new URL(address);
   } catch {
-    return fail("bad_url");
+    return { error: "bad_url", status: 502 };
   }
-  if (target.protocol !== "https:" || target.hostname !== "script.google.com") return fail("bad_url");
+  if (target.protocol !== "https:" || target.hostname !== "script.google.com") return { error: "bad_url", status: 502 };
   target.searchParams.set("k", key);
-  target.searchParams.set("jours", String(AGENDA_DAYS));
+  for (const [name, value] of Object.entries(params)) target.searchParams.set(name, value);
 
   let body: string;
   try {
@@ -90,19 +98,38 @@ export async function fetchAgenda(env: Env, fetcher: typeof fetch = fetch): Prom
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok) return fail("agenda_unavailable");
+    if (!response.ok) return { error: "agenda_unavailable", status: 502 };
     body = await response.text();
   } catch {
-    return fail("agenda_timeout", 504);
+    return { error: "agenda_timeout", status: 504 };
   }
-  if (body.length > MAX_BODY_CHARS) return fail("too_large");
-  let answer: { ok?: unknown; erreur?: unknown };
+  if (body.length > MAX_BODY_CHARS) return { error: "too_large", status: 502 };
+  let answer: ScriptAnswer;
   try {
     answer = JSON.parse(body);
   } catch {
     // Google answers with a sign-in page when the web app is not open to "anyone".
-    return fail("not_public");
+    return { error: "not_public", status: 502 };
   }
-  if (answer?.ok !== true) return fail(answer?.erreur === "cle" ? "bad_key" : "agenda_error");
-  return Response.json({ configured: true, events: cleanEvents(answer) });
+  if (answer?.ok !== true) return { error: answer?.erreur === "cle" ? "bad_key" : "agenda_error", status: 502 };
+  return { answer };
+}
+
+/** Asks the owner's script for the next days' events. */
+export async function fetchAgenda(env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
+  const result = await callScript(env, { jours: String(AGENDA_DAYS) }, fetcher);
+  if (result === null) return Response.json({ configured: false, events: [] });
+  if ("error" in result) {
+    return Response.json({ configured: true, error: result.error, events: [] }, { status: result.status });
+  }
+  return Response.json({ configured: true, events: cleanEvents(result.answer) });
+}
+
+/** The Google Maps place id of an address, through the owner's script ("" if unknown). */
+export async function geocode(env: Env, address: string, fetcher: typeof fetch = fetch): Promise<string> {
+  if (!address) return "";
+  const result = await callScript(env, { adresse: address }, fetcher);
+  if (result === null || "error" in result) return "";
+  const id = result.answer.placeId;
+  return typeof id === "string" && PLACE_ID.test(id) ? id : "";
 }

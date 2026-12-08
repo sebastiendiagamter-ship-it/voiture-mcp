@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { cleanEvents, fetchAgenda } from "../src/app/agenda";
+import { cleanEvents, fetchAgenda, geocode } from "../src/app/agenda";
 import type { Env } from "../src/env";
 
 const SCRIPT = "https://script.google.com/macros/s/abc/exec";
@@ -24,8 +24,9 @@ describe("agenda", () => {
           place: " 1 rue X, 33000 Bordeaux ",
           calendar: "Perso",
           personal: true,
+          placeId: "ChIJ-abcdefghij_123",
         },
-        { title: "A", start: "2026-12-08T08:00:00.000Z", allDay: true, personal: "yes" },
+        { title: "A", start: "2026-12-08T08:00:00.000Z", allDay: true, personal: "yes", placeId: "bad id!" },
         { title: "sans date" },
         { title: "bad", start: "pas une date" },
         "n'importe quoi",
@@ -40,6 +41,7 @@ describe("agenda", () => {
         place: "",
         calendar: "",
         personal: false,
+        placeId: "",
       },
       {
         title: "B rdv",
@@ -49,6 +51,7 @@ describe("agenda", () => {
         place: "1 rue X, 33000 Bordeaux",
         calendar: "Perso",
         personal: true,
+        placeId: "ChIJ-abcdefghij_123",
       },
     ]);
     const many = Array.from({ length: 200 }, (_, i) => ({
@@ -97,5 +100,20 @@ describe("agenda", () => {
       expect(response.status).toBe(status);
       expect(await response.json()).toMatchObject({ configured: true, error });
     }
+  });
+
+  it("looks a place id up through the script, and gives up quietly", async () => {
+    const seen: string[] = [];
+    const found = await geocode(
+      withAgenda(),
+      "1 rue X, 33000 Bordeaux",
+      answering(JSON.stringify({ ok: true, placeId: "ChIJ0123456789" }), 200, seen),
+    );
+    expect(found).toBe("ChIJ0123456789");
+    expect(new URL(seen[0] as string).searchParams.get("adresse")).toBe("1 rue X, 33000 Bordeaux");
+    expect(await geocode(withAgenda(), "x", answering(JSON.stringify({ ok: true, placeId: "<script>" })))).toBe("");
+    expect(await geocode(withAgenda(), "x", answering("oops", 500))).toBe("");
+    expect(await geocode({ ...env, AGENDA_URL: "", AGENDA_KEY: "" } as Env, "x", answering("{}"))).toBe("");
+    expect(await geocode(withAgenda(), "", answering("{}"))).toBe("");
   });
 });

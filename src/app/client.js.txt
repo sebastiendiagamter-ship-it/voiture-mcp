@@ -685,6 +685,7 @@
   }
 
   function renderAgenda(events, message) {
+    renderRoute();
     const box = $("agenda");
     box.replaceChildren();
     if (message) box.append(el("p", "note amber", message));
@@ -747,7 +748,7 @@
   }
 
   // ---------------------------------------------------------------- retour à la maison
-  const home = { address: null, editing: false };
+  const home = { address: null, placeId: "", editing: false };
 
   async function homeRequest(body) {
     const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
@@ -763,6 +764,7 @@
     }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error("Adresse refusée par le serveur.");
+    home.placeId = data.placeId || "";
     return data.address || "";
   }
 
@@ -787,6 +789,7 @@
   }
 
   function renderHome() {
+    renderRoute();
     const box = $("home-card");
     box.replaceChildren();
     if (home.address === null) {
@@ -838,6 +841,145 @@
       home.address = home.address ?? "";
     }
     renderHome();
+  }
+
+  // ---------------------------------------------------------------- composer un trajet
+  const route = { day: "", picked: new Set(), home: true };
+  const dayKey = (date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+  const stopKey = (ev) => `${ev.start}|${ev.title}`;
+
+  /** The appointments of a day that have an address, not yet over. */
+  function routeStops(day) {
+    const now = Date.now();
+    return (agenda.events || []).filter(
+      (ev) => !ev.allDay && ev.place && dayKey(new Date(ev.start)) === day && new Date(ev.end).getTime() > now,
+    );
+  }
+
+  function routeDays() {
+    const days = [];
+    for (const ev of agenda.events || []) {
+      if (ev.allDay || !ev.place || new Date(ev.end).getTime() <= Date.now()) continue;
+      const key = dayKey(new Date(ev.start));
+      if (!days.some((d) => d.key === key)) days.push({ key, label: dayLabel(new Date(ev.start)) });
+    }
+    return days;
+  }
+
+  function pickDay(key) {
+    route.day = key;
+    route.picked = new Set(routeStops(key).map(stopKey));
+    renderRoute();
+  }
+
+  /** The chosen stops, in time order, then home if asked. */
+  function routePlan() {
+    const stops = routeStops(route.day).filter((ev) => route.picked.has(stopKey(ev)));
+    const plan = stops.map((ev) => ({ place: ev.place, placeId: ev.placeId || "" }));
+    if (route.home && home.address) plan.push({ place: home.address, placeId: home.placeId || "" });
+    return plan;
+  }
+
+  function googleMapsLink(plan) {
+    const last = plan[plan.length - 1];
+    const params = new URLSearchParams({ api: "1", destination: last.place, travelmode: "driving" });
+    const middle = plan.slice(0, -1).map((stop) => stop.place);
+    if (middle.length) params.set("waypoints", middle.join("|"));
+    return `https://www.google.com/maps/dir/?${params}`;
+  }
+
+  function renderRoute() {
+    const box = $("route-card");
+    if (!box) return;
+    box.replaceChildren();
+    if (!agenda.events) {
+      box.append(el("p", "empty", "Chargement de l'agenda…"));
+      return;
+    }
+    const days = routeDays();
+    if (!days.length) {
+      box.append(el("p", "empty", "Aucun rendez-vous avec adresse à venir cette semaine."));
+      return;
+    }
+    if (!days.some((d) => d.key === route.day)) {
+      route.day = days[0].key;
+      route.picked = new Set(routeStops(route.day).map(stopKey));
+    }
+    const chips = el("div", "seg route-days");
+    for (const day of days) {
+      const chip = el("button", day.key === route.day ? "sel" : "", day.label);
+      chip.type = "button";
+      chip.addEventListener("click", () => pickDay(day.key));
+      chips.append(chip);
+    }
+    box.append(chips);
+
+    for (const ev of routeStops(route.day)) {
+      const key = stopKey(ev);
+      const row = el("label", "route-stop");
+      const box2 = el("input");
+      box2.type = "checkbox";
+      box2.checked = route.picked.has(key);
+      box2.addEventListener("change", () => {
+        if (box2.checked) route.picked.add(key);
+        else route.picked.delete(key);
+        renderRoute();
+      });
+      const text = el("span", "route-text");
+      const title = el("span", "route-title", `${hm(new Date(ev.start))} · ${ev.title}`);
+      if (ev.personal) title.prepend(el("span", "tag-perso", "Perso"));
+      text.append(title, el("span", "route-place", ev.place));
+      row.append(box2, text);
+      box.append(row);
+    }
+    if (home.address) {
+      const row = el("label", "route-stop");
+      const box3 = el("input");
+      box3.type = "checkbox";
+      box3.checked = route.home;
+      box3.addEventListener("change", () => {
+        route.home = box3.checked;
+        renderRoute();
+      });
+      const text = el("span", "route-text");
+      text.append(el("span", "route-title", "Finir à la maison"), el("span", "route-place", home.address));
+      row.append(box3, text);
+      box.append(row);
+    }
+
+    const plan = routePlan();
+    const missing = plan.filter((stop) => !stop.placeId).length;
+    if (missing) {
+      box.append(
+        el(
+          "p",
+          "note amber",
+          missing === 1
+            ? "1 adresse n'a pas été trouvée sur Google Maps : elle sera sautée par la voiture (Google Maps sur l'iPhone la garde)."
+            : `${missing} adresses n'ont pas été trouvées sur Google Maps : elles seront sautées par la voiture (Google Maps sur l'iPhone les garde).`,
+        ),
+      );
+    }
+    const buttons = el("div", "three");
+    const found = plan.filter((stop) => stop.placeId).length;
+    const send = el(
+      "button",
+      "btn primary",
+      found ? `Envoyer à la voiture (${found} étape${found > 1 ? "s" : ""})` : "Choisis au moins une étape",
+    );
+    send.type = "button";
+    send.dataset.run = "sendRoute";
+    send.disabled = found === 0;
+    buttons.append(send);
+    if (plan.length) {
+      const maps = el("a", "btn", "Google Maps");
+      maps.href = googleMapsLink(plan);
+      maps.target = "_blank";
+      maps.rel = "noopener";
+      buttons.append(maps);
+    }
+    buttons.classList.add("route-buttons");
+    box.append(buttons);
   }
 
   /** Seat, wheel and auto-seat settings need the climate on: start it first. */
@@ -1043,6 +1185,15 @@
     async sendPlace(button) {
       await command("tesla_navigation_send_destination", { destination: button.dataset.place });
       return "Adresse envoyée au GPS de la voiture.";
+    },
+    async sendRoute() {
+      const ids = routePlan()
+        .map((stop) => stop.placeId)
+        .filter(Boolean)
+        .slice(0, 20);
+      if (!ids.length) throw new Error("Aucune étape trouvée sur Google Maps.");
+      await command("tesla_navigation_send_waypoints", { place_ids: ids });
+      return `Trajet de ${ids.length} étape${ids.length > 1 ? "s" : ""} envoyé à la voiture.`;
     },
     async homeSave() {
       const value = $("home-address").value.trim();
