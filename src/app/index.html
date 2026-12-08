@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ma voiture</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ma voiture">
+<meta name="theme-color" content="#14161d">
+<link rel="manifest" href="/app/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/app/icon-180.png">
+<link rel="icon" href="/app/icon-180.png">
+<style>
+:root{--bg:#14161d;--card:#1d2029;--card2:#252936;--ink:#eef0f5;--mute:#8d93a5;--line:#2c3140;--blue:#3d7bff;--green:#32c27a;--amber:#ffb547;--red:#ff5a5a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+body{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 24px);max-width:560px;margin:0 auto;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+header{display:flex;align-items:center;gap:10px}
+header h1{font-size:22px;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:var(--card2);color:var(--mute)}
+.pill.on{background:rgba(50,194,122,.15);color:var(--green)}
+.pill.sleep{background:rgba(255,181,71,.15);color:var(--amber)}
+.icon-btn{width:40px;height:40px;border-radius:12px;background:var(--card);display:grid;place-items:center;font-size:19px}
+.icon-btn.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hero{margin-top:16px;background:var(--card);border-radius:20px;padding:18px}
+.big{display:flex;align-items:baseline;gap:10px}
+.big strong{font-size:54px;font-weight:700;letter-spacing:-1px;line-height:1}
+.big span{color:var(--mute);font-size:17px}
+.bar{position:relative;height:10px;border-radius:6px;background:var(--card2);margin:14px 0 8px;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--green);border-radius:6px;transition:width .4s}
+.bar b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);opacity:.6}
+.sub{display:flex;justify-content:space-between;color:var(--mute);font-size:14px;gap:8px;flex-wrap:wrap}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.fact{background:var(--card);border-radius:16px;padding:12px 10px;text-align:center}
+.fact small{display:block;color:var(--mute);font-size:12px}
+.fact span{font-size:17px;font-weight:600}
+.warn{margin-top:10px;background:rgba(255,90,90,.12);color:var(--red);border-radius:14px;padding:10px 12px;font-size:14px}
+.stamp{color:var(--mute);font-size:12px;text-align:center;margin:10px 0 2px}
+h2{font-size:15px;color:var(--mute);font-weight:600;margin:18px 4px 8px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.tile{background:var(--card);border-radius:18px;padding:14px;min-height:84px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:6px;transition:background .15s,transform .1s}
+.tile:active{transform:scale(.97)}
+.tile .ico{font-size:22px}
+.tile .lab{font-weight:600;font-size:15px}
+.tile .hint{font-size:12px;color:var(--mute)}
+.tile.active{background:#1e3a6e}
+.tile.confirm{background:var(--blue)}
+.tile.confirm .hint{color:#fff}
+.tile.busy{opacity:.6;pointer-events:none}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);max-width:528px;margin:0 auto;background:#2b3040;border-radius:14px;padding:12px 14px;font-size:15px;box-shadow:0 8px 30px rgba(0,0,0,.4);transform:translateY(140%);opacity:0;visibility:hidden;transition:transform .25s,opacity .25s}
+.toast.show{transform:none;opacity:1;visibility:visible}
+.toast.err{background:#4a2026}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:5}
+.sheet.open{display:flex}
+.sheet form{background:var(--card);width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:20px 18px calc(env(safe-area-inset-bottom) + 20px)}
+.sheet h3{margin:0 0 6px;font-size:19px}
+.sheet p{color:var(--mute);font-size:14px;margin:0 0 12px}
+.sheet input{width:100%;font:16px ui-monospace,Menlo,monospace;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
+.sheet .row{display:flex;gap:10px;margin-top:12px}
+.sheet .row button{flex:1;padding:12px;border-radius:12px;font-weight:600;background:var(--card2)}
+.sheet .row button.primary{background:var(--blue)}
+@media (prefers-reduced-motion:reduce){.icon-btn.spin{animation:none}.bar i,.tile,.toast{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="name">Ma voiture</h1>
+  <span class="pill" id="state">…</span>
+  <button type="button" class="icon-btn" id="refresh" aria-label="Actualiser">↻</button>
+  <button type="button" class="icon-btn" id="settings" aria-label="Réglages">⚙︎</button>
+</header>
+
+<section class="hero" aria-live="polite">
+  <div class="big"><strong id="battery">--</strong><span id="range">— km</span></div>
+  <div class="bar"><i id="batbar" style="width:0"></i><b id="limitmark" style="left:100%"></b></div>
+  <div class="sub"><span id="charging">—</span><span id="limit">Limite —</span></div>
+</section>
+
+<div class="facts">
+  <div class="fact"><small>Portes</small><span id="lock">—</span></div>
+  <div class="fact"><small>Intérieur</small><span id="tin">—</span></div>
+  <div class="fact"><small>Extérieur</small><span id="tout">—</span></div>
+</div>
+<div class="warn" id="warn" hidden></div>
+<p class="stamp" id="stamp"></p>
+
+<h2>Confort</h2>
+<div class="grid">
+  <button type="button" class="tile" data-act="climate"><span class="ico">❄︎</span><span class="lab" id="lab-climate">Climatisation</span><span class="hint">Toucher deux fois</span></button>
+  <button type="button" class="tile" data-act="warmup"><span class="ico">☀︎</span><span class="lab">Préparer (hiver)</span><span class="hint">Clim, siège et volant</span></button>
+  <button type="button" class="tile" data-act="defrost"><span class="ico">≋</span><span class="lab">Dégivrage max</span><span class="hint">Toucher deux fois</span></button>
+  <button type="button" class="tile" data-act="lock"><span class="ico">🔒</span><span class="lab">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
+</div>
+
+<h2>Recharge</h2>
+<div class="grid">
+  <button type="button" class="tile" data-act="charge"><span class="ico">⚡︎</span><span class="lab" id="lab-charge">Lancer la recharge</span><span class="hint">Câble branché</span></button>
+  <button type="button" class="tile" data-act="limit80"><span class="ico">80</span><span class="lab">Limite 80 %</span><span class="hint">Quotidien</span></button>
+  <button type="button" class="tile" data-act="limit100"><span class="ico">100</span><span class="lab">Limite 100 %</span><span class="hint">Long trajet</span></button>
+  <button type="button" class="tile" data-act="portclose"><span class="ico">◧</span><span class="lab">Fermer la trappe</span><span class="hint">Toucher deux fois</span></button>
+</div>
+
+<h2>Divers</h2>
+<div class="grid">
+  <button type="button" class="tile" data-act="sentry"><span class="ico">◉</span><span class="lab">Mode Sentinelle</span><span class="hint">Activer</span></button>
+  <button type="button" class="tile" data-act="flash"><span class="ico">✶</span><span class="lab">Trouver (phares)</span><span class="hint">Toucher deux fois</span></button>
+  <button type="button" class="tile" data-act="honk"><span class="ico">📣</span><span class="lab">Klaxon</span><span class="hint">Toucher deux fois</span></button>
+  <button type="button" class="tile" data-act="wake"><span class="ico">☼</span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<div class="sheet" id="sheet">
+  <form id="tokenform" autocomplete="off">
+    <h3>Code d'accès</h3>
+    <p>Collez ici une seule fois la valeur <b>MCP_BEARER_TOKEN</b> (clé n° 4 de votre Bloc-notes). Elle reste uniquement sur ce téléphone.</p>
+    <input id="token" type="password" placeholder="MCP_BEARER_TOKEN" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="row"><button type="button" id="forget">Oublier</button><button type="submit" class="primary">Enregistrer</button></div>
+  </form>
+</div>
+
+<script src="/app/app.js" defer></script>
+</body>
+</html>
