@@ -14,7 +14,7 @@ describe("/app", () => {
       expect(response.headers.get("Content-Security-Policy")).toBe(APP_CSP);
       expect(response.headers.get("X-Frame-Options")).toBe("DENY");
       const html = await response.text();
-      expect(html).toContain('<script src="/app/app.js" defer></script>');
+      expect(html).toContain('<script src="/app/voice.js" defer></script>\n<script src="/app/app.js" defer></script>');
       expect(html).toContain('rel="manifest"');
       expect(html).not.toMatch(/<script>/);
     }
@@ -24,6 +24,13 @@ describe("/app", () => {
     const script = await SELF.fetch(`${BASE}/app/app.js`);
     expect(script.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
     expect(await script.text()).toContain('fetch("/app/mcp"');
+
+    const voice = await SELF.fetch(`${BASE}/app/voice.js`);
+    expect(voice.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
+    expect(voice.headers.get("Content-Security-Policy")).toBe(APP_CSP);
+    const voiceText = await voice.text();
+    expect(voiceText).toContain("window.VoiceParser");
+    expect(voiceText).not.toMatch(/\bfetch\(|XMLHttpRequest/);
 
     const manifest = await SELF.fetch(`${BASE}/app/manifest.webmanifest`);
     expect(manifest.headers.get("Content-Type")).toBe("application/manifest+json");

@@ -168,13 +168,29 @@ a.btn{display:block;color:inherit;text-decoration:none}
 .route-place{color:var(--mute);font-size:13px;line-height:1.3}
 .route-buttons{grid-template-columns:2fr 1fr}
 .rdv-go{width:44px;height:44px;border-radius:22px;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;color:var(--accent-ink);flex:none}
-@media (prefers-reduced-motion:reduce){.icon-btn.spin{animation:none}.gauge #gaugefill,.tile,.round .ico,.toast,.switch,.switch::after{transition:none}}
+.voice{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:6}
+.voice.open{display:flex}
+.voice-box{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow-y:auto;border-radius:22px 22px 0 0;padding:16px 18px calc(env(safe-area-inset-bottom) + 20px);display:flex;flex-direction:column;gap:10px}
+.voice-head{display:flex;align-items:center;justify-content:space-between}
+.voice-head h3{margin:0;font:700 20px/1.2 var(--cond);letter-spacing:1.5px;text-transform:uppercase}
+.voice-mic{width:92px;height:92px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;align-self:center;margin:6px 0}
+.voice-mic.on{animation:voicepulse 1.2s ease-in-out infinite}
+@keyframes voicepulse{0%,100%{box-shadow:0 0 0 0 rgba(255,90,82,.55)}50%{box-shadow:0 0 0 16px rgba(255,90,82,0)}}
+.voice-status{margin:0;text-align:center;font-size:16px;font-weight:500}
+.voice-status.err{color:var(--red)}
+.voice-heard{margin:0;text-align:center;color:var(--mute);font-size:15px;min-height:1.3em}
+.voice-row{display:flex;gap:8px}
+.voice-row input{flex:1;min-width:0}
+.voice-examples{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.voice-chip{background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:8px 12px;font-size:13px;color:var(--ink);min-height:36px}
+@media (prefers-reduced-motion:reduce){.icon-btn.spin,.voice-mic.on{animation:none}.gauge #gaugefill,.tile,.round .ico,.toast,.switch,.switch::after{transition:none}}
 </style>
 </head>
 <body>
 <header>
   <h1 id="name">Ma voiture</h1>
   <span class="pill" id="state">…</span>
+  <button type="button" class="icon-btn" id="mic" aria-label="Commande vocale"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
   <button type="button" class="icon-btn" id="refresh" aria-label="Actualiser"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
 </header>
 
@@ -443,6 +459,24 @@ a.btn{display:block;color:inherit;text-decoration:none}
   </form>
 </div>
 
+<div class="voice" id="voice" role="dialog" aria-modal="true" aria-labelledby="voice-title">
+  <div class="voice-box">
+    <div class="voice-head">
+      <h3 id="voice-title">Commande vocale</h3>
+      <button type="button" class="icon-btn" id="voice-close" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <button type="button" class="voice-mic" id="voice-mic" aria-label="Parler"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <p class="voice-status" id="voice-status" aria-live="polite">Touchez le micro et parlez.</p>
+    <p class="voice-heard" id="voice-heard"></p>
+    <div id="voice-confirm"></div>
+    <form class="voice-form" id="voice-form" autocomplete="off">
+      <label class="f" for="voice-text" style="margin-top:0">Ou tapez une commande</label>
+      <div class="voice-row"><input type="text" id="voice-text" enterkeyhint="go" placeholder="Ex. allume la clim à 21"><button type="submit" class="btn primary">OK</button></div>
+    </form>
+    <div class="voice-examples" id="voice-examples"></div>
+  </div>
+</div>
+
 <div class="sheet" id="sheet">
   <form id="tokenform" autocomplete="off">
     <h3>Code d'accès</h3>
@@ -452,6 +486,7 @@ a.btn{display:block;color:inherit;text-decoration:none}
   </form>
 </div>
 
+<script src="/app/voice.js" defer></script>
 <script src="/app/app.js" defer></script>
 </body>
 </html>
