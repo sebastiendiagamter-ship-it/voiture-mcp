@@ -76,21 +76,27 @@
     if (!response.ok) throw new Error("Code d'accès refusé. Vérifiez la clé n° 4.");
   }
 
-  async function callTool(name, args) {
+  async function callTool(name, args, stepUpToken) {
     const id = ++rpcId;
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "X-Voiture-App": "1",
+    };
+    if (stepUpToken) headers["X-Voiture-Stepup"] = stepUpToken;
     const response = await fetch("/app/mcp", {
       method: "POST",
       credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        "X-Voiture-App": "1",
-      },
+      headers,
       body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args || {} } }),
     });
     if (response.status === 401) {
       openSheet();
       throw new Error("Entrez votre code d'accès (une seule fois).");
+    }
+    if (response.status === 403) {
+      stepUp.token = null;
+      throw new Error("Vérification Face ID requise. Réessayez.");
     }
     if (!response.ok) throw new Error(`Le serveur a répondu ${response.status}.`);
     const raw = await response.text();
@@ -387,14 +393,183 @@
   }
 
   /** Runs one command; wakes the car once if it is asleep. */
-  async function command(name, args = {}) {
-    let { ok, data } = await callTool(name, { ...args, confirm: true });
+  async function command(name, args = {}, stepUpToken) {
+    let { ok, data } = await callTool(name, { ...args, confirm: true }, stepUpToken);
     if (!ok && data.error === "vehicle_asleep") {
       await wakeAndWait();
-      ({ ok, data } = await callTool(name, { ...args, confirm: true }));
+      ({ ok, data } = await callTool(name, { ...args, confirm: true }, stepUpToken));
     }
     if (!ok) throw new Error(data.summary || "La commande a échoué.");
     return data;
+  }
+
+  // ---------------------------------------------------------------- Face ID (passkeys)
+  const b64u = {
+    encode(buffer) {
+      const bytes = new Uint8Array(buffer);
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    },
+    decode(text) {
+      const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
+      const binary = atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "="));
+      return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    },
+  };
+  const stepUp = { token: null, at: 0, options: null, optionsAt: 0 };
+  let enrolled = null;
+
+  async function webauthn(path, body) {
+    const response = await fetch(`/app/webauthn/${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Voiture-App": "1" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => ({}));
+    return { status: response.status, data };
+  }
+
+  async function loadFaceIdStatus() {
+    const { status, data } = await webauthn("status");
+    if (status === 200) {
+      enrolled = data.enrolled || 0;
+      $("faceid-desc").textContent = enrolled
+        ? `Activé (${enrolled} appareil${enrolled > 1 ? "s" : ""}). Demandé avant chaque action sensible.`
+        : "Pas encore activé : les actions sensibles sont bloquées.";
+      $("faceid-box").classList.toggle("on", enrolled > 0);
+      if (enrolled) prefetchAuth();
+    }
+  }
+
+  /** Fetch a challenge ahead of time, so the Face ID prompt can open right
+   * after the tap (iPhone requires it to follow the tap closely). */
+  async function prefetchAuth() {
+    if (!enrolled) return;
+    const { status, data } = await webauthn("auth/options", {});
+    if (status === 200) {
+      stepUp.options = data;
+      stepUp.optionsAt = Date.now();
+    }
+  }
+
+  async function ensureStepUp() {
+    if (stepUp.token && Date.now() - stepUp.at < 50_000) return stepUp.token;
+    if (!window.PublicKeyCredential || !navigator.credentials) throw new Error("Face ID n'est pas disponible ici.");
+    let options = stepUp.options;
+    if (!options || Date.now() - stepUp.optionsAt > 240_000) {
+      const { status, data } = await webauthn("auth/options", {});
+      if (status === 409) {
+        showTab("more");
+        $("faceid-box").scrollIntoView({ behavior: "smooth", block: "center" });
+        throw new Error("Activez d'abord Face ID (onglet Plus, tout en haut).");
+      }
+      if (status !== 200) throw new Error("Vérification Face ID indisponible.");
+      options = data;
+    }
+    stepUp.options = null;
+    let assertion;
+    try {
+      assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge: b64u.decode(options.challenge),
+          allowCredentials: options.allow.map((id) => ({ type: "public-key", id: b64u.decode(id) })),
+          userVerification: "required",
+          timeout: 60_000,
+        },
+      });
+    } catch {
+      prefetchAuth();
+      throw new Error("Face ID annulé.");
+    }
+    const r = assertion.response;
+    const { status, data } = await webauthn("auth/verify", {
+      id: b64u.encode(assertion.rawId),
+      clientDataJSON: b64u.encode(r.clientDataJSON),
+      authenticatorData: b64u.encode(r.authenticatorData),
+      signature: b64u.encode(r.signature),
+    });
+    prefetchAuth();
+    if (status !== 200 || !data.token) throw new Error("Face ID refusé par le serveur.");
+    stepUp.token = data.token;
+    stepUp.at = Date.now();
+    return stepUp.token;
+  }
+
+  /** A dangerous command: Face ID first, then the command. */
+  async function secure(name, args = {}) {
+    const token = await ensureStepUp();
+    return command(name, args, token);
+  }
+
+  let registerOptions = null;
+  async function faceIdPrepare() {
+    const token = $("faceid-code").value.trim();
+    if (!token) throw new Error("Collez d'abord votre code d'accès (clé n° 4).");
+    const { status, data } = await webauthn("register/options", { token });
+    if (status === 429) throw new Error("Trop d'essais. Réessayez dans 15 minutes.");
+    if (status !== 200) throw new Error("Code d'accès refusé.");
+    registerOptions = data;
+    $("faceid-code").value = "";
+    $("faceid-go").textContent = "Toucher pour activer Face ID";
+    $("faceid-go").classList.add("primary");
+    return null;
+  }
+
+  async function faceIdRegister() {
+    if (!registerOptions) return faceIdPrepare();
+    const options = registerOptions;
+    registerOptions = null;
+    $("faceid-go").textContent = "Vérifier le code";
+    let credential;
+    try {
+      credential = await navigator.credentials.create({
+        publicKey: {
+          challenge: b64u.decode(options.challenge),
+          rp: { name: "Ma voiture" },
+          user: { id: b64u.decode(options.userId), name: "proprietaire", displayName: "Propriétaire de la voiture" },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          authenticatorSelection: {
+            authenticatorAttachment: "platform",
+            userVerification: "required",
+            residentKey: "preferred",
+          },
+          excludeCredentials: options.exclude.map((id) => ({ type: "public-key", id: b64u.decode(id) })),
+          attestation: "none",
+          timeout: 60_000,
+        },
+      });
+    } catch {
+      throw new Error("Activation annulée, ou Face ID déjà activé sur cet appareil.");
+    }
+    const { status } = await webauthn("register/verify", {
+      clientDataJSON: b64u.encode(credential.response.clientDataJSON),
+      attestationObject: b64u.encode(credential.response.attestationObject),
+    });
+    if (status !== 200) throw new Error("Le serveur a refusé l'enregistrement Face ID.");
+    await loadFaceIdStatus();
+    return "Face ID activé sur cet appareil.";
+  }
+
+  async function faceIdReset() {
+    const token = $("faceid-code").value.trim();
+    if (!token) throw new Error("Collez d'abord votre code d'accès (clé n° 4).");
+    const { status } = await webauthn("reset", { token });
+    if (status !== 200) throw new Error("Code d'accès refusé.");
+    $("faceid-code").value = "";
+    stepUp.token = null;
+    await loadFaceIdStatus();
+    return "Tous les Face ID enregistrés ont été supprimés.";
+  }
+
+  /** Seat, wheel and auto-seat settings need the climate on: start it first. */
+  async function withClimate(name, args) {
+    if (!climate().is_climate_on) {
+      await command("tesla_climate_start");
+      if (d && d.climate_state) d.climate_state.is_climate_on = true;
+    }
+    return command(name, args);
   }
 
   const climate = () => (d && d.climate_state) || {};
@@ -458,7 +633,7 @@
     async warmup() {
       if (!climate().is_climate_on) await command("tesla_climate_start");
       await command("tesla_seat_heater_set", { seats: [{ seat: "front_left", level: "high" }] });
-      await command("tesla_steering_wheel_heater_set", { on: true });
+      await withClimate("tesla_steering_wheel_heater_set", { on: true });
       return "Clim, siège conducteur et volant chauffants lancés.";
     },
     async setTemp() {
@@ -470,17 +645,17 @@
     },
     async wheelToggle() {
       const on = !climate().steering_wheel_heater;
-      await command("tesla_steering_wheel_heater_set", { on });
+      await withClimate("tesla_steering_wheel_heater_set", { on });
       return on ? "Volant chauffant allumé." : "Volant chauffant éteint.";
     },
     async autoSeatLeft() {
       const on = !climate().auto_seat_climate_left;
-      await command("tesla_seat_auto_climate_set", { seat: "front_left", on });
+      await withClimate("tesla_seat_auto_climate_set", { seat: "front_left", on });
       return on ? "Siège conducteur en automatique." : "Siège conducteur en manuel.";
     },
     async autoSeatRight() {
       const on = !climate().auto_seat_climate_right;
-      await command("tesla_seat_auto_climate_set", { seat: "front_right", on });
+      await withClimate("tesla_seat_auto_climate_set", { seat: "front_right", on });
       return on ? "Siège passager en automatique." : "Siège passager en manuel.";
     },
     async defrostToggle() {
@@ -630,7 +805,7 @@
     },
     async sentryToggle() {
       if (v().sentry_mode) {
-        await command("tesla_sentry_mode_off");
+        await secure("tesla_sentry_mode_off");
         return "Mode Sentinelle désactivé.";
       }
       await command("tesla_sentry_mode_on");
@@ -642,23 +817,23 @@
       return ACTIONS.lock();
     },
     async unlock() {
-      await command("tesla_unlock");
+      await secure("tesla_unlock");
       return "Voiture déverrouillée.";
     },
     async trunkOpen() {
-      await command("tesla_trunk_open");
+      await secure("tesla_trunk_open");
       return "Coffre ouvert.";
     },
     async frunkOpen() {
-      await command("tesla_frunk_open");
+      await secure("tesla_frunk_open");
       return "Frunk ouvert.";
     },
     async windowsVent() {
-      await command("tesla_windows_vent");
+      await secure("tesla_windows_vent");
       return "Vitres entrouvertes.";
     },
     async portOpen() {
-      await command("tesla_charge_port_open");
+      await secure("tesla_charge_port_open");
       return "Trappe de recharge ouverte.";
     },
     async windowsClose() {
@@ -702,73 +877,75 @@
       await wakeAndWait();
       return "La voiture est réveillée.";
     },
+    faceIdRegister,
+    faceIdReset,
     async remoteStart() {
-      await command("tesla_remote_start");
+      await secure("tesla_remote_start");
       return "Démarrage sans clé activé pour 2 minutes.";
     },
     async homelink() {
       const g = (d && d.drive_state) || {};
       if (!num(g.latitude) || !num(g.longitude)) throw new Error("Position inconnue : actualisez quand la voiture est réveillée.");
-      await command("tesla_homelink_trigger", { latitude: g.latitude, longitude: g.longitude });
+      await secure("tesla_homelink_trigger", { latitude: g.latitude, longitude: g.longitude });
       return "HomeLink déclenché.";
     },
     async guestOn() {
-      await command("tesla_guest_mode_set", { enabled: true });
+      await secure("tesla_guest_mode_set", { enabled: true });
       return "Mode invité activé.";
     },
     async guestOff() {
-      await command("tesla_guest_mode_set", { enabled: false });
+      await secure("tesla_guest_mode_set", { enabled: false });
       return "Mode invité désactivé.";
     },
     async valetOn() {
-      await command("tesla_valet_mode_on", { pin: pinValue() });
+      await secure("tesla_valet_mode_on", { pin: pinValue() });
       return "Mode voiturier activé.";
     },
     async valetOff() {
       const pin = $("pin").value.trim();
-      await command("tesla_valet_mode_off", /^\d{4}$/.test(pin) ? { pin } : {});
+      await secure("tesla_valet_mode_off", /^\d{4}$/.test(pin) ? { pin } : {});
       return "Mode voiturier désactivé.";
     },
     async valetPinReset() {
-      await command("tesla_valet_pin_reset");
+      await secure("tesla_valet_pin_reset");
       return "PIN voiturier effacé.";
     },
     async pinDriveOn() {
-      await command("tesla_pin_to_drive_set", { on: true, pin: pinValue() });
+      await secure("tesla_pin_to_drive_set", { on: true, pin: pinValue() });
       return "PIN de conduite activé.";
     },
     async pinDriveOff() {
-      await command("tesla_pin_to_drive_set", { on: false, pin: pinValue() });
+      await secure("tesla_pin_to_drive_set", { on: false, pin: pinValue() });
       return "PIN de conduite désactivé.";
     },
     async pinDriveClear() {
-      await command("tesla_pin_to_drive_clear_admin");
+      await secure("tesla_pin_to_drive_clear_admin");
       return "PIN de conduite effacé.";
     },
     async speedSet() {
       const kmh = Number($("sl-in").value);
       const mph = Math.min(120, Math.max(50, Math.round((kmh / 1.609344) * 10) / 10));
-      await command("tesla_speed_limit_set", { limit_mph: mph });
+      await secure("tesla_speed_limit_set", { limit_mph: mph });
       return `Vitesse maximale réglée à ${kmh} km/h.`;
     },
     async speedOn() {
-      await command("tesla_speed_limit_activate", { pin: pinValue() });
+      await secure("tesla_speed_limit_activate", { pin: pinValue() });
       return "Limitation de vitesse activée.";
     },
     async speedOff() {
-      await command("tesla_speed_limit_deactivate", { pin: pinValue() });
+      await secure("tesla_speed_limit_deactivate", { pin: pinValue() });
       return "Limitation de vitesse désactivée.";
     },
     async speedClearPin() {
-      await command("tesla_speed_limit_clear_pin", { pin: pinValue() });
+      await secure("tesla_speed_limit_clear_pin", { pin: pinValue() });
       return "PIN de limitation effacé.";
     },
     async speedClearAdmin() {
-      await command("tesla_speed_limit_clear_pin_admin");
+      await secure("tesla_speed_limit_clear_pin_admin");
       return "PIN de limitation effacé (sans code).";
     },
     async updNow() {
-      await command("tesla_software_update_schedule", { offset_seconds: 0 });
+      await secure("tesla_software_update_schedule", { offset_seconds: 0 });
       return "Installation de la mise à jour lancée.";
     },
     async updNight() {
@@ -777,7 +954,7 @@
       at.setHours(2, 0, 0, 0);
       if (at <= now) at.setDate(at.getDate() + 1);
       const offset = Math.round((at - now) / 1000);
-      await command("tesla_software_update_schedule", { offset_seconds: offset });
+      await secure("tesla_software_update_schedule", { offset_seconds: offset });
       return "Mise à jour programmée à 2 h du matin.";
     },
     async updCancel() {
@@ -807,7 +984,7 @@
       return null;
     },
     async shareCreate() {
-      const res = await command("tesla_vehicle_share_invite_create");
+      const res = await secure("tesla_vehicle_share_invite_create");
       const link = findLink(res);
       const box = $("shares");
       box.replaceChildren();
@@ -841,7 +1018,7 @@
     },
     async eraseData() {
       if ($("erase-word").value.trim().toUpperCase() !== "EFFACER") throw new Error("Tapez EFFACER dans la case pour confirmer.");
-      await command("tesla_erase_user_data");
+      await secure("tesla_erase_user_data");
       $("erase-word").value = "";
       return "Données utilisateur effacées.";
     },
@@ -956,7 +1133,7 @@
     seat.addEventListener("click", () =>
       quick(seat, async () => {
         const next = (Number(seat.dataset.level || 0) + 1) % 4;
-        await command("tesla_seat_heater_set", { seats: [{ seat: seat.dataset.seat, level: LEVELS[next] }] });
+        await withClimate("tesla_seat_heater_set", { seats: [{ seat: seat.dataset.seat, level: LEVELS[next] }] });
         if (d && d.climate_state) {
           d.climate_state[SEAT_FIELDS[seat.dataset.seat]] = next;
           render(d, $("stamp").textContent);
@@ -1001,15 +1178,14 @@
     $("vol-out").textContent = String($("vol-in").value).replace(".", ",");
   });
 
+  function showTab(name) {
+    for (const t of document.querySelectorAll("[data-tab]")) t.classList.toggle("sel", t.dataset.tab === name);
+    for (const view of document.querySelectorAll(".view")) view.classList.toggle("show", view.id === `v-${name}`);
+    disarm();
+    window.scrollTo(0, 0);
+  }
   for (const tab of document.querySelectorAll("[data-tab]")) {
-    tab.addEventListener("click", () => {
-      for (const t of document.querySelectorAll("[data-tab]")) t.classList.toggle("sel", t === tab);
-      for (const view of document.querySelectorAll(".view")) {
-        view.classList.toggle("show", view.id === `v-${tab.dataset.tab}`);
-      }
-      disarm();
-      window.scrollTo(0, 0);
-    });
+    tab.addEventListener("click", () => showTab(tab.dataset.tab));
   }
 
   $("refresh").addEventListener("click", () => refresh());
@@ -1033,9 +1209,13 @@
     }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") refresh(true);
+    if (document.visibilityState === "visible") {
+      refresh(true);
+      prefetchAuth().catch(() => {});
+    }
   });
 
+  loadFaceIdStatus().catch(() => {});
   const last = JSON.parse(store.get(LAST_KEY) || "null");
   if (last) render(last.data, `Dernières valeurs connues du ${dateTime(last.at)}`);
   const legacy = store.get(LEGACY_TOKEN_KEY);

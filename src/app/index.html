@@ -56,6 +56,7 @@ h2{font-size:15px;color:var(--mute);font-weight:600;margin:20px 4px 8px}
 .tile .hint{font-size:12px;color:var(--mute)}
 .tile.active{background:#1e3a6e}
 .tile.warn .lab{color:var(--amber)}
+#faceid-box.on .t::after{content:" ✓";color:var(--green)}
 .tile.confirm,.btn.confirm{background:var(--blue);color:#fff}
 .tile.confirm .hint{color:#fff}
 .switch.confirm{box-shadow:0 0 0 3px var(--blue)}
@@ -257,7 +258,15 @@ a.link{color:#9db9ff;text-decoration:none;font-weight:600;white-space:nowrap}
 </section>
 
 <section class="view" id="v-more">
-  <h2 style="margin-top:14px">Position</h2>
+  <h2 style="margin-top:14px">Face ID</h2>
+  <div class="card" id="faceid-box">
+    <div class="t">Vérification Face ID</div>
+    <div class="d" id="faceid-desc">—</div>
+    <label class="f" for="faceid-code">Code d'accès (clé n° 4), pour activer ou réinitialiser</label>
+    <input type="password" id="faceid-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MCP_BEARER_TOKEN">
+    <div class="two"><button type="button" class="btn" data-run="faceIdReset" data-confirm>Tout supprimer</button><button type="button" class="btn" id="faceid-go" data-run="faceIdRegister">Vérifier le code</button></div>
+  </div>
+  <h2>Position</h2>
   <div class="card">
     <div class="row"><div><div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div></div><a class="link" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener">Plans ↗</a></div>
   </div>
