@@ -5,7 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { bytesToHex, sha256 } from "../bytes";
 import type { Env } from "../env";
-import { type DangerousAction, dangerousCommandsEnabled, dangerousSignedCommand } from "../mcp/dangerous";
+import { allowedDangerousActions, type DangerousAction, dangerousSignedCommand } from "../mcp/dangerous";
 import {
   describeScopes,
   EndpointParamError,
@@ -770,10 +770,10 @@ export class OwnerState extends DurableObject<Env> {
   // ---------------------------------------------------------------------------
 
   private refuseDangerous(action: DangerousAction | undefined): void {
-    if (action && !dangerousCommandsEnabled(this.env)) {
+    if (action && !allowedDangerousActions(this.env).has(action)) {
       throw new OwnerError(
         "dangerous_disabled",
-        `This server does not send ${action.replaceAll("_", " ")} commands (DANGEROUS_COMMANDS_ENABLED is not "true").`,
+        `This server does not send ${action.replaceAll("_", " ")} commands (not allowed by DANGEROUS_COMMANDS_ENABLED or DANGEROUS_COMMANDS_ALLOWED).`,
       );
     }
   }

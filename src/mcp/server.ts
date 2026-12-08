@@ -10,7 +10,7 @@ import {
   signedCommandScopes,
 } from "../tesla/endpoints";
 import { CATALOG, PING_TOOL, summaryText, type ToolSpec } from "./catalog";
-import { type DangerousAction, dangerousCommandsEnabled, gateTools } from "./dangerous";
+import { allowedDangerousActions, type DangerousAction, gateTools } from "./dangerous";
 
 export const SERVER_VERSION = "0.1.0";
 
@@ -372,7 +372,7 @@ export function createMcpServer(env: Env, owner: OwnerStub): McpServer {
     websiteUrl: "https://www.evbackroads.com",
     icons: SERVER_ICONS,
   });
-  for (const tool of gateTools(toolDefinitions(owner), dangerousCommandsEnabled(env))) {
+  for (const tool of gateTools(toolDefinitions(owner), allowedDangerousActions(env))) {
     server.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations },

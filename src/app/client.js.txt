@@ -1,15 +1,17 @@
 // Client script for /app (served as /app/app.js). The owner types
 // MCP_BEARER_TOKEN once; the server answers with a long-lived HttpOnly
 // session cookie, and the page calls /app/mcp with it. Nothing secret is kept
-// in page storage. Every command is a two-tap action.
+// in page storage. Risky commands are two-tap; comfort settings are one tap.
 "use strict";
 (() => {
-  const TOKEN_KEY = "voiture.token";
-  const LAST_KEY = "voiture.last";
+  const LEGACY_TOKEN_KEY = "voiture.token";
+  const LAST_KEY = "voiture.last2";
+  const ACC_KEY = "voiture.acc";
   const $ = (id) => document.getElementById(id);
-  let status = null;
+  let d = null; // last vehicle data: { charge_state, climate_state, vehicle_state, drive_state }
   let rpcId = 0;
   let toastTimer = 0;
+  let tempValue = 22;
 
   const store = {
     get(key) {
@@ -29,16 +31,35 @@
     },
   };
 
+  // ---------------------------------------------------------------- helpers
   function toast(text, isError = false) {
-    const el = $("toast");
-    el.textContent = text;
-    el.className = `toast show${isError ? " err" : ""}`;
+    const box = $("toast");
+    box.textContent = text;
+    box.className = `toast show${isError ? " err" : ""}`;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
-      el.className = "toast";
+      box.className = "toast";
     }, isError ? 6000 : 3500);
   }
+  const num = (value) => typeof value === "number" && Number.isFinite(value);
+  const km = (miles) => (num(miles) ? `${Math.round(miles * 1.609344).toLocaleString("fr-FR")} km` : "— km");
+  const deg = (celsius) => (num(celsius) ? `${celsius.toFixed(1).replace(".", ",")} °C` : "—");
+  const hhmm = (minutes) =>
+    `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  const minutesOf = (value) => {
+    const [h, m] = String(value || "0:0").split(":").map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  const dateTime = (ms) => new Date(ms).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
 
+  // ---------------------------------------------------------------- session + calls
   function openSheet() {
     $("token").value = "";
     $("sheet").classList.add("open");
@@ -65,7 +86,7 @@
         Accept: "application/json, text/event-stream",
         "X-Voiture-App": "1",
       },
-      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args || {} } }),
     });
     if (response.status === 401) {
       openSheet();
@@ -98,6 +119,7 @@
     return { ok: !result.isError, data: data || {} };
   }
 
+  // ---------------------------------------------------------------- rendering
   const CHARGE_LABELS = {
     Disconnected: "Câble débranché",
     Charging: "En charge",
@@ -106,81 +128,226 @@
     NoPower: "Borne sans courant",
     Starting: "Démarrage de la charge",
   };
+  const SEAT_FIELDS = {
+    front_left: "seat_heater_left",
+    front_right: "seat_heater_right",
+    rear_left: "seat_heater_rear_left",
+    rear_center: "seat_heater_rear_center",
+    rear_right: "seat_heater_rear_right",
+  };
+  const LEVELS = ["off", "low", "medium", "high"];
+  const TIRES = ["fl", "fr", "rl", "rr"];
 
-  function km(miles) {
-    return typeof miles === "number" ? `${Math.round(miles * 1.609344)} km` : "— km";
+  function setSwitch(key, on) {
+    for (const sw of document.querySelectorAll(`[data-switch="${key}"]`)) sw.classList.toggle("on", Boolean(on));
+  }
+  function setLabel(key, text) {
+    for (const node of document.querySelectorAll(`[data-label="${key}"]`)) node.textContent = text;
+  }
+  function setTile(key, on) {
+    for (const node of document.querySelectorAll(`[data-tile="${key}"]`)) node.classList.toggle("active", Boolean(on));
+  }
+  function notFocused(id) {
+    return document.activeElement !== $(id);
   }
 
-  function temp(value) {
-    return typeof value === "number" ? `${value.toFixed(1).replace(".", ",")} °C` : "—";
-  }
-
-  function time(date) {
-    return date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  }
-
-  function render(payload, stale) {
-    const vehicle = payload.vehicle || {};
-    if (vehicle.displayName) $("name").textContent = vehicle.displayName;
-    const state = payload.state;
+  function renderState(state) {
     const pill = $("state");
-    pill.textContent = state === "online" ? "En ligne" : state === "asleep" ? "Endormie" : state === "offline" ? "Hors ligne" : "…";
+    pill.textContent =
+      state === "online" ? "En ligne" : state === "asleep" ? "Endormie" : state === "offline" ? "Hors ligne" : "…";
     pill.className = `pill${state === "online" ? " on" : state === "asleep" || state === "offline" ? " sleep" : ""}`;
-    const s = payload.status;
-    if (!s) {
-      $("stamp").textContent = stale
-        ? `Dernières valeurs connues du ${stale}`
-        : "La voiture dort : les valeurs s'afficheront à son réveil.";
-      return;
+  }
+
+  function updateText(upd) {
+    if (upd.status === "downloading") return `téléchargement ${upd.download_perc || 0} %`;
+    if (upd.status === "available") return "prête à installer";
+    if (upd.status === "scheduled") return "installation programmée";
+    if (upd.status === "installing") return `installation ${upd.install_perc || 0} %`;
+    return upd.status;
+  }
+
+  function render(data, stamp) {
+    if (!data) return;
+    d = data;
+    const c = data.charge_state || {};
+    const k = data.climate_state || {};
+    const v = data.vehicle_state || {};
+    const g = data.drive_state || {};
+    const upd = v.software_update || {};
+    const charging = c.charging_state === "Charging";
+
+    if (v.vehicle_name) {
+      $("name").textContent = v.vehicle_name;
+      $("newname").placeholder = v.vehicle_name;
     }
-    status = s;
-    $("battery").textContent = typeof s.batteryPercent === "number" ? `${s.batteryPercent} %` : "--";
-    $("range").textContent = km(s.rangeMiles);
-    $("batbar").style.width = `${Math.max(0, Math.min(100, s.batteryPercent || 0))}%`;
-    $("batbar").style.background = (s.batteryPercent || 0) <= 20 ? "var(--red)" : "var(--green)";
-    $("limitmark").style.left = `${Math.min(99.5, s.chargeLimitPercent || 100)}%`;
-    $("charging").textContent = CHARGE_LABELS[s.chargingState] || s.chargingState || "—";
-    $("limit").textContent = s.chargeLimitPercent ? `Limite ${s.chargeLimitPercent} %` : "Limite —";
-    $("lock").textContent = s.locked === true ? "Verrouillées" : s.locked === false ? "Ouvertes" : "—";
-    $("lock").style.color = s.locked === false ? "var(--amber)" : "";
-    $("tin").textContent = temp(s.insideTempC);
-    $("tout").textContent = temp(s.outsideTempC);
 
+    // Accueil
+    $("battery").textContent = num(c.battery_level) ? `${c.battery_level} %` : "--";
+    $("range").textContent = km(c.battery_range);
+    $("batbar").style.width = `${Math.max(0, Math.min(100, c.battery_level || 0))}%`;
+    $("batbar").style.background = (c.battery_level || 0) <= 20 ? "var(--red)" : "var(--green)";
+    $("limitmark").style.left = `${Math.min(99.5, c.charge_limit_soc || 100)}%`;
+    let chargeText = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
+    if (charging && num(c.charger_power)) chargeText += ` · ${c.charger_power} kW`;
+    if (charging && num(c.minutes_to_full_charge) && c.minutes_to_full_charge > 0) {
+      chargeText += ` · plein dans ${hhmm(c.minutes_to_full_charge).replace(":", " h ")}`;
+    }
+    $("charging").textContent = chargeText;
+    $("limit").textContent = num(c.charge_limit_soc) ? `Limite ${c.charge_limit_soc} %` : "Limite —";
+    $("lock").textContent = v.locked === true ? "Verrouillées" : v.locked === false ? "Ouvertes" : "—";
+    $("lock").style.color = v.locked === false ? "var(--amber)" : "";
+    $("tin").textContent = deg(k.inside_temp);
+    $("tout").textContent = deg(k.outside_temp);
+    $("stamp").textContent =
+      stamp || `Mis à jour à ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+
+    const notes = $("notes");
+    notes.replaceChildren();
     const open = [];
-    const names = { driverFront: "avant gauche", passengerFront: "avant droite", driverRear: "arrière gauche", passengerRear: "arrière droite" };
-    for (const [key, isOpen] of Object.entries(s.doorsOpen || {})) if (isOpen) open.push(`porte ${names[key] || key}`);
-    for (const [key, isOpen] of Object.entries(s.windowsOpen || {})) if (isOpen) open.push(`vitre ${names[key] || key}`);
-    if (s.trunkOpen) open.push("coffre");
-    if (s.frunkOpen) open.push("coffre avant");
-    $("warn").hidden = open.length === 0;
-    $("warn").textContent = open.length ? `Ouvert : ${open.join(", ")}.` : "";
+    if (v.df) open.push("porte avant gauche");
+    if (v.pf) open.push("porte avant droite");
+    if (v.dr) open.push("porte arrière gauche");
+    if (v.pr) open.push("porte arrière droite");
+    if (v.fd_window || v.fp_window || v.rd_window || v.rp_window) open.push("vitre");
+    if (v.rt) open.push("coffre");
+    if (v.ft) open.push("coffre avant");
+    if (open.length) notes.append(el("div", "note red", `Ouvert : ${open.join(", ")}.`));
+    if (TIRES.some((t) => v[`tpms_soft_warning_${t}`] || v[`tpms_hard_warning_${t}`])) {
+      notes.append(el("div", "note amber", "Pression des pneus trop basse : détails dans l'onglet Plus."));
+    }
+    if (upd.status && upd.version && upd.version.trim()) {
+      notes.append(el("div", "note blue", `Mise à jour ${upd.version.trim()} : ${updateText(upd)}.`));
+    }
 
-    const climate = document.querySelector('[data-act="climate"]');
-    climate.classList.toggle("active", s.climateOn === true);
-    $("lab-climate").textContent = s.climateOn ? "Couper la clim" : "Climatisation";
-    const charging = s.chargingState === "Charging";
-    document.querySelector('[data-act="charge"]').classList.toggle("active", charging);
-    $("lab-charge").textContent = charging ? "Arrêter la recharge" : "Lancer la recharge";
-    document.querySelector('[data-act="sentry"]').classList.toggle("active", s.sentryMode === true);
-    $("stamp").textContent = stale ? `Dernières valeurs connues du ${stale}` : `Mis à jour à ${time(new Date())}`;
+    setTile("climate", k.is_climate_on);
+    setLabel("climate", k.is_climate_on ? "Couper la clim" : "Climatisation");
+    setTile("charge", charging);
+    setLabel("charge", charging ? "Arrêter la recharge" : "Lancer la recharge");
+    setLabel("charge2", charging ? "Arrêter" : "Lancer");
+    setTile("sentry", v.sentry_mode);
+    setLabel("sentry", v.sentry_mode ? "Activée · toucher pour couper" : "Activer");
+    setLabel("lock", v.locked === true ? "Déverrouiller" : "Verrouiller");
+    setLabel("lockico", v.locked === true ? "🔓" : "🔒");
+
+    // Climat
+    setSwitch("climate", k.is_climate_on);
+    $("climate-desc").textContent = k.is_climate_on ? `En marche · réglée sur ${deg(k.driver_temp_setting)}` : "Arrêtée";
+    if (num(k.driver_temp_setting)) {
+      tempValue = k.driver_temp_setting;
+      $("tval").textContent = deg(tempValue);
+    }
+    for (const seat of document.querySelectorAll("[data-seat]")) {
+      const level = k[SEAT_FIELDS[seat.dataset.seat]] || 0;
+      seat.dataset.level = String(level);
+      const lv = seat.querySelector(".lv");
+      lv.replaceChildren();
+      for (let i = 1; i <= 3; i++) lv.append(el("i", i <= level ? "h" : ""));
+    }
+    setSwitch("wheel", k.steering_wheel_heater);
+    setSwitch("autoLeft", k.auto_seat_climate_left);
+    setSwitch("autoRight", k.auto_seat_climate_right);
+    setSwitch("defrost", k.is_front_defroster_on || (k.defrost_mode || 0) > 0);
+    for (const b of document.querySelectorAll("[data-keeper]")) {
+      b.classList.toggle("sel", b.dataset.keeper === (k.climate_keeper_mode || "off"));
+    }
+    const cop = String(k.cabin_overheat_protection || "Off");
+    setSwitch("cop", cop !== "Off");
+    $("cop-desc").textContent =
+      cop === "Off" ? "Désactivée" : cop === "FanOnly" ? "Ventilation seule" : "Activée (avec clim)";
+    for (const b of document.querySelectorAll("[data-cop]")) {
+      b.classList.toggle("sel", b.dataset.cop === String(k.cop_activation_temperature || "").toLowerCase());
+    }
+    setSwitch("bio", k.bioweapon_mode);
+
+    // Recharge
+    $("c-state").textContent = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
+    const detail = [];
+    if (num(c.charge_energy_added) && c.charge_energy_added > 0) {
+      detail.push(`${c.charge_energy_added.toLocaleString("fr-FR")} kWh ajoutés`);
+    }
+    if (num(c.charge_current_request)) detail.push(`${c.charge_current_request} A demandés`);
+    $("c-detail").textContent = detail.join(" · ") || "—";
+    if (num(c.charge_limit_soc) && notFocused("limit-in")) {
+      $("limit-in").min = String(c.charge_limit_soc_min || 50);
+      $("limit-in").max = String(c.charge_limit_soc_max || 100);
+      $("limit-in").value = String(c.charge_limit_soc);
+      $("limit-out").textContent = `${c.charge_limit_soc} %`;
+    }
+    if (num(c.charge_current_request) && notFocused("amps-in")) {
+      $("amps-in").max = String(c.charge_current_request_max || 16);
+      $("amps-in").value = String(c.charge_current_request);
+      $("amps-out").textContent = `${c.charge_current_request} A`;
+    }
+    $("port-desc").textContent = c.charge_port_door_open ? "Ouverte" : "Fermée";
+    const scheduled = c.scheduled_charging_mode === "StartAt" && num(c.scheduled_charging_start_time_minutes);
+    $("sc-desc").textContent = scheduled
+      ? `Actuellement : démarrage programmé à ${hhmm(c.scheduled_charging_start_time_minutes)}.`
+      : "Actuellement : pas de recharge programmée.";
+    if (scheduled && notFocused("sc-time")) $("sc-time").value = hhmm(c.scheduled_charging_start_time_minutes);
+
+    // Média
+    const m = v.media_info || {};
+    $("now-title").textContent = m.now_playing_title || "—";
+    $("now-src").textContent =
+      [m.now_playing_station, m.now_playing_artist].filter(Boolean).join(" · ") || "Rien en lecture";
+    if (num(m.audio_volume) && notFocused("vol-in")) {
+      const vol = Math.min(10, Math.round(m.audio_volume * 2) / 2);
+      $("vol-in").value = String(vol);
+      $("vol-out").textContent = String(vol).replace(".", ",");
+    }
+
+    // Plus
+    if (num(g.latitude) && num(g.longitude)) {
+      $("loc-desc").textContent = `${g.latitude.toFixed(5)}, ${g.longitude.toFixed(5)}`;
+      $("loc-time").textContent = num(g.gps_as_of) ? `Position du ${dateTime(g.gps_as_of * 1000)}` : "";
+      $("loc-link").href = `https://maps.apple.com/?ll=${g.latitude},${g.longitude}&q=${encodeURIComponent("Ma voiture")}`;
+    } else if ($("loc-desc").textContent === "—") {
+      $("loc-desc").textContent = "Disponible quand la voiture est réveillée";
+    }
+    for (const t of TIRES) {
+      const pressure = v[`tpms_pressure_${t}`];
+      const node = $(`tp-${t}`);
+      node.textContent = num(pressure) ? `${pressure.toFixed(2).replace(".", ",")} bar` : "—";
+      node.classList.toggle("low", Boolean(v[`tpms_soft_warning_${t}`] || v[`tpms_hard_warning_${t}`]));
+    }
+    if (num(v.tpms_rcp_front_value)) {
+      const front = v.tpms_rcp_front_value.toFixed(1).replace(".", ",");
+      const rear = (v.tpms_rcp_rear_value || v.tpms_rcp_front_value).toFixed(1).replace(".", ",");
+      $("tires-rec").textContent = `Pression recommandée : ${front} bar à l'avant, ${rear} bar à l'arrière (pneus froids).`;
+    }
+    if (num(v.odometer)) $("odo").textContent = km(v.odometer);
+    if (v.car_version) {
+      const next = upd.version && upd.version.trim() ? ` → ${upd.version.trim()}` : "";
+      $("soft").textContent = `${String(v.car_version).split(" ")[0]}${next}`;
+    }
+    setSwitch("acc", store.get(ACC_KEY) === "1");
   }
 
   async function refresh(quiet = false) {
     const button = $("refresh");
     button.classList.add("spin");
     try {
-      const { ok, data } = await callTool("tesla_vehicle_status", {});
-      if (!ok) throw new Error(data.summary || "Lecture impossible.");
-      if (data.status) store.set(LAST_KEY, JSON.stringify({ at: Date.now(), data }));
-      if (!data.status) {
-        const last = JSON.parse(store.get(LAST_KEY) || "null");
-        if (last) {
-          render({ ...last.data, state: data.state }, new Date(last.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }));
-          return data;
-        }
+      const live = await callTool("tesla_vehicle_data", {
+        endpoints: ["charge_state", "climate_state", "vehicle_state", "location_data"],
+      });
+      if (live.ok) {
+        const data = live.data.data || {};
+        renderState(data.state || "online");
+        store.set(LAST_KEY, JSON.stringify({ at: Date.now(), data }));
+        render(data, null);
+        return "online";
       }
-      render(data, null);
-      return data;
+      if (live.data.error !== "vehicle_asleep") throw new Error(live.data.summary || "Lecture impossible.");
+      renderState("asleep");
+      const cached = await callTool("tesla_vehicle_data_cached", {}).catch(() => null);
+      const data = cached && cached.ok ? cached.data.data || cached.data : null;
+      if (data && data.charge_state) {
+        render(data, `Elle dort · dernières valeurs du ${dateTime(data.charge_state.timestamp || Date.now())}`);
+      } else {
+        const last = JSON.parse(store.get(LAST_KEY) || "null");
+        if (last) render(last.data, `Elle dort · dernières valeurs du ${dateTime(last.at)}`);
+      }
+      return "asleep";
     } catch (error) {
       if (!quiet) toast(error.message, true);
       return null;
@@ -189,16 +356,18 @@
     }
   }
 
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
+  // ---------------------------------------------------------------- commands
   async function wakeAndWait() {
     toast("La voiture dort, je la réveille…");
     const woke = await callTool("tesla_wake", { confirm: true });
     if (!woke.ok) throw new Error(woke.data.summary || "Réveil impossible.");
     for (let i = 0; i < 15; i++) {
       await sleep(4000);
-      const data = await refresh(true);
-      if (data && data.state === "online") return;
+      const status = await callTool("tesla_vehicle_status", {}).catch(() => null);
+      if (status && status.ok && status.data.state === "online") {
+        renderState("online");
+        return;
+      }
     }
     throw new Error("La voiture ne s'est pas réveillée. Réessayez dans un instant.");
   }
@@ -214,9 +383,30 @@
     return data;
   }
 
+  const climate = () => (d && d.climate_state) || {};
+  const charge = () => (d && d.charge_state) || {};
+  const v = () => (d && d.vehicle_state) || {};
+
+  function listInto(id, items, empty) {
+    const box = $(id);
+    box.replaceChildren();
+    if (!items.length) box.append(el("p", "empty", empty));
+    for (const item of items) box.append(item);
+  }
+
+  function listItem(title, detail, side) {
+    const item = el("div", "item");
+    const text = el("div");
+    text.append(el("div", "t", title));
+    if (detail) text.append(el("div", "d", detail));
+    item.append(text);
+    if (side) item.append(side);
+    return item;
+  }
+
   const ACTIONS = {
-    async climate() {
-      if (status && status.climateOn) {
+    async climateToggle() {
+      if (climate().is_climate_on) {
         await command("tesla_climate_stop");
         return "Climatisation coupée.";
       }
@@ -224,42 +414,218 @@
       return "Climatisation lancée.";
     },
     async warmup() {
-      await command("tesla_climate_start");
+      if (!climate().is_climate_on) await command("tesla_climate_start");
       await command("tesla_seat_heater_set", { seats: [{ seat: "front_left", level: "high" }] });
       await command("tesla_steering_wheel_heater_set", { on: true });
       return "Clim, siège conducteur et volant chauffants lancés.";
     },
-    async defrost() {
-      await command("tesla_climate_set_preconditioning_max", { on: true });
-      return "Dégivrage maximal lancé.";
+    async setTemp() {
+      await command("tesla_climate_set_temperatures", {
+        driver_temp_celsius: tempValue,
+        passenger_temp_celsius: tempValue,
+      });
+      return `Température réglée sur ${deg(tempValue)}.`;
+    },
+    async wheelToggle() {
+      const on = !climate().steering_wheel_heater;
+      await command("tesla_steering_wheel_heater_set", { on });
+      return on ? "Volant chauffant allumé." : "Volant chauffant éteint.";
+    },
+    async autoSeatLeft() {
+      const on = !climate().auto_seat_climate_left;
+      await command("tesla_seat_auto_climate_set", { seat: "front_left", on });
+      return on ? "Siège conducteur en automatique." : "Siège conducteur en manuel.";
+    },
+    async autoSeatRight() {
+      const on = !climate().auto_seat_climate_right;
+      await command("tesla_seat_auto_climate_set", { seat: "front_right", on });
+      return on ? "Siège passager en automatique." : "Siège passager en manuel.";
+    },
+    async defrostToggle() {
+      const on = !(climate().is_front_defroster_on || (climate().defrost_mode || 0) > 0);
+      await command("tesla_climate_set_preconditioning_max", { on });
+      return on ? "Dégivrage maximal lancé." : "Dégivrage arrêté.";
+    },
+    async copToggle() {
+      const on = String(climate().cabin_overheat_protection || "Off") === "Off";
+      await command("tesla_climate_set_cabin_overheat_protection", { on });
+      return on ? "Anti-surchauffe activée." : "Anti-surchauffe désactivée.";
+    },
+    async bioToggle() {
+      const on = !climate().bioweapon_mode;
+      await command("tesla_climate_set_bioweapon_mode", { on });
+      return on ? "Défense biologique activée." : "Défense biologique désactivée.";
     },
     async lock() {
       const data = await command("tesla_lock");
-      return data.summary || "Voiture verrouillée.";
+      return data.locked === false ? data.summary || "Verrouillage non confirmé." : "Voiture verrouillée.";
     },
-    async charge() {
-      if (status && status.chargingState === "Charging") {
+    async chargeToggle() {
+      if (charge().charging_state === "Charging") {
         await command("tesla_charge_stop");
         return "Recharge arrêtée.";
       }
       await command("tesla_charge_start");
       return "Recharge lancée.";
     },
-    async limit80() {
-      await command("tesla_charge_set_limit", { percent: 80 });
-      return "Limite de charge réglée à 80 %.";
+    async limitStd() {
+      await command("tesla_charge_standard");
+      return "Limite de charge sur « Quotidien ».";
     },
-    async limit100() {
-      await command("tesla_charge_set_limit", { percent: 100 });
-      return "Limite de charge réglée à 100 %.";
+    async limitApply() {
+      const percent = Number($("limit-in").value);
+      await command("tesla_charge_set_limit", { percent });
+      return `Limite de charge réglée à ${percent} %.`;
     },
-    async portclose() {
+    async ampsApply() {
+      const amps = Number($("amps-in").value);
+      await command("tesla_charge_set_amps", { charging_amps: amps });
+      return `Intensité réglée à ${amps} A.`;
+    },
+    async portClose() {
       await command("tesla_charge_port_close");
       return "Trappe de recharge fermée.";
     },
-    async sentry() {
+    async schedOn() {
+      const minutes = Math.min(minutesOf($("sc-time").value), 1439);
+      await command("tesla_charge_set_scheduled_charging", { enabled: true, time_minutes: minutes });
+      return `Recharge programmée à ${hhmm(minutes)}.`;
+    },
+    async schedOff() {
+      await command("tesla_charge_set_scheduled_charging", { enabled: false });
+      return "Recharge programmée désactivée.";
+    },
+    async depOn() {
+      const minutes = minutesOf($("dep-time").value);
+      await command("tesla_charge_set_scheduled_departure", {
+        departure_minutes: minutes,
+        preconditioning: $("dep-pre").value,
+        off_peak_charging: $("dep-peak").value,
+        off_peak_end_minutes: minutesOf($("dep-peakend").value),
+      });
+      return `Départ programmé à ${hhmm(minutes)}.`;
+    },
+    async depOff() {
+      await command("tesla_charge_clear_scheduled_departure");
+      return "Départ programmé désactivé.";
+    },
+    async findChargers() {
+      const res = await callTool("tesla_vehicle_nearby_charging_sites", {});
+      if (!res.ok) {
+        if (res.data.error === "vehicle_asleep") throw new Error("La voiture dort : touchez « Réveiller » puis réessayez.");
+        throw new Error(res.data.summary || "Recherche impossible.");
+      }
+      const data = res.data.data || {};
+      const sites = [
+        ...(data.superchargers || []).map((s) => ({ ...s, kind: "Superchargeur" })),
+        ...(data.destination_charging || []).map((s) => ({ ...s, kind: "Borne" })),
+      ];
+      listInto(
+        "chargers",
+        sites.map((s) => {
+          const extra = [s.kind, km(s.distance_miles)];
+          if (num(s.available_stalls) && num(s.total_stalls)) extra.push(`${s.available_stalls}/${s.total_stalls} libres`);
+          if (s.site_closed) extra.push("fermé");
+          const go = el("button", "btn", "Y aller");
+          go.type = "button";
+          go.dataset.run = "navTo";
+          go.dataset.confirm = "";
+          go.dataset.lat = String(s.location && s.location.lat);
+          go.dataset.lon = String(s.location && s.location.long);
+          go.dataset.place = s.name || "";
+          return listItem(s.name || "Borne", extra.join(" · "), go);
+        }),
+        "Aucune borne trouvée.",
+      );
+      return null;
+    },
+    async navTo(button) {
+      await command("tesla_navigation_send_coordinates", {
+        latitude: Number(button.dataset.lat),
+        longitude: Number(button.dataset.lon),
+      });
+      return `Itinéraire vers ${button.dataset.place || "la borne"} envoyé à la voiture.`;
+    },
+    async sendDest() {
+      const destination = $("dest").value.trim();
+      if (!destination) throw new Error("Tapez d'abord une adresse.");
+      await command("tesla_navigation_send_destination", { destination });
+      $("dest").value = "";
+      return "Destination envoyée au GPS de la voiture.";
+    },
+    async prevTrack() {
+      await command("tesla_media_previous_track");
+      return "Morceau précédent.";
+    },
+    async nextTrack() {
+      await command("tesla_media_next_track");
+      return "Morceau suivant.";
+    },
+    async playPause() {
+      await command("tesla_media_toggle_playback");
+      return "Lecture / pause.";
+    },
+    async prevFav() {
+      await command("tesla_media_previous_favorite");
+      return "Favori précédent.";
+    },
+    async nextFav() {
+      await command("tesla_media_next_favorite");
+      return "Favori suivant.";
+    },
+    async volDown() {
+      await command("tesla_media_volume_down");
+      return "Volume baissé.";
+    },
+    async volUp() {
+      await command("tesla_media_volume_up");
+      return "Volume monté.";
+    },
+    async volApply() {
+      const volume = Number($("vol-in").value);
+      await command("tesla_media_set_volume", { volume });
+      return `Volume réglé sur ${String(volume).replace(".", ",")}.`;
+    },
+    async sentryToggle() {
+      if (v().sentry_mode) {
+        await command("tesla_sentry_mode_off");
+        return "Mode Sentinelle désactivé.";
+      }
       await command("tesla_sentry_mode_on");
       return "Mode Sentinelle activé.";
+    },
+    async lockToggle() {
+      // Unlock only when the car is known to be locked; anything else locks.
+      if (v().locked === true) return ACTIONS.unlock();
+      return ACTIONS.lock();
+    },
+    async unlock() {
+      await command("tesla_unlock");
+      return "Voiture déverrouillée.";
+    },
+    async trunkOpen() {
+      await command("tesla_trunk_open");
+      return "Coffre ouvert.";
+    },
+    async frunkOpen() {
+      await command("tesla_frunk_open");
+      return "Frunk ouvert.";
+    },
+    async windowsVent() {
+      await command("tesla_windows_vent");
+      return "Vitres entrouvertes.";
+    },
+    async portOpen() {
+      await command("tesla_charge_port_open");
+      return "Trappe de recharge ouverte.";
+    },
+    async windowsClose() {
+      await command("tesla_windows_close");
+      return "Vitres fermées.";
+    },
+    async trunkClose() {
+      await command("tesla_trunk_close");
+      return "Coffre fermé.";
     },
     async flash() {
       await command("tesla_flash_lights");
@@ -269,56 +635,202 @@
       await command("tesla_honk_horn");
       return "Coup de klaxon envoyé.";
     },
+    async ping() {
+      await command("tesla_play_sound", { sound: "locate_ping" });
+      return "Son de localisation joué.";
+    },
+    async fart() {
+      await command("tesla_play_sound", { sound: "fart" });
+      return "Prrrt. 💨";
+    },
+    async accToggle() {
+      const enabled = store.get(ACC_KEY) !== "1";
+      await command("tesla_keep_accessory_power_set", { enabled });
+      store.set(ACC_KEY, enabled ? "1" : "0");
+      return enabled ? "Alimentation accessoires maintenue." : "Alimentation accessoires normale.";
+    },
+    async rename() {
+      const name = $("newname").value.trim();
+      if (!name) throw new Error("Tapez d'abord un nom.");
+      await command("tesla_vehicle_set_name", { name });
+      $("newname").value = "";
+      return `Voiture renommée « ${name} ».`;
+    },
     async wake() {
       await wakeAndWait();
       return "La voiture est réveillée.";
     },
+    async loadAlerts() {
+      const res = await callTool("tesla_vehicle_recent_alerts", {});
+      if (!res.ok) throw new Error(res.data.summary || "Alertes indisponibles.");
+      const alerts = (res.data.data && res.data.data.recent_alerts) || [];
+      listInto(
+        "alerts",
+        alerts.slice(0, 15).map((a) => {
+          const [title, hint] = String(a.user_text || a.name || "").split("/");
+          const when = a.time ? dateTime(Date.parse(a.time)) : "";
+          return listItem(title || a.name, [when, hint].filter(Boolean).join(" · "));
+        }),
+        "Aucune alerte récente.",
+      );
+      return null;
+    },
+    async loadHistory() {
+      const res = await callTool("tesla_vehicle_charging_history", {
+        page_size: 15,
+        sort_by: "chargeStartDateTime",
+        sort_order: "DESC",
+      });
+      if (!res.ok) throw new Error(res.data.summary || "Historique indisponible.");
+      const root = res.data.data || {};
+      const sessions = Array.isArray(root) ? root : Array.isArray(root.data) ? root.data : [];
+      listInto(
+        "history",
+        sessions.map((s) => {
+          let kwh = "";
+          let total = 0;
+          let currency = "";
+          for (const fee of s.fees || []) {
+            if (fee.feeType === "CHARGING" && num(fee.usageBase)) kwh = `${Math.round(fee.usageBase)} kWh`;
+            if (num(fee.totalDue)) total += fee.totalDue;
+            if (fee.currencyCode) currency = fee.currencyCode;
+          }
+          const when = s.chargeStartDateTime ? dateTime(Date.parse(s.chargeStartDateTime)) : "";
+          const price = total > 0 ? el("div", "t", `${total.toFixed(2).replace(".", ",")} ${currency === "EUR" ? "€" : currency}`) : null;
+          return listItem(s.siteLocationName || "Superchargeur", [when, kwh].filter(Boolean).join(" · "), price);
+        }),
+        "Aucune session payante.",
+      );
+      return null;
+    },
   };
 
+  // ---------------------------------------------------------------- interactions
   let armed = null;
   let armTimer = 0;
-
   function disarm() {
     if (armed) {
       armed.classList.remove("confirm");
-      armed.querySelector(".hint").textContent = armed.dataset.hint;
+      const hint = armed.querySelector(".hint");
+      if (hint && armed.dataset.hint !== undefined) hint.textContent = armed.dataset.hint;
     }
     armed = null;
     clearTimeout(armTimer);
   }
 
-  document.querySelectorAll(".tile").forEach((tile) => {
-    tile.dataset.hint = tile.querySelector(".hint").textContent;
-    tile.addEventListener("click", async () => {
-      if (armed !== tile) {
-        disarm();
-        armed = tile;
-        tile.classList.add("confirm");
-        tile.querySelector(".hint").textContent = "Toucher encore pour confirmer";
-        armTimer = setTimeout(disarm, 4000);
-        return;
-      }
+  async function run(button) {
+    const action = ACTIONS[button.dataset.run];
+    if (!action) return;
+    if (button.dataset.confirm !== undefined && armed !== button) {
       disarm();
-      tile.classList.add("busy");
-      try {
-        const message = await ACTIONS[tile.dataset.act]();
+      armed = button;
+      button.classList.add("confirm");
+      const hint = button.querySelector(".hint");
+      if (hint) {
+        button.dataset.hint = hint.textContent;
+        hint.textContent = "Toucher encore pour confirmer";
+      } else {
+        toast("Touchez encore pour confirmer.");
+      }
+      armTimer = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    button.classList.add("busy");
+    try {
+      const message = await action(button);
+      if (message) {
         toast(`✓ ${message}`);
         setTimeout(() => refresh(true), 2500);
-      } catch (error) {
-        toast(error.message, true);
-      } finally {
-        tile.classList.remove("busy");
       }
-    });
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      button.classList.remove("busy");
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-run]");
+    if (button) run(button);
   });
 
-  $("refresh").addEventListener("click", () => refresh());
-  $("settings").addEventListener("click", openSheet);
-  $("forget").addEventListener("click", async () => {
-    await fetch("/app/session", { method: "DELETE", credentials: "same-origin", headers: { "X-Voiture-App": "1" } });
-    $("sheet").classList.remove("open");
-    toast("Ce téléphone est déconnecté.");
+  async function quick(button, work) {
+    button.classList.add("busy");
+    try {
+      toast(`✓ ${await work()}`);
+      setTimeout(() => refresh(true), 2500);
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      button.classList.remove("busy");
+    }
+  }
+
+  for (const seat of document.querySelectorAll("[data-seat]")) {
+    seat.addEventListener("click", () =>
+      quick(seat, async () => {
+        const next = (Number(seat.dataset.level || 0) + 1) % 4;
+        await command("tesla_seat_heater_set", { seats: [{ seat: seat.dataset.seat, level: LEVELS[next] }] });
+        if (d && d.climate_state) {
+          d.climate_state[SEAT_FIELDS[seat.dataset.seat]] = next;
+          render(d, $("stamp").textContent);
+        }
+        return next ? `Siège réglé au niveau ${next}.` : "Siège chauffant éteint.";
+      }),
+    );
+  }
+  for (const b of document.querySelectorAll("[data-keeper]")) {
+    b.addEventListener("click", () =>
+      quick(b, async () => {
+        await command("tesla_climate_set_keeper_mode", { mode: b.dataset.keeper });
+        return `Mode climat : ${b.textContent}.`;
+      }),
+    );
+  }
+  for (const b of document.querySelectorAll("[data-cop]")) {
+    b.addEventListener("click", () =>
+      quick(b, async () => {
+        await command("tesla_climate_set_cabin_overheat_temperature", { level: b.dataset.cop });
+        return `Seuil anti-surchauffe : ${b.textContent}.`;
+      }),
+    );
+  }
+
+  function stepTemp(delta) {
+    tempValue = Math.min(28, Math.max(15, Math.round((tempValue + delta) * 2) / 2));
+    $("tval").textContent = deg(tempValue);
+  }
+  $("tminus").addEventListener("click", () => stepTemp(-0.5));
+  $("tplus").addEventListener("click", () => stepTemp(0.5));
+  $("limit-in").addEventListener("input", () => {
+    $("limit-out").textContent = `${$("limit-in").value} %`;
   });
+  $("amps-in").addEventListener("input", () => {
+    $("amps-out").textContent = `${$("amps-in").value} A`;
+  });
+  $("vol-in").addEventListener("input", () => {
+    $("vol-out").textContent = String($("vol-in").value).replace(".", ",");
+  });
+
+  for (const tab of document.querySelectorAll("[data-tab]")) {
+    tab.addEventListener("click", () => {
+      for (const t of document.querySelectorAll("[data-tab]")) t.classList.toggle("sel", t === tab);
+      for (const view of document.querySelectorAll(".view")) {
+        view.classList.toggle("show", view.id === `v-${tab.dataset.tab}`);
+      }
+      disarm();
+      window.scrollTo(0, 0);
+    });
+  }
+
+  $("refresh").addEventListener("click", () => refresh());
+  $("logout").addEventListener("click", async () => {
+    await fetch("/app/session", { method: "DELETE", credentials: "same-origin", headers: { "X-Voiture-App": "1" } });
+    toast("Ce téléphone est déconnecté.");
+    openSheet();
+  });
+  $("cancel").addEventListener("click", () => $("sheet").classList.remove("open"));
   $("tokenform").addEventListener("submit", async (event) => {
     event.preventDefault();
     const value = $("token").value.trim();
@@ -332,21 +844,19 @@
       toast(error.message, true);
     }
   });
-  $("sheet").addEventListener("click", (event) => {
-    if (event.target === $("sheet")) $("sheet").classList.remove("open");
-  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") refresh(true);
   });
 
   const last = JSON.parse(store.get(LAST_KEY) || "null");
-  if (last) render({ ...last.data, state: undefined }, new Date(last.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }));
-  // Earlier versions kept the token in localStorage: trade it for the
-  // cookie once, then forget it.
-  const legacy = store.get(TOKEN_KEY);
+  if (last) render(last.data, `Dernières valeurs connues du ${dateTime(last.at)}`);
+  const legacy = store.get(LEGACY_TOKEN_KEY);
   if (legacy) {
-    store.set(TOKEN_KEY, null);
-    startSession(legacy).then(() => refresh(), () => openSheet());
+    store.set(LEGACY_TOKEN_KEY, null);
+    startSession(legacy).then(
+      () => refresh(),
+      () => openSheet(),
+    );
   } else {
     refresh();
   }

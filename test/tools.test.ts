@@ -309,6 +309,28 @@ describe("dangerous commands", () => {
     expect(tesla.car.received).toEqual([{ domain: 2, payload: vector("door_unlock") }]);
     await client.close();
   });
+
+  it("allow only the actions listed in DANGEROUS_COMMANDS_ALLOWED", async () => {
+    const tesla = new FakeTesla();
+    tesla.car.locked = true;
+    const fetchSpy = tesla.install();
+    const { client, owner } = await connect({ DANGEROUS_COMMANDS_ALLOWED: "unlock, sentry_off,not_an_action" });
+    await runInDurableObject(owner, (instance: OwnerState) => {
+      Object.assign(instance, { env: { ...env, DANGEROUS_COMMANDS_ALLOWED: "unlock, sentry_off,not_an_action" } });
+    });
+    for (const call of [
+      owner.signedVehicleCommand({ command: "set_valet_mode", params: { on: true, pin: "1234" } }),
+      owner.signedVehicleCommand({ command: "erase_user_data" }),
+      owner.fleetEndpoint("share_invite_create"),
+    ]) {
+      expect(await call).toMatchObject({ ok: false, error: { code: "dangerous_disabled" } });
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const result = (await client.callTool({ name: "tesla_unlock", arguments: { confirm: true } })) as ToolResult;
+    expect(result.isError).toBeFalsy();
+    expect(tesla.car.locked).toBe(false);
+    await client.close();
+  });
 });
 
 describe("Fleet REST tools", () => {
