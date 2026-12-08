@@ -426,12 +426,12 @@
   let hiddenAt = 0;
   let locking = null;
 
-  async function webauthn(path, body) {
+  async function webauthn(path, body = {}) {
     const response = await fetch(`/app/webauthn/${path}`, {
-      method: body === undefined ? "GET" : "POST",
+      method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-Voiture-App": "1" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: JSON.stringify(body),
     });
     const data = await response.json().catch(() => ({}));
     return { status: response.status, data };
@@ -476,7 +476,7 @@
       return;
     }
     if (answer.status !== 200) {
-      showLock("retry", "Le serveur ne répond pas.");
+      showLock("retry", `Le serveur a refusé la demande (erreur ${answer.status}).`);
       return;
     }
     enrolled = answer.data.enrolled || 0;

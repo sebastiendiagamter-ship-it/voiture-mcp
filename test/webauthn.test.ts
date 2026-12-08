@@ -199,9 +199,15 @@ describe("Face ID lock at app opening", () => {
     expect((await callTool("tesla_auth_status", "A".repeat(43))).status).toBe(403);
   });
 
+  it("answers the status without relying on an Origin header on GET", async () => {
+    const get = await SELF.fetch(`${BASE}/app/webauthn/status`, { headers: { "X-Voiture-App": "1", Cookie: cookie } });
+    expect(get.status).not.toBe(200);
+    expect((await api("/app/webauthn/status", {})).status).toBe(200);
+  });
+
   it("needs the session cookie for every Face ID route", async () => {
     cookie = "";
-    expect((await api("/app/webauthn/status")).status).toBe(401);
+    expect((await api("/app/webauthn/status", {})).status).toBe(401);
     expect((await api("/app/webauthn/auth/options", {})).status).toBe(401);
   });
 
@@ -213,7 +219,7 @@ describe("Face ID lock at app opening", () => {
     expect(enrolled.data.enrolled).toBe(1);
     expect(enrolled.data.expiresIn).toBe(12 * 3600);
     expect((await callTool("tesla_auth_status", enrolled.data.token as string)).status).toBe(200);
-    expect((await api("/app/webauthn/status")).data).toEqual({ enrolled: 1 });
+    expect((await api("/app/webauthn/status", {})).data).toEqual({ enrolled: 1 });
   });
 
   it("opens the app for every command after one Face ID", async () => {
@@ -255,7 +261,7 @@ describe("Face ID lock at app opening", () => {
       );
       expect(result.status).toBe(400);
     }
-    expect((await api("/app/webauthn/status")).data).toEqual({ enrolled: 0 });
+    expect((await api("/app/webauthn/status", {})).data).toEqual({ enrolled: 0 });
   });
 
   it("resets every enrolled device only with the access code", async () => {
