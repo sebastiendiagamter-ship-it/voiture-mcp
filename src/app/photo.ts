@@ -3,14 +3,16 @@
 // repository, because it is the owner's picture to choose. POST with an image
 // body (PNG, JPEG or WebP, checked by its first bytes) replaces it, POST
 // {"action": "delete"} removes it, and any other POST returns it, or
-// {"exists": false} when there is none. The caller has already checked the
-// session cookie and the Face ID unlock token.
+// {"exists": false} when there is none. ?vue=dessus selects the second
+// picture, the car seen from above, for the Contrôles and Climatisation pages.
+// The caller has already checked the session cookie and the Face ID unlock
+// token.
 
 import { readBoundedBody } from "../body";
 import type { Env } from "../env";
 
 export const APP_PHOTO_PATH = "/app/photo";
-const PHOTO_KEY = "app:car-photo";
+const PHOTO_KEYS = { side: "app:car-photo", top: "app:car-photo-top" } as const;
 export const MAX_PHOTO_BYTES = 1_500_000;
 const MAX_JSON_BYTES = 256;
 
@@ -24,6 +26,7 @@ export function imageType(bytes: Uint8Array): string | null {
 }
 
 export async function handlePhoto(request: Request, env: Env): Promise<Response> {
+  const PHOTO_KEY = new URL(request.url).searchParams.get("vue") === "dessus" ? PHOTO_KEYS.top : PHOTO_KEYS.side;
   const declared = (request.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   if (declared.startsWith("image/")) {
     const body = await readBoundedBody(request, MAX_PHOTO_BYTES);

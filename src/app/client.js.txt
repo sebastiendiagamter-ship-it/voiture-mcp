@@ -1346,10 +1346,11 @@
   // the drawing. It comes back as image bytes, shown through a blob: URL.
   const photo = { url: "" };
 
-  async function photoRequest(body, type) {
+  async function photoRequest(body, type, top = false) {
     const headers = { "Content-Type": type, "X-Voiture-App": "1" };
     if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
-    const response = await fetch("/app/photo", { method: "POST", credentials: "same-origin", headers, body });
+    const address = top ? "/app/photo?vue=dessus" : "/app/photo";
+    const response = await fetch(address, { method: "POST", credentials: "same-origin", headers, body });
     if (response.status === 403) {
       lockApp(false);
       throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
@@ -1449,7 +1450,49 @@
     } catch {
       // The drawing stays.
     }
+    try {
+      const response = await photoRequest("{}", "application/json", true);
+      const type = response.headers.get("Content-Type") || "";
+      showTopPhoto(type.startsWith("image/") ? await response.blob() : null);
+    } catch {
+      // The drawings stay.
+    }
   }
+
+  // The view from above replaces the drawn car on Contrôles and the cabin
+  // plan on Climatisation; the seat buttons move onto the photo's seats.
+  const topPhoto = { url: "" };
+  function showTopPhoto(blob) {
+    if (topPhoto.url) URL.revokeObjectURL(topPhoto.url);
+    topPhoto.url = blob ? URL.createObjectURL(blob) : "";
+    for (const [id, box] of [
+      ["topphoto", ".topcar"],
+      ["cabinphoto", ".cabin"],
+    ]) {
+      const img = $(id);
+      img.hidden = !blob;
+      if (blob) img.src = topPhoto.url;
+      else img.removeAttribute("src");
+      document.querySelector(box).classList.toggle("photo", Boolean(blob));
+    }
+    $("photo-top-desc").textContent = blob
+      ? "Votre vue de dessus s'affiche dans Contrôles et Climatisation."
+      : "Contrôles et Climatisation montrent un dessin. Choisissez une photo détourée de la voiture vue de dessus, avant en haut.";
+  }
+
+  $("photo-top-file").addEventListener("change", async () => {
+    const file = $("photo-top-file").files[0];
+    $("photo-top-file").value = "";
+    if (!file) return;
+    try {
+      const blob = await shrinkPhoto(file);
+      await photoRequest(blob, blob.type, true);
+      showTopPhoto(blob);
+      toast("✓ Vue de dessus enregistrée : elle s'affiche dans Contrôles et Climatisation.");
+    } catch (error) {
+      toast(error.message || "Photo non enregistrée.", true);
+    }
+  });
 
   // Large photos are scaled down to 1200 px wide; PNG keeps its transparency.
   async function shrinkPhoto(file) {
@@ -2006,6 +2049,11 @@
       await iconRequest(JSON.stringify({ action: "delete" }), "application/json");
       showIconStatus(false);
       return "Icône d'origine rétablie.";
+    },
+    async photoTopDelete() {
+      await photoRequest(JSON.stringify({ action: "delete" }), "application/json", true);
+      showTopPhoto(null);
+      return "Vue de dessus retirée : les dessins reviennent.";
     },
     async photoDelete() {
       await photoRequest(JSON.stringify({ action: "delete" }), "application/json");

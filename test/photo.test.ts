@@ -6,15 +6,30 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
 const WEBP = new TextEncoder().encode("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ");
 
-const post = (body: BodyInit | undefined, type: string) =>
+const post = (body: BodyInit | undefined, type: string, query = "") =>
   handlePhoto(
-    new Request("https://tesla-mcp.example/app/photo", { method: "POST", headers: { "Content-Type": type }, body }),
+    new Request(`https://tesla-mcp.example/app/photo${query}`, {
+      method: "POST",
+      headers: { "Content-Type": type },
+      body,
+    }),
     env,
   );
 
 describe("car photo", () => {
   beforeEach(async () => {
     await env.OAUTH_KV.delete("app:car-photo");
+    await env.OAUTH_KV.delete("app:car-photo-top");
+  });
+
+  it("keeps the view from above apart from the side view", async () => {
+    expect(await (await post(JPEG, "image/jpeg", "?vue=dessus")).json()).toEqual({ exists: true });
+    expect(await (await post("{}", "application/json")).json()).toEqual({ exists: false });
+    const top = await post("{}", "application/json", "?vue=dessus");
+    expect(top.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(new Uint8Array(await top.arrayBuffer())).toEqual(JPEG);
+    await post(JSON.stringify({ action: "delete" }), "application/json", "?vue=dessus");
+    expect(await (await post("{}", "application/json", "?vue=dessus")).json()).toEqual({ exists: false });
   });
 
   it("starts empty, stores a picture, gives it back, and removes it", async () => {

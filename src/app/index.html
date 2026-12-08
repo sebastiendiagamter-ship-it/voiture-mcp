@@ -237,6 +237,15 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .cseat .lv i.h{background:var(--accent)}
 .cwheel{position:absolute;left:28%;top:20%;width:15%;aspect-ratio:1;display:grid;place-items:center;color:#8b8f96;border-radius:50%}
 .cwheel.on{color:var(--accent-ink);filter:drop-shadow(0 0 8px var(--accent))}
+.topcar-photo{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 0 24px var(--glow))}
+.topcar.photo .topcar-art,.cabin.photo .cabin-art{display:none}
+.topcar-photo[hidden],.cabin-photo[hidden]{display:none}
+.cabin-photo{display:block;width:100%;height:100%;object-fit:cover;object-position:center 62%;border-radius:18px}
+.s-fl{left:25%;top:41%}.s-fr{left:52%;top:41%}.s-rl{left:24%;top:70%}.s-rc{left:38.5%;top:70%}.s-rr{left:53%;top:70%}
+.cabin.photo .s-fl{left:22.5%;top:37%}.cabin.photo .s-fr{left:54.5%;top:37%}.cabin.photo .s-rl{left:20.5%;top:75%}.cabin.photo .s-rc{left:38.5%;top:75%}.cabin.photo .s-rr{left:56.5%;top:75%}
+.cabin.photo .cwheel{left:23.5%;top:24%}
+.cabin.photo .cseat{color:#cfd3d8;background:rgba(0,0,0,.35)}
+.cabin.photo .cseat:not([data-level="0"]){color:var(--accent-ink)}
 .csheet{margin:8px -16px 0;padding:16px;background:var(--card);border-top:1px solid var(--line);border-radius:18px 18px 0 0}
 .ctemps{text-align:center;color:var(--mute);font-size:14px;margin:0 0 6px}
 .cctl{display:flex;align-items:center;justify-content:space-between}
@@ -364,6 +373,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 
 <section class="view" id="v-controls">
   <div class="topcar">
+    <img class="topcar-photo" id="topphoto" alt="" hidden>
     <svg class="topcar-art" viewBox="0 0 200 420" aria-hidden="true">
       <defs>
         <linearGradient id="tcbody" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9aa3ae"/><stop offset=".18" stop-color="#eef1f4"/><stop offset=".5" stop-color="#ffffff"/><stop offset=".82" stop-color="#eef1f4"/><stop offset="1" stop-color="#9aa3ae"/></linearGradient>
@@ -433,6 +443,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 
 <section class="view" id="v-climate">
   <div class="cabin">
+    <img class="cabin-photo" id="cabinphoto" alt="" hidden>
     <svg class="cabin-art" viewBox="0 0 200 300" aria-hidden="true">
       <path d="M100 4C60 4 36 18 32 54l-4 90c-3 50-3 90 0 140l2 16h140l2-16c3-50 3-90 0-140l-4-90C164 18 140 4 100 4z" fill="#d9dde2"/>
       <path d="M40 60c10-30 110-30 120 0l4 236H36z" fill="#121418"/>
@@ -443,11 +454,11 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <path d="M85 212v56M115 212v56" stroke="#121418" stroke-width="3"/>
     </svg>
     <button type="button" class="cwheel" data-run="wheelToggle" data-switch="wheel" aria-label="Volant chauffant"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h5l3 3 3-3h5M12 15v5"/></svg></button>
-    <button type="button" class="cseat" data-seat="front_left" style="left:25%;top:41%" aria-label="Siège conducteur"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
-    <button type="button" class="cseat" data-seat="front_right" style="left:52%;top:41%" aria-label="Siège passager"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
-    <button type="button" class="cseat" data-seat="rear_left" style="left:24%;top:70%" aria-label="Siège arrière gauche"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
-    <button type="button" class="cseat" data-seat="rear_center" style="left:38.5%;top:70%" aria-label="Siège arrière milieu"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
-    <button type="button" class="cseat" data-seat="rear_right" style="left:53%;top:70%" aria-label="Siège arrière droit"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
+    <button type="button" class="cseat s-fl" data-seat="front_left" aria-label="Siège conducteur"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
+    <button type="button" class="cseat s-fr" data-seat="front_right" aria-label="Siège passager"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
+    <button type="button" class="cseat s-rl" data-seat="rear_left" aria-label="Siège arrière gauche"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
+    <button type="button" class="cseat s-rc" data-seat="rear_center" aria-label="Siège arrière milieu"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
+    <button type="button" class="cseat s-rr" data-seat="rear_right" aria-label="Siège arrière droit"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M12 20c-1.5-2 1.5-4 0-6s1.5-4 0-6M17 20c-1.5-2 1.5-4 0-6s1.5-4 0-6"/></svg><span class="lv"></span></button>
   </div>
   <div class="csheet">
     <p class="ctemps" id="climate-desc">—</p>
@@ -601,6 +612,10 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="d" id="photo-desc">L'accueil montre un dessin. Choisissez une photo de profil ou de trois quarts ; une image au fond transparent (PNG) rend le mieux.</div>
     <input type="file" id="photo-file" class="vh" accept="image/png,image/jpeg,image/webp">
     <div class="two"><button type="button" class="btn" data-run="photoDelete" data-confirm>Retirer</button><label class="btn primary" for="photo-file">Choisir une photo</label></div>
+    <div class="t" style="margin-top:16px">Vue de dessus</div>
+    <div class="d" id="photo-top-desc">Contrôles et Climatisation montrent un dessin. Choisissez une photo détourée de la voiture vue de dessus, avant en haut.</div>
+    <input type="file" id="photo-top-file" class="vh" accept="image/png,image/jpeg,image/webp">
+    <div class="two"><button type="button" class="btn" data-run="photoTopDelete" data-confirm>Retirer</button><label class="btn primary" for="photo-top-file">Choisir la vue de dessus</label></div>
   </div>
   <div class="card" id="icon-box">
     <div class="t">Icône de l'appli</div>
