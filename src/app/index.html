@@ -57,6 +57,15 @@ h2{font-size:15px;color:var(--mute);font-weight:600;margin:20px 4px 8px}
 .tile.active{background:#1e3a6e}
 .tile.warn .lab{color:var(--amber)}
 #faceid-box.on .t::after{content:" ✓";color:var(--green)}
+.lock{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px 24px calc(env(safe-area-inset-bottom) + 24px);text-align:center;z-index:5}
+.lock.open{display:flex}
+.lock img{width:96px;height:96px;border-radius:22px}
+.lock h1{margin:0;font-size:24px}
+.lock p{margin:0;color:var(--mute);max-width:320px}
+.lock form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
+.lock form[hidden],.lock button[hidden]{display:none}
+.lock .big{text-align:center;width:100%;max-width:340px;padding:15px;border-radius:14px;font-weight:600;font-size:17px;background:var(--blue);color:#fff}
+.lock input{font-family:ui-monospace,Menlo,monospace}
 .tile.confirm,.btn.confirm{background:var(--blue);color:#fff}
 .tile.confirm .hint{color:#fff}
 .switch.confirm{box-shadow:0 0 0 3px var(--blue)}
@@ -260,11 +269,11 @@ a.link{color:#9db9ff;text-decoration:none;font-weight:600;white-space:nowrap}
 <section class="view" id="v-more">
   <h2 style="margin-top:14px">Face ID</h2>
   <div class="card" id="faceid-box">
-    <div class="t">Vérification Face ID</div>
+    <div class="t">Face ID à l'ouverture</div>
     <div class="d" id="faceid-desc">—</div>
-    <label class="f" for="faceid-code">Code d'accès (clé n° 4), pour activer ou réinitialiser</label>
+    <label class="f" for="faceid-code">Code d'accès (clé n° 4), pour tout supprimer</label>
     <input type="password" id="faceid-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MCP_BEARER_TOKEN">
-    <div class="two"><button type="button" class="btn" data-run="faceIdReset" data-confirm>Tout supprimer</button><button type="button" class="btn" id="faceid-go" data-run="faceIdRegister">Vérifier le code</button></div>
+    <div class="two"><button type="button" class="btn" data-run="faceIdReset" data-confirm>Tout supprimer</button><button type="button" class="btn" data-run="lockNow">Verrouiller maintenant</button></div>
   </div>
   <h2>Position</h2>
   <div class="card">
@@ -364,6 +373,17 @@ a.link{color:#9db9ff;text-decoration:none;font-weight:600;white-space:nowrap}
 </nav>
 
 <div class="toast" id="toast" role="status"></div>
+
+<div class="lock open" id="lockscreen">
+  <img src="/app/icon-180.png" alt="">
+  <h1>Ma voiture</h1>
+  <p id="lock-msg">Un instant…</p>
+  <button type="button" class="big" id="lock-go" hidden>Déverrouiller avec Face ID</button>
+  <form id="lock-enroll" autocomplete="off" hidden>
+    <input id="lock-code" type="password" placeholder="Code d'accès (clé n° 4)" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button type="submit" class="big" id="lock-enroll-go">Vérifier le code</button>
+  </form>
+</div>
 
 <div class="sheet" id="sheet">
   <form id="tokenform" autocomplete="off">

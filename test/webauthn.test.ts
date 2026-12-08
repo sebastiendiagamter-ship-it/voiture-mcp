@@ -1,8 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { base64url, derToRaw, STEP_UP_TOOLS } from "../src/app/webauthn";
-import { DANGEROUS_TOOLS } from "./helpers/tools";
+import { base64url, derToRaw } from "../src/app/webauthn";
 
 const BASE = "https://tesla-mcp.example";
 const HOST = "tesla-mcp.example";
@@ -156,7 +155,7 @@ async function api(path: string, body?: unknown, extra: Record<string, string> =
   return { status: response.status, data: (await response.json().catch(() => null)) as Record<string, unknown> };
 }
 
-async function callTool(name: string, stepUp?: string, batch = false) {
+async function callTool(name: string, unlock?: string, batch = false) {
   const message = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { confirm: true } } };
   return SELF.fetch(`${BASE}/app/mcp`, {
     method: "POST",
@@ -166,7 +165,7 @@ async function callTool(name: string, stepUp?: string, batch = false) {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
       Cookie: cookie,
-      ...(stepUp ? { "X-Voiture-Stepup": stepUp } : {}),
+      ...(unlock ? { "X-Voiture-Unlock": unlock } : {}),
     },
     body: JSON.stringify(batch ? [message] : message),
   });
@@ -178,7 +177,7 @@ async function enroll(authenticator: Authenticator) {
   return api("/app/webauthn/register/verify", await authenticator.attestation(options.data.challenge as string));
 }
 
-async function stepUp(authenticator: Authenticator, options: Parameters<Authenticator["assertion"]>[1] = {}) {
+async function openWithFaceId(authenticator: Authenticator, options: Parameters<Authenticator["assertion"]>[1] = {}) {
   const challenge = await api("/app/webauthn/auth/options", {});
   return api("/app/webauthn/auth/verify", await authenticator.assertion(challenge.data.challenge as string, options));
 }
@@ -193,16 +192,11 @@ beforeEach(async () => {
   await env.OAUTH_KV.delete("webauthn:credentials");
 });
 
-describe("Face ID step-up", () => {
-  it("covers exactly the dangerous tools", () => {
-    expect([...STEP_UP_TOOLS].sort()).toEqual([...DANGEROUS_TOOLS].sort());
-  });
-
-  it("refuses dangerous tools through /app without a step-up, but not the others", async () => {
-    expect((await callTool("tesla_unlock")).status).toBe(403);
+describe("Face ID lock at app opening", () => {
+  it("keeps every tool locked through /app until Face ID has been passed", async () => {
+    expect((await callTool("tesla_auth_status")).status).toBe(403);
     expect((await callTool("tesla_unlock", undefined, true)).status).toBe(403);
-    expect((await callTool("tesla_unlock", "A".repeat(43))).status).toBe(403);
-    expect((await callTool("tesla_auth_status")).status).toBe(200);
+    expect((await callTool("tesla_auth_status", "A".repeat(43))).status).toBe(403);
   });
 
   it("needs the session cookie for every Face ID route", async () => {
@@ -211,26 +205,35 @@ describe("Face ID step-up", () => {
     expect((await api("/app/webauthn/auth/options", {})).status).toBe(401);
   });
 
-  it("enrolls only with the access code, then issues a step-up token that unlocks dangerous calls", async () => {
+  it("enrolls only with the access code, and opens the app right after enrolling", async () => {
     expect((await api("/app/webauthn/register/options", { token: "wrong" })).status).toBe(401);
     expect((await api("/app/webauthn/auth/options", {})).status).toBe(409);
     const authenticator = await new Authenticator().init();
-    expect((await enroll(authenticator)).data).toEqual({ enrolled: 1 });
+    const enrolled = await enroll(authenticator);
+    expect(enrolled.data.enrolled).toBe(1);
+    expect(enrolled.data.expiresIn).toBe(12 * 3600);
+    expect((await callTool("tesla_auth_status", enrolled.data.token as string)).status).toBe(200);
     expect((await api("/app/webauthn/status")).data).toEqual({ enrolled: 1 });
+  });
 
-    const granted = await stepUp(authenticator);
+  it("opens the app for every command after one Face ID", async () => {
+    const authenticator = await new Authenticator().init();
+    await enroll(authenticator);
+    const granted = await openWithFaceId(authenticator);
     expect(granted.status).toBe(200);
     const token = granted.data.token as string;
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await callTool("tesla_auth_status", token)).status).toBe(200);
     expect((await callTool("tesla_unlock", token)).status).toBe(200);
+    expect((await callTool("tesla_trunk_open", token)).status).toBe(200);
   });
 
   it("rejects a wrong origin, a replayed challenge, a missing user verification, and a bad signature", async () => {
     const authenticator = await new Authenticator().init();
     await enroll(authenticator);
-    expect((await stepUp(authenticator, { origin: "https://evil.example" })).status).toBe(400);
-    expect((await stepUp(authenticator, { flags: 0x01 })).status).toBe(400);
-    expect((await stepUp(authenticator, { tamper: true })).status).toBe(400);
+    expect((await openWithFaceId(authenticator, { origin: "https://evil.example" })).status).toBe(400);
+    expect((await openWithFaceId(authenticator, { flags: 0x01 })).status).toBe(400);
+    expect((await openWithFaceId(authenticator, { tamper: true })).status).toBe(400);
 
     const challenge = (await api("/app/webauthn/auth/options", {})).data.challenge as string;
     const once = await authenticator.assertion(challenge);

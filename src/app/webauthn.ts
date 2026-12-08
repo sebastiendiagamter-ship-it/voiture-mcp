@@ -1,28 +1,23 @@
-// Face ID (passkey) step-up for the /app page. The owner enrolls a passkey
-// once per device (the request must also carry MCP_BEARER_TOKEN), then every
-// dangerous tool call made through /app/mcp needs a fresh step-up token,
-// obtained by a WebAuthn assertion with user verification (Face ID, Touch ID
-// or the device passcode). The token lives 60 seconds in OAUTH_KV, stored
-// only as a hash. Only ES256 (P-256) passkeys are accepted; attestation is not
+// Face ID (passkey) lock for the /app page. The owner enrolls a passkey once
+// per device (the request must also carry MCP_BEARER_TOKEN). Opening the app
+// then takes one WebAuthn assertion with user verification (Face ID, Touch ID
+// or the device passcode), which yields an unlock token; every call to
+// /app/mcp must carry it. The page keeps the token in memory only, so closing
+// the app locks it again. The token lives 12 hours in OAUTH_KV, stored only
+// as a hash. Only ES256 (P-256) passkeys are accepted; attestation is not
 // checked (enrollment is gated by the session cookie and the bearer token).
 
 import { asArrayBuffer, bytesToBase64, bytesToHex, secretsEqual, sha256 } from "../bytes";
 import type { Env } from "../env";
-import { CATALOG } from "../mcp/catalog";
 import { failureWindow, PASSPHRASE_FAILURE_LIMIT, recordFailure } from "../oauth/authorize";
 
 export const WEBAUTHN_PREFIX = "/app/webauthn/";
-export const STEP_UP_HEADER = "X-Voiture-Stepup";
+export const UNLOCK_HEADER = "X-Voiture-Unlock";
 const CREDENTIALS_KEY = "webauthn:credentials";
 const CHALLENGE_TTL_SECONDS = 300;
-const STEP_UP_TTL_SECONDS = 60;
+const UNLOCK_TTL_SECONDS = 12 * 60 * 60;
 const MAX_BODY_BYTES = 16_384;
 const MAX_CREDENTIALS = 10;
-
-/** Every tool tagged with a dangerous action needs a step-up through /app. */
-export const STEP_UP_TOOLS: ReadonlySet<string> = new Set(
-  CATALOG.filter((spec) => spec.dangerousAction !== undefined).map((spec) => spec.name),
-);
 
 type StoredCredential = { id: string; x: string; y: string; signCount: number; createdAt: string };
 
@@ -246,30 +241,24 @@ async function newChallenge(env: Env, purpose: string): Promise<string> {
 }
 
 // ---------------------------------------------------------------------------
-// Step-up tokens
+// Unlock tokens
 // ---------------------------------------------------------------------------
 
-async function stepUpKey(token: string): Promise<string> {
-  return `stepup:${bytesToHex(await sha256(encoder.encode(token)))}`;
+async function unlockKey(token: string): Promise<string> {
+  return `unlock:${bytesToHex(await sha256(encoder.encode(token)))}`;
 }
 
-export async function stepUpValid(request: Request, env: Env): Promise<boolean> {
-  const token = request.headers.get(STEP_UP_HEADER) ?? "";
+export async function unlockValid(request: Request, env: Env): Promise<boolean> {
+  const token = request.headers.get(UNLOCK_HEADER) ?? "";
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
-  return (await env.OAUTH_KV.get(await stepUpKey(token))) !== null;
+  return (await env.OAUTH_KV.get(await unlockKey(token))) !== null;
 }
 
-/** Tool names a JSON-RPC body (single or batch) asks to call. */
-export function calledTools(body: unknown): string[] {
-  const messages = Array.isArray(body) ? body : [body];
-  const names: string[] = [];
-  for (const message of messages) {
-    if (message && typeof message === "object" && (message as { method?: unknown }).method === "tools/call") {
-      const name = (message as { params?: { name?: unknown } }).params?.name;
-      names.push(typeof name === "string" ? name : "");
-    }
-  }
-  return names;
+/** A new unlock token: the caller has just passed Face ID. */
+async function issueUnlock(env: Env): Promise<{ token: string; expiresIn: number }> {
+  const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.OAUTH_KV.put(await unlockKey(token), "1", { expirationTtl: UNLOCK_TTL_SECONDS });
+  return { token, expiresIn: UNLOCK_TTL_SECONDS };
 }
 
 // ---------------------------------------------------------------------------
@@ -346,7 +335,8 @@ export async function handleWebAuthn(request: Request, env: Env): Promise<Respon
         createdAt: new Date().toISOString(),
       });
       await env.OAUTH_KV.put(CREDENTIALS_KEY, JSON.stringify(credentials));
-      return json({ enrolled: credentials.length });
+      // Enrolling took the access code and Face ID: open the app right away.
+      return json({ enrolled: credentials.length, ...(await issueUnlock(env)) });
     }
 
     if (action === "reset") {
@@ -396,9 +386,7 @@ export async function handleWebAuthn(request: Request, env: Env): Promise<Respon
         credential.signCount = authData.signCount;
         await env.OAUTH_KV.put(CREDENTIALS_KEY, JSON.stringify(credentials));
       }
-      const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
-      await env.OAUTH_KV.put(await stepUpKey(token), "1", { expirationTtl: STEP_UP_TTL_SECONDS });
-      return json({ token, expiresIn: STEP_UP_TTL_SECONDS });
+      return json(await issueUnlock(env));
     }
 
     return json({ error: "not_found" }, 404);
