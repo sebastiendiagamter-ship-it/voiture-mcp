@@ -13,20 +13,22 @@
 <link rel="apple-touch-icon" href="/app/icon-180.png">
 <link rel="icon" href="/app/icon-180.png">
 <style>
-:root{--bg:#14161d;--card:#1d2029;--card2:#252936;--ink:#eef0f5;--mute:#8d93a5;--line:#2c3140;--blue:#3d7bff;--green:#32c27a;--amber:#ffb547;--red:#ff5a5a}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--bg:#14161d;--card:#1d2029;--card2:#262a37;--ink:#eef0f5;--mute:#8d93a5;--line:#2c3140;--blue:#3d7bff;--green:#32c27a;--amber:#ffb547;--red:#ff5a5a;--tab:74px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
-body{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 24px);max-width:560px;margin:0 auto;-webkit-user-select:none;user-select:none}
+body{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + var(--tab) + 24px);max-width:560px;margin:0 auto;-webkit-user-select:none;user-select:none}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 header{display:flex;align-items:center;gap:10px}
-header h1{font-size:22px;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pill{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:var(--card2);color:var(--mute)}
+header h1{font-size:22px;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:var(--card2);color:var(--mute);white-space:nowrap}
 .pill.on{background:rgba(50,194,122,.15);color:var(--green)}
 .pill.sleep{background:rgba(255,181,71,.15);color:var(--amber)}
-.icon-btn{width:40px;height:40px;border-radius:12px;background:var(--card);display:grid;place-items:center;font-size:19px}
+.icon-btn{width:40px;height:40px;border-radius:12px;background:var(--card);display:grid;place-items:center;font-size:19px;flex:none}
 .icon-btn.spin{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.hero{margin-top:16px;background:var(--card);border-radius:20px;padding:18px}
+.view{display:none}.view.show{display:block}
+.card{background:var(--card);border-radius:20px;padding:16px;margin-top:12px}
+.hero{margin-top:16px}
 .big{display:flex;align-items:baseline;gap:10px}
 .big strong{font-size:54px;font-weight:700;letter-spacing:-1px;line-height:1}
 .big span{color:var(--mute);font-size:17px}
@@ -34,36 +36,86 @@ header h1{font-size:22px;margin:0;flex:1;min-width:0;overflow:hidden;text-overfl
 .bar i{position:absolute;inset:0 auto 0 0;background:var(--green);border-radius:6px;transition:width .4s}
 .bar b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);opacity:.6}
 .sub{display:flex;justify-content:space-between;color:var(--mute);font-size:14px;gap:8px;flex-wrap:wrap}
-.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
-.fact{background:var(--card);border-radius:16px;padding:12px 10px;text-align:center}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.fact{background:var(--card);border-radius:16px;padding:12px 8px;text-align:center}
 .fact small{display:block;color:var(--mute);font-size:12px}
-.fact span{font-size:17px;font-weight:600}
-.warn{margin-top:10px;background:rgba(255,90,90,.12);color:var(--red);border-radius:14px;padding:10px 12px;font-size:14px}
+.fact span{font-size:16px;font-weight:600}
+.note{margin-top:10px;border-radius:14px;padding:10px 12px;font-size:14px}
+.note.red{background:rgba(255,90,90,.12);color:var(--red)}
+.note.amber{background:rgba(255,181,71,.12);color:var(--amber)}
+.note.blue{background:rgba(61,123,255,.13);color:#9db9ff}
 .stamp{color:var(--mute);font-size:12px;text-align:center;margin:10px 0 2px}
-h2{font-size:15px;color:var(--mute);font-weight:600;margin:18px 4px 8px}
-.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-.tile{background:var(--card);border-radius:18px;padding:14px;min-height:84px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:6px;transition:background .15s,transform .1s}
-.tile:active{transform:scale(.97)}
-.tile .ico{font-size:22px}
+.small{color:var(--mute);font-size:13px;margin:10px 2px 0}
+h2{font-size:15px;color:var(--mute);font-weight:600;margin:20px 4px 8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.tile{background:var(--card);border-radius:18px;padding:14px;min-height:80px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:6px;transition:background .15s,transform .1s}
+.tile:active,.btn:active,.seat:active{transform:scale(.97)}
+.tile .ico{font-size:21px}
 .tile .lab{font-weight:600;font-size:15px}
 .tile .hint{font-size:12px;color:var(--mute)}
 .tile.active{background:#1e3a6e}
-.tile.confirm{background:var(--blue)}
+.tile.confirm,.btn.confirm{background:var(--blue);color:#fff}
 .tile.confirm .hint{color:#fff}
-.tile.busy{opacity:.6;pointer-events:none}
-.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);max-width:528px;margin:0 auto;background:#2b3040;border-radius:14px;padding:12px 14px;font-size:15px;box-shadow:0 8px 30px rgba(0,0,0,.4);transform:translateY(140%);opacity:0;visibility:hidden;transition:transform .25s,opacity .25s}
+.switch.confirm{box-shadow:0 0 0 3px var(--blue)}
+.busy{opacity:.55;pointer-events:none}
+.btn{background:var(--card2);border-radius:14px;padding:12px 10px;font-weight:600;font-size:15px;text-align:center;transition:background .15s,transform .1s}
+.btn.primary{background:var(--blue)}
+.btn.wide{width:100%;margin-top:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0;padding-top:0}
+.row.stack{display:block}
+.t{font-weight:600}
+.d{font-size:13px;color:var(--mute)}
+.switch{width:52px;height:32px;border-radius:99px;background:var(--card2);position:relative;flex:none;transition:background .2s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch.on{background:var(--green)}
+.switch.on::after{transform:translateX(20px)}
+.stepper{display:flex;align-items:center;justify-content:center;gap:18px;margin:6px 0 12px}
+.stepper button{width:54px;height:54px;border-radius:50%;background:var(--card2);font-size:26px}
+.stepper output{font-size:40px;font-weight:700;min-width:120px;text-align:center}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;background:var(--card2);border-radius:14px;padding:4px}
+.seg button{padding:9px 4px;border-radius:10px;font-size:14px;font-weight:600;color:var(--mute)}
+.seg button.sel{background:var(--blue);color:#fff}
+.seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.seats .back{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.seat{background:var(--card2);border-radius:14px;padding:12px 8px;text-align:center;font-size:14px;font-weight:600}
+.seat .lv{display:flex;justify-content:center;gap:4px;margin-top:6px}
+.seat .lv i{width:14px;height:5px;border-radius:3px;background:#3a4050}
+.seat .lv i.h{background:#ff7a45}
+input[type=range]{width:100%;accent-color:var(--blue);height:32px}
+.range-head{display:flex;justify-content:space-between;align-items:baseline}
+.range-head b{font-size:22px}
+input[type=text],input[type=time],input[type=password],select{width:100%;font:16px -apple-system,system-ui,sans-serif;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
+label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.inline{display:flex;gap:8px}
+.list .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.list .item:first-child{border-top:0;padding-top:0}
+.list .item .btn{padding:8px 12px;font-size:14px;flex:none}
+.empty{color:var(--mute);margin:0}
+.now{font-size:15px}.now small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.tires{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;text-align:center}
+.tires div{background:var(--card2);border-radius:12px;padding:10px}
+.tires small{display:block;color:var(--mute);font-size:12px}
+.tires b.low{color:var(--amber)}
+a.link{color:#9db9ff;text-decoration:none;font-weight:600;white-space:nowrap}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(20,22,29,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:4}
+.tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;font-size:11px;color:var(--mute)}
+.tabs button span{font-size:20px;line-height:1.1}
+.tabs button.sel{color:var(--ink)}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + var(--tab) + 10px);max-width:528px;margin:0 auto;background:#2b3040;border-radius:14px;padding:12px 14px;font-size:15px;box-shadow:0 8px 30px rgba(0,0,0,.4);transform:translateY(20px);opacity:0;visibility:hidden;transition:transform .25s,opacity .25s;z-index:6}
 .toast.show{transform:none;opacity:1;visibility:visible}
 .toast.err{background:#4a2026}
-.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:5}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:7}
 .sheet.open{display:flex}
 .sheet form{background:var(--card);width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:20px 18px calc(env(safe-area-inset-bottom) + 20px)}
 .sheet h3{margin:0 0 6px;font-size:19px}
 .sheet p{color:var(--mute);font-size:14px;margin:0 0 12px}
-.sheet input{width:100%;font:16px ui-monospace,Menlo,monospace;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
-.sheet .row{display:flex;gap:10px;margin-top:12px}
-.sheet .row button{flex:1;padding:12px;border-radius:12px;font-weight:600;background:var(--card2)}
-.sheet .row button.primary{background:var(--blue)}
-@media (prefers-reduced-motion:reduce){.icon-btn.spin{animation:none}.bar i,.tile,.toast{transition:none}}
+.sheet input{font-family:ui-monospace,Menlo,monospace}
+.sheet .two button{padding:12px;border-radius:12px;font-weight:600;background:var(--card2)}
+.sheet .two button.primary{background:var(--blue)}
+@media (prefers-reduced-motion:reduce){.icon-btn.spin{animation:none}.bar i,.tile,.toast,.switch,.switch::after{transition:none}}
 </style>
 </head>
 <body>
@@ -71,46 +123,188 @@ h2{font-size:15px;color:var(--mute);font-weight:600;margin:18px 4px 8px}
   <h1 id="name">Ma voiture</h1>
   <span class="pill" id="state">…</span>
   <button type="button" class="icon-btn" id="refresh" aria-label="Actualiser">↻</button>
-  <button type="button" class="icon-btn" id="settings" aria-label="Réglages">⚙︎</button>
 </header>
 
-<section class="hero" aria-live="polite">
-  <div class="big"><strong id="battery">--</strong><span id="range">— km</span></div>
-  <div class="bar"><i id="batbar" style="width:0"></i><b id="limitmark" style="left:100%"></b></div>
-  <div class="sub"><span id="charging">—</span><span id="limit">Limite —</span></div>
+<section class="view show" id="v-home">
+  <div class="card hero" aria-live="polite">
+    <div class="big"><strong id="battery">--</strong><span id="range">— km</span></div>
+    <div class="bar"><i id="batbar" style="width:0"></i><b id="limitmark" style="left:100%"></b></div>
+    <div class="sub"><span id="charging">—</span><span id="limit">Limite —</span></div>
+  </div>
+  <div class="facts">
+    <div class="fact"><small>Portes</small><span id="lock">—</span></div>
+    <div class="fact"><small>Intérieur</small><span id="tin">—</span></div>
+    <div class="fact"><small>Extérieur</small><span id="tout">—</span></div>
+  </div>
+  <div id="notes"></div>
+  <p class="stamp" id="stamp"></p>
+  <h2>Raccourcis</h2>
+  <div class="grid">
+    <button type="button" class="tile" data-run="climateToggle" data-tile="climate"><span class="ico">❄︎</span><span class="lab" data-label="climate">Climatisation</span><span class="hint">Marche / arrêt</span></button>
+    <button type="button" class="tile" data-run="warmup"><span class="ico">☀︎</span><span class="lab">Préparer (hiver)</span><span class="hint">Clim, siège et volant</span></button>
+    <button type="button" class="tile" data-run="lock" data-confirm><span class="ico">🔒</span><span class="lab">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="chargeToggle" data-confirm data-tile="charge"><span class="ico">⚡︎</span><span class="lab" data-label="charge">Lancer la recharge</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="flash" data-confirm><span class="ico">✶</span><span class="lab">Trouver (phares)</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="wake"><span class="ico">☼</span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
+  </div>
 </section>
 
-<div class="facts">
-  <div class="fact"><small>Portes</small><span id="lock">—</span></div>
-  <div class="fact"><small>Intérieur</small><span id="tin">—</span></div>
-  <div class="fact"><small>Extérieur</small><span id="tout">—</span></div>
-</div>
-<div class="warn" id="warn" hidden></div>
-<p class="stamp" id="stamp"></p>
+<section class="view" id="v-climate">
+  <div class="card">
+    <div class="row"><div><div class="t">Climatisation</div><div class="d" id="climate-desc">—</div></div><button type="button" class="switch" data-run="climateToggle" data-switch="climate" aria-label="Climatisation"></button></div>
+  </div>
+  <div class="card">
+    <div class="range-head"><span class="t">Température</span><span class="d">15 à 28 °C</span></div>
+    <div class="stepper"><button type="button" id="tminus" aria-label="Moins">−</button><output id="tval">22,0 °C</output><button type="button" id="tplus" aria-label="Plus">+</button></div>
+    <button type="button" class="btn primary" style="width:100%" data-run="setTemp">Appliquer la température</button>
+  </div>
+  <h2>Sièges chauffants</h2>
+  <div class="card">
+    <div class="seats">
+      <button type="button" class="seat" data-seat="front_left">Conducteur<span class="lv"></span></button>
+      <button type="button" class="seat" data-seat="front_right">Passager<span class="lv"></span></button>
+      <div class="back">
+        <button type="button" class="seat" data-seat="rear_left">Arr. gauche<span class="lv"></span></button>
+        <button type="button" class="seat" data-seat="rear_center">Arr. milieu<span class="lv"></span></button>
+        <button type="button" class="seat" data-seat="rear_right">Arr. droite<span class="lv"></span></button>
+      </div>
+    </div>
+    <p class="small">Chaque appui change le niveau (0 → 3). La clim doit être allumée.</p>
+  </div>
+  <div class="card">
+    <div class="row"><div class="t">Volant chauffant</div><button type="button" class="switch" data-run="wheelToggle" data-switch="wheel" aria-label="Volant chauffant"></button></div>
+    <div class="row"><div><div class="t">Siège auto conducteur</div><div class="d">Règle tout seul la chaleur</div></div><button type="button" class="switch" data-run="autoSeatLeft" data-switch="autoLeft" aria-label="Siège auto conducteur"></button></div>
+    <div class="row"><div class="t">Siège auto passager</div><button type="button" class="switch" data-run="autoSeatRight" data-switch="autoRight" aria-label="Siège auto passager"></button></div>
+    <div class="row"><div><div class="t">Dégivrage maximal</div><div class="d">Pare-brise et vitres</div></div><button type="button" class="switch" data-run="defrostToggle" data-switch="defrost" aria-label="Dégivrage"></button></div>
+  </div>
+  <h2>Mode climat</h2>
+  <div class="card">
+    <div class="seg" id="keeper">
+      <button type="button" data-keeper="off">Normal</button>
+      <button type="button" data-keeper="on">Maintenir</button>
+      <button type="button" data-keeper="dog">Chien</button>
+      <button type="button" data-keeper="camp">Camping</button>
+    </div>
+    <p class="small">« Maintenir » garde la clim voiture garée, « Chien » affiche un message rassurant à l'écran, « Camping » garde l'écran et l'USB allumés.</p>
+  </div>
+  <h2>Protection</h2>
+  <div class="card">
+    <div class="row"><div><div class="t">Anti-surchauffe habitacle</div><div class="d" id="cop-desc">—</div></div><button type="button" class="switch" data-run="copToggle" data-switch="cop" aria-label="Anti-surchauffe"></button></div>
+    <div class="row stack"><div class="t" style="margin-bottom:8px">Seuil de déclenchement</div>
+      <div class="seg" id="coplevel"><button type="button" data-cop="low">30 °C</button><button type="button" data-cop="medium">35 °C</button><button type="button" data-cop="high">40 °C</button></div></div>
+    <div class="row"><div><div class="t">Défense biologique</div><div class="d">Filtre HEPA, ventilation au maximum</div></div><button type="button" class="switch" data-run="bioToggle" data-switch="bio" data-confirm aria-label="Défense biologique"></button></div>
+  </div>
+</section>
 
-<h2>Confort</h2>
-<div class="grid">
-  <button type="button" class="tile" data-act="climate"><span class="ico">❄︎</span><span class="lab" id="lab-climate">Climatisation</span><span class="hint">Toucher deux fois</span></button>
-  <button type="button" class="tile" data-act="warmup"><span class="ico">☀︎</span><span class="lab">Préparer (hiver)</span><span class="hint">Clim, siège et volant</span></button>
-  <button type="button" class="tile" data-act="defrost"><span class="ico">≋</span><span class="lab">Dégivrage max</span><span class="hint">Toucher deux fois</span></button>
-  <button type="button" class="tile" data-act="lock"><span class="ico">🔒</span><span class="lab">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
-</div>
+<section class="view" id="v-charge">
+  <div class="card">
+    <div class="row"><div><div class="t" id="c-state">—</div><div class="d" id="c-detail">—</div></div><button type="button" class="btn primary" data-run="chargeToggle" data-confirm data-label="charge2">Lancer</button></div>
+  </div>
+  <div class="card">
+    <div class="range-head"><span class="t">Limite de charge</span><b id="limit-out">80 %</b></div>
+    <input type="range" id="limit-in" min="50" max="100" step="1" value="80" aria-label="Limite de charge">
+    <div class="two"><button type="button" class="btn" data-run="limitStd" data-confirm>Quotidien (80 %)</button><button type="button" class="btn primary" data-run="limitApply" data-confirm>Appliquer</button></div>
+  </div>
+  <div class="card">
+    <div class="range-head"><span class="t">Intensité de charge</span><b id="amps-out">16 A</b></div>
+    <input type="range" id="amps-in" min="5" max="16" step="1" value="16" aria-label="Intensité">
+    <button type="button" class="btn wide" data-run="ampsApply" data-confirm>Appliquer l'intensité</button>
+  </div>
+  <div class="card">
+    <div class="row"><div><div class="t">Trappe de recharge</div><div class="d" id="port-desc">—</div></div><button type="button" class="btn" data-run="portClose" data-confirm>Fermer</button></div>
+  </div>
+  <h2>Recharge programmée</h2>
+  <div class="card">
+    <label class="f" for="sc-time" style="margin-top:0">Démarrer la recharge à</label>
+    <input type="time" id="sc-time" value="23:00">
+    <div class="two"><button type="button" class="btn" data-run="schedOff" data-confirm>Désactiver</button><button type="button" class="btn primary" data-run="schedOn" data-confirm>Programmer</button></div>
+    <p class="small" id="sc-desc"></p>
+  </div>
+  <h2>Départ programmé</h2>
+  <div class="card">
+    <label class="f" for="dep-time" style="margin-top:0">Voiture prête à</label>
+    <input type="time" id="dep-time" value="08:00">
+    <label class="f" for="dep-pre">Préchauffer l'habitacle</label>
+    <select id="dep-pre"><option value="weekdays">En semaine</option><option value="all_week">Tous les jours</option><option value="off">Non</option></select>
+    <label class="f" for="dep-peak">Recharger en heures creuses</label>
+    <select id="dep-peak"><option value="off">Non</option><option value="weekdays">En semaine</option><option value="all_week">Tous les jours</option></select>
+    <label class="f" for="dep-peakend">Fin des heures creuses</label>
+    <input type="time" id="dep-peakend" value="06:00">
+    <div class="two"><button type="button" class="btn" data-run="depOff" data-confirm>Désactiver</button><button type="button" class="btn primary" data-run="depOn" data-confirm>Programmer</button></div>
+  </div>
+  <h2>Bornes à proximité</h2>
+  <div class="card list" id="chargers"><p class="empty">La voiture doit être réveillée.</p></div>
+  <button type="button" class="btn wide" data-run="findChargers">Chercher les bornes</button>
+</section>
 
-<h2>Recharge</h2>
-<div class="grid">
-  <button type="button" class="tile" data-act="charge"><span class="ico">⚡︎</span><span class="lab" id="lab-charge">Lancer la recharge</span><span class="hint">Câble branché</span></button>
-  <button type="button" class="tile" data-act="limit80"><span class="ico">80</span><span class="lab">Limite 80 %</span><span class="hint">Quotidien</span></button>
-  <button type="button" class="tile" data-act="limit100"><span class="ico">100</span><span class="lab">Limite 100 %</span><span class="hint">Long trajet</span></button>
-  <button type="button" class="tile" data-act="portclose"><span class="ico">◧</span><span class="lab">Fermer la trappe</span><span class="hint">Toucher deux fois</span></button>
-</div>
+<section class="view" id="v-media">
+  <div class="card now"><span id="now-title">—</span><small id="now-src">Rien en lecture</small></div>
+  <div class="grid3">
+    <button type="button" class="btn" data-run="prevTrack" aria-label="Morceau précédent">⏮</button>
+    <button type="button" class="btn primary" data-run="playPause" aria-label="Lecture ou pause">⏯</button>
+    <button type="button" class="btn" data-run="nextTrack" aria-label="Morceau suivant">⏭</button>
+    <button type="button" class="btn" data-run="prevFav">◀ Favori</button>
+    <button type="button" class="btn" data-run="volDown">Vol −</button>
+    <button type="button" class="btn" data-run="nextFav">Favori ▶</button>
+  </div>
+  <div class="card">
+    <div class="range-head"><span class="t">Volume</span><b id="vol-out">—</b></div>
+    <input type="range" id="vol-in" min="0" max="10" step="0.5" value="3" aria-label="Volume">
+    <div class="two"><button type="button" class="btn" data-run="volUp">Vol +</button><button type="button" class="btn primary" data-run="volApply">Appliquer</button></div>
+  </div>
+  <p class="stamp">Le multimédia ne répond que si quelqu'un est dans la voiture.</p>
+</section>
 
-<h2>Divers</h2>
-<div class="grid">
-  <button type="button" class="tile" data-act="sentry"><span class="ico">◉</span><span class="lab">Mode Sentinelle</span><span class="hint">Activer</span></button>
-  <button type="button" class="tile" data-act="flash"><span class="ico">✶</span><span class="lab">Trouver (phares)</span><span class="hint">Toucher deux fois</span></button>
-  <button type="button" class="tile" data-act="honk"><span class="ico">📣</span><span class="lab">Klaxon</span><span class="hint">Toucher deux fois</span></button>
-  <button type="button" class="tile" data-act="wake"><span class="ico">☼</span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
-</div>
+<section class="view" id="v-more">
+  <h2 style="margin-top:14px">Position</h2>
+  <div class="card">
+    <div class="row"><div><div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div></div><a class="link" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener">Plans ↗</a></div>
+  </div>
+  <div class="card">
+    <label class="f" for="dest" style="margin-top:0">Envoyer une destination au GPS</label>
+    <input type="text" id="dest" placeholder="Adresse ou lieu, ex. Mérignac centre" autocomplete="off">
+    <button type="button" class="btn primary wide" data-run="sendDest" data-confirm>Envoyer à la voiture</button>
+  </div>
+  <h2>Sécurité</h2>
+  <div class="grid">
+    <button type="button" class="tile" data-run="sentryOn" data-confirm data-tile="sentry"><span class="ico">◉</span><span class="lab">Sentinelle</span><span class="hint" data-label="sentry">Activer</span></button>
+    <button type="button" class="tile" data-run="windowsClose" data-confirm><span class="ico">▤</span><span class="lab">Fermer les vitres</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="trunkClose" data-confirm><span class="ico">⬒</span><span class="lab">Fermer le coffre</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="lock" data-confirm><span class="ico">🔒</span><span class="lab">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
+  </div>
+  <h2>Signaler la voiture</h2>
+  <div class="grid">
+    <button type="button" class="tile" data-run="flash" data-confirm><span class="ico">✶</span><span class="lab">Appel de phares</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="honk" data-confirm><span class="ico">📣</span><span class="lab">Klaxon</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="ping" data-confirm><span class="ico">♪</span><span class="lab">Son de localisation</span><span class="hint">Haut-parleur extérieur</span></button>
+    <button type="button" class="tile" data-run="fart" data-confirm><span class="ico">💨</span><span class="lab">Coussin péteur</span><span class="hint">Pour rire</span></button>
+  </div>
+  <h2>Pneus</h2>
+  <div class="card"><div class="tires"><div><small>Avant gauche</small><b id="tp-fl">—</b></div><div><small>Avant droit</small><b id="tp-fr">—</b></div><div><small>Arrière gauche</small><b id="tp-rl">—</b></div><div><small>Arrière droit</small><b id="tp-rr">—</b></div></div><p class="small" id="tires-rec"></p></div>
+  <h2>Véhicule</h2>
+  <div class="card">
+    <div class="row"><div class="t">Kilométrage</div><div id="odo">—</div></div>
+    <div class="row"><div class="t">Logiciel</div><div id="soft" style="text-align:right">—</div></div>
+    <div class="row"><div><div class="t">Alimentation accessoires</div><div class="d">Garde les prises 12 V allumées</div></div><button type="button" class="switch" data-run="accToggle" data-switch="acc" data-confirm aria-label="Alimentation accessoires"></button></div>
+    <div class="row stack"><label class="f" for="newname" style="margin-top:0">Nom de la voiture</label><div class="inline"><input type="text" id="newname" maxlength="64" autocomplete="off"><button type="button" class="btn" data-run="rename" data-confirm>Renommer</button></div></div>
+  </div>
+  <h2>Alertes récentes</h2>
+  <div class="card list" id="alerts"><p class="empty">Touchez « Afficher les alertes ».</p></div>
+  <button type="button" class="btn wide" data-run="loadAlerts">Afficher les alertes</button>
+  <h2>Superchargeurs payés</h2>
+  <div class="card list" id="history"><p class="empty">Touchez « Afficher l'historique ».</p></div>
+  <button type="button" class="btn wide" data-run="loadHistory">Afficher l'historique</button>
+  <h2>Ce téléphone</h2>
+  <button type="button" class="btn" style="width:100%" id="logout">Déconnecter ce téléphone</button>
+</section>
+
+<nav class="tabs">
+  <button type="button" class="sel" data-tab="home"><span>⌂</span>Accueil</button>
+  <button type="button" data-tab="climate"><span>❄︎</span>Climat</button>
+  <button type="button" data-tab="charge"><span>⚡︎</span>Recharge</button>
+  <button type="button" data-tab="media"><span>♫</span>Média</button>
+  <button type="button" data-tab="more"><span>⋯</span>Plus</button>
+</nav>
 
 <div class="toast" id="toast" role="status"></div>
 
@@ -119,7 +313,7 @@ h2{font-size:15px;color:var(--mute);font-weight:600;margin:18px 4px 8px}
     <h3>Code d'accès</h3>
     <p>Collez ici la valeur <b>MCP_BEARER_TOKEN</b> (clé n° 4 de votre Bloc-notes). Une seule fois : ce téléphone restera connecté.</p>
     <input id="token" type="password" placeholder="MCP_BEARER_TOKEN" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <div class="row"><button type="button" id="forget">Déconnecter</button><button type="submit" class="primary">Enregistrer</button></div>
+    <div class="two"><button type="button" id="cancel">Annuler</button><button type="submit" class="primary">Enregistrer</button></div>
   </form>
 </div>
 
