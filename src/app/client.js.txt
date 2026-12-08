@@ -525,6 +525,7 @@
     $("faceid-box").classList.toggle("on", enrolled > 0);
   }
 
+  let faceIdIcon = "";
   /** The lock screen: "faceid" (unlock), "enroll" (first time), "code" (no session), "retry". */
   function showLock(mode, message) {
     lockAction = mode;
@@ -532,8 +533,18 @@
     $("lock-msg").textContent = message;
     $("lock-enroll").hidden = mode !== "enroll";
     $("lock-go").hidden = mode === "enroll" || mode === "wait";
-    $("lock-go").textContent =
-      mode === "code" ? "Saisir le code d'accès" : mode === "retry" ? "Réessayer" : "Déverrouiller avec Face ID";
+    // Face ID and retry show the Face ID symbol; "code" is a plain text button.
+    const go = $("lock-go");
+    if (!faceIdIcon) faceIdIcon = go.innerHTML;
+    if (mode === "code") {
+      go.className = "big";
+      go.textContent = "Saisir le code d'accès";
+      go.removeAttribute("aria-label");
+    } else {
+      go.className = "faceid";
+      go.innerHTML = faceIdIcon;
+      go.setAttribute("aria-label", mode === "retry" ? "Réessayer avec Face ID" : "Déverrouiller avec Face ID");
+    }
   }
 
   function lockApp(auto) {
@@ -570,7 +581,7 @@
       showLock("enroll", "Première ouverture : activez Face ID sur ce téléphone.");
       return;
     }
-    showLock("faceid", "Touchez le bouton pour déverrouiller.");
+    showLock("faceid", "Touchez Face ID pour déverrouiller.");
     await prefetchAuth();
     // The iPhone may accept Face ID without a tap; if not, the button is there.
     if (auto) unlockWithFaceId().catch(() => {});
@@ -616,7 +627,7 @@
         });
       } catch {
         prefetchAuth().catch(() => {});
-        throw new Error("Face ID annulé. Touchez le bouton pour réessayer.");
+        throw new Error("Face ID annulé. Touchez Face ID pour réessayer.");
       }
       const r = assertion.response;
       const { status, data } = await webauthn("auth/verify", {
@@ -1116,6 +1127,20 @@
     car.style.width = `${Math.round((h * 200) / 420)}px`;
   }
   window.addEventListener("resize", () => fitControls());
+
+  // Show the lock screen once Montserrat has loaded, so iOS never paints the
+  // text twice (fallback font, then the real one) on top of itself. Pinch and
+  // double-tap zoom are turned off outside the map, like a native app.
+  {
+    const ready = () => $("lockscreen").classList.add("ready");
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(ready, ready);
+    setTimeout(ready, 900);
+    for (const type of ["gesturestart", "gesturechange"]) {
+      document.addEventListener(type, (event) => {
+        if (!event.target.closest || !event.target.closest("#map")) event.preventDefault();
+      });
+    }
+  }
 
   // ---------------------------------------------------------------- localisation
   // A real slippy map: OpenStreetMap tiles, darkened by CSS, that follow the
