@@ -45,7 +45,7 @@ function redirect(location: string): Response {
 // string, and deleted on first use.
 // ---------------------------------------------------------------------------
 
-async function issueApprovalToken(env: Env, url: URL): Promise<string> {
+export async function issueApprovalToken(env: Env, url: URL): Promise<string> {
   const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
   await env.OAUTH_KV.put(`approval:${await digest(token)}`, await digest(url.search), {
     expirationTtl: APPROVAL_TTL_SECONDS,
@@ -53,7 +53,7 @@ async function issueApprovalToken(env: Env, url: URL): Promise<string> {
   return token;
 }
 
-async function consumeApprovalToken(env: Env, url: URL, token: string): Promise<boolean> {
+export async function consumeApprovalToken(env: Env, url: URL, token: string): Promise<boolean> {
   if (!/^[0-9a-f]{64}$/.test(token)) return false;
   const key = `approval:${await digest(token)}`;
   const bound = await env.OAUTH_KV.get(key);
@@ -72,12 +72,12 @@ function failureKey(ip: string): string {
   return `passphrase-failures:${ip}`;
 }
 
-async function failureWindow(env: Env, ip: string, now: number): Promise<FailureWindow | null> {
+export async function failureWindow(env: Env, ip: string, now: number): Promise<FailureWindow | null> {
   const stored = await env.OAUTH_KV.get<FailureWindow>(failureKey(ip), "json");
   return stored && stored.resetAt > now ? stored : null;
 }
 
-async function recordFailure(env: Env, ip: string, now: number): Promise<void> {
+export async function recordFailure(env: Env, ip: string, now: number): Promise<void> {
   const current = (await failureWindow(env, ip, now)) ?? {
     count: 0,
     resetAt: now + PASSPHRASE_FAILURE_WINDOW_SECONDS,

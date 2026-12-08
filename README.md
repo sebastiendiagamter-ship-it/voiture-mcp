@@ -322,7 +322,10 @@ from it). Node 22 or newer.
    Worker → Domains & Routes → Custom domain). You can smoke-test `/healthz` on your workers.dev URL first, but
    Tesla registration needs your own domain.
 
-6. **Register as a Tesla partner** for your domain (once per region), using a partner token:
+6. **Register as a Tesla partner** for your domain (once per region). From a browser: set `TESLA_PARTNER_DOMAIN`
+   in `wrangler.jsonc` to the domain that serves your public key, deploy, open `https://<your-domain>/setup/partner`,
+   and type `OAUTH_ADMIN_PASSPHRASE`. The Worker gets a partner token for the region in `TESLA_FLEET_BASE_URL` and
+   registers the domain. Or by hand, using a partner token:
 
    ```sh
    PARTNER_TOKEN=$(curl -s -X POST https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token \
