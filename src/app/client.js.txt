@@ -190,23 +190,35 @@
     }
 
     // Accueil
-    $("battery").textContent = num(c.battery_level) ? String(c.battery_level) : "--";
-    $("range").textContent = km(c.battery_range);
-    $("home-batt").textContent = num(c.battery_level) ? `${c.battery_level} %` : "-- %";
     const level = Math.max(0, Math.min(100, c.battery_level || 0));
-    $("scene-batt").classList.toggle("low", num(c.battery_level) && level <= 20);
+    const pluggedIn = c.charging_state && c.charging_state !== "Disconnected";
+    $("home-batt").textContent = num(c.battery_level) ? `${c.battery_level} %` : "-- %";
+    $("hb-fill").style.width = `${level}%`;
+    $("hb-bolt").toggleAttribute("hidden", !charging);
+    $("hb").classList.toggle("low", num(c.battery_level) && level <= 20);
     $("climit-fill").style.width = `${level}%`;
-    let chargeText = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
-    if (charging && num(c.charger_power)) chargeText += ` · ${c.charger_power} kW`;
-    if (charging && num(c.minutes_to_full_charge) && c.minutes_to_full_charge > 0) {
-      chargeText += ` · plein dans ${hhmm(c.minutes_to_full_charge).replace(":", " h ")}`;
+    $("hc-fill").style.width = `${level}%`;
+    const toLimit = num(c.minutes_to_full_charge) && c.minutes_to_full_charge > 0 ? c.minutes_to_full_charge : 0;
+    $("hb-sub").textContent =
+      charging && toLimit
+        ? `Il reste ${Math.floor(toLimit / 60)} h ${String(toLimit % 60).padStart(2, "0")} min avant d'atteindre la limite de recharge · ${km(c.battery_range)}`
+        : `${km(c.battery_range)} d'autonomie${pluggedIn ? ` · ${(CHARGE_LABELS[c.charging_state] || "").toLowerCase()}` : ""}`;
+    $("hc-state").textContent = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
+    const hcDetail = [];
+    if (charging && num(c.charger_power)) hcDetail.push(`${c.charger_power} kW`);
+    if (pluggedIn && num(c.charge_energy_added) && c.charge_energy_added > 0) {
+      hcDetail.push(`+${c.charge_energy_added.toLocaleString("fr-FR")} kWh`);
     }
-    $("charging").textContent = chargeText;
-    $("limit").textContent = num(c.charge_limit_soc) ? `Limite ${c.charge_limit_soc} %` : "Limite —";
-    $("lock").textContent = v.locked === true ? "Verrouillées" : v.locked === false ? "Ouvertes" : "—";
-    $("lock").style.color = v.locked === false ? "var(--amber)" : "";
-    $("tin").textContent = deg(k.inside_temp);
-    $("tout").textContent = deg(k.outside_temp);
+    if (charging && num(c.charger_actual_current)) {
+      hcDetail.push(`${c.charger_actual_current}/${c.charge_current_request || "—"} A`);
+    }
+    if (charging && num(c.charger_voltage)) hcDetail.push(`${c.charger_voltage} V`);
+    $("hc-detail").textContent = hcDetail.join(" · ") || (pluggedIn ? "Câble branché" : "Branchez le câble pour recharger.");
+    $("hc-amps").hidden = !pluggedIn;
+    $("hc-charge").hidden = !pluggedIn;
+    setTile("locked", v.locked === true);
+    setTile("frunk", Boolean(v.ft));
+    setTile("trunk", Boolean(v.rt));
     $("stamp").textContent =
       stamp || `Mis à jour à ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
 
@@ -234,6 +246,8 @@
       : num(k.inside_temp)
         ? `Intérieur ${deg(k.inside_temp)}`
         : "Arrêtée";
+    let chargeText = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
+    if (charging && num(c.charger_power)) chargeText += ` · ${c.charger_power} kW`;
     $("m-charge").textContent = num(c.battery_level) ? `${c.battery_level} % · ${chargeText}` : chargeText;
     const guard = [v.locked === true ? "Verrouillée" : v.locked === false ? "Déverrouillée" : ""];
     if (v.sentry_mode) guard.push("Sentinelle activée");
@@ -304,10 +318,17 @@
       $("limit-in").value = String(c.charge_limit_soc);
       $("limit-out").textContent = `${c.charge_limit_soc} %`;
     }
+    if (num(c.charge_limit_soc) && notFocused("hc-limit-in")) {
+      $("hc-limit-in").min = String(c.charge_limit_soc_min || 50);
+      $("hc-limit-in").max = String(c.charge_limit_soc_max || 100);
+      $("hc-limit-in").value = String(c.charge_limit_soc);
+      $("hc-limit-out").textContent = `${c.charge_limit_soc} %`;
+    }
     if (num(c.charge_current_request) && notFocused("amps-in")) {
       $("amps-in").dataset.max = String(c.charge_current_request_max || 16);
       $("amps-in").value = String(c.charge_current_request);
       $("amps-out").textContent = `${c.charge_current_request} A`;
+      $("hc-amps-out").textContent = `${c.charge_current_request} A`;
     }
     renderSchedules(data);
 
@@ -2754,6 +2775,14 @@
     $("limit-out").textContent = `${$("limit-in").value} %`;
   });
   $("limit-in").addEventListener("change", () => quick($("limit-in"), ACTIONS.limitApply));
+  $("hc-limit-in").addEventListener("input", () => {
+    $("hc-limit-out").textContent = `${$("hc-limit-in").value} %`;
+  });
+  $("hc-limit-in").addEventListener("change", () => {
+    $("limit-in").value = $("hc-limit-in").value;
+    $("limit-out").textContent = `${$("hc-limit-in").value} %`;
+    quick($("hc-limit-in"), ACTIONS.limitApply);
+  });
   let ampsTimer = 0;
   function stepAmps(delta) {
     const input = $("amps-in");
@@ -2761,11 +2790,14 @@
     const amps = Math.min(max, Math.max(1, Number(input.value || max) + delta));
     input.value = String(amps);
     $("amps-out").textContent = `${amps} A`;
+    $("hc-amps-out").textContent = `${amps} A`;
     clearTimeout(ampsTimer);
     ampsTimer = setTimeout(() => quick($("amps-out"), ACTIONS.ampsApply), 1500);
   }
   $("amps-minus").addEventListener("click", () => stepAmps(-1));
   $("amps-plus").addEventListener("click", () => stepAmps(1));
+  $("hc-amps-minus").addEventListener("click", () => stepAmps(-1));
+  $("hc-amps-plus").addEventListener("click", () => stepAmps(1));
   $("sl-in").addEventListener("input", () => {
     $("sl-out").textContent = `${$("sl-in").value} km/h`;
   });

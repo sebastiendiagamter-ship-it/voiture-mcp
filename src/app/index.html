@@ -48,6 +48,26 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .m-chev{color:var(--mute);flex:none;opacity:.7}
 #back[hidden],#refresh[hidden]{display:none}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
+.hb{margin-top:18px}
+.hb-top{display:flex;align-items:center;gap:10px}
+.hb-cell{position:relative;width:40px;height:20px;border:2px solid var(--mute);border-radius:5px;padding:2px;margin-right:4px}
+.hb-cell::after{content:"";position:absolute;right:-6px;top:4px;width:3px;height:8px;border-radius:0 2px 2px 0;background:var(--mute)}
+.hb-cell i{display:block;height:100%;width:0;border-radius:2px;background:var(--accent)}
+.hb-top b{font-size:34px;font-weight:600;line-height:1;color:var(--accent-ink)}
+.hb-bolt{color:var(--accent-ink)}
+.hb-bolt[hidden],#hc-amps[hidden],#hc-charge[hidden]{display:none}
+.hb.low .hb-top b,.hb.low .hb-bolt{color:var(--amber)}
+.hb.low .hb-cell i{background:var(--amber)}
+.hb-sub{margin:8px 0 0;color:var(--mute);font-size:15px;line-height:1.35}
+.qrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:6px}
+.qrow .q{height:56px;display:grid;place-items:center;color:var(--mute);border-radius:12px;padding:0}
+.qrow .q.active{color:var(--accent-ink);filter:drop-shadow(0 0 8px var(--glow))}
+.qrow .q-closed,.qrow .q.active .q-open{display:none}
+.qrow .q.active .q-closed{display:block}
+.qrow .q.confirm{box-shadow:0 0 0 2px var(--accent),0 0 18px var(--glow)}
+.hcard{margin-top:10px}
+.hcard .c-head{margin-bottom:4px}
+.hc-detail{margin-bottom:6px}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:20px}
 .stats .r{text-align:right}
 .stat-big{margin:0;font-size:40px;font-weight:300;line-height:1.05;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -311,9 +331,9 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 </header>
 
 <section class="view show" id="v-home">
-  <div class="stats" aria-live="polite">
-    <div><p class="stat-big" id="range">— km</p><p class="lab-acc">Autonomie</p></div>
-    <div class="r"><p class="stat-big" id="home-batt">-- %</p><p class="lab-acc">Batterie</p></div>
+  <div class="hb" id="hb" aria-live="polite">
+    <div class="hb-top"><span class="hb-cell"><i id="hb-fill"></i></span><b id="home-batt">-- %</b><svg class="hb-bolt" id="hb-bolt" hidden width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></div>
+    <p class="hb-sub" id="hb-sub">—</p>
   </div>
   <div class="scene">
     <svg class="scene-art" viewBox="0 90 390 202" aria-hidden="true">
@@ -338,25 +358,23 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div id="carshadow" class="car-shadow" hidden></div>
     <img id="carphoto" class="car-photo" alt="" hidden>
     <button type="button" class="tpms" id="tpms" hidden aria-label="Pression des pneus basse : voir Véhicule"><svg width="34" height="30" viewBox="0 0 48 42" aria-hidden="true"><path fill="currentColor" d="M10 2h6v8c-8 7-11 14-10 21 1 4 3 7 6 10H8C3 35 1 29 2 23c1-7 3-11 8-15zM38 2h-6v8c8 7 11 14 10 21-1 4-3 7-6 10h4c5-6 7-12 6-18-1-7-3-11-8-15z"/><path fill="currentColor" d="M8 38h32v3h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2H8z"/><path fill="currentColor" d="M21.6 8h4.8l-1 17h-2.8zM24 28.5a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z"/></svg></button>
-    <div class="scene-batt" id="scene-batt"><span class="bolt"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><strong><span id="battery">--</span><small class="pct">%</small></strong></div>
   </div>
-  <div class="sub"><span id="charging">—</span><span id="limit">Limite —</span></div>
-  <div class="facts">
-    <div class="fact"><small>Portes</small><span id="lock">—</span></div>
-    <div class="fact"><small>Intérieur</small><span id="tin">—</span></div>
-    <div class="fact"><small>Extérieur</small><span id="tout">—</span></div>
+  <div class="qrow">
+    <button type="button" class="q" data-run="sentryToggle" data-tile="sentry" aria-label="Mode Sentinelle"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" fill="currentColor"/></svg></button>
+    <button type="button" class="q" data-run="climateToggle" data-tile="climate" aria-label="Climatisation"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></button>
+    <button type="button" class="q" data-run="lockToggle" data-confirm data-tile="locked" aria-label="Verrouiller ou déverrouiller"><svg class="q-open" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg><svg class="q-closed" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
+    <button type="button" class="q" data-run="frunkOpen" data-confirm data-tile="frunk" aria-label="Ouvrir le coffre avant"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17h18M5 17l1-4h12l1 4M7 13l3-4M5 9l5-4 2 2"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></button>
+    <button type="button" class="q" data-run="trunkToggle" data-confirm data-tile="trunk" aria-label="Coffre"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17h18M5 17l1-4h12l1 4M17 13l-3-4M19 9l-5-4-2 2"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></button>
+  </div>
+  <div class="card hcard">
+    <div class="c-head"><b>Limite de la recharge : <span id="hc-limit-out">—</span></b> · <span id="hc-state">—</span></div>
+    <div class="d hc-detail" id="hc-detail">—</div>
+    <div class="climit"><div class="climit-fill" id="hc-fill"></div><input type="range" id="hc-limit-in" min="50" max="100" step="1" value="80" aria-label="Limite de charge"></div>
+    <div class="stepper" id="hc-amps"><button type="button" class="st" id="hc-amps-minus" aria-label="Moins d'ampères">‹</button><output id="hc-amps-out">— A</output><button type="button" class="st" id="hc-amps-plus" aria-label="Plus d'ampères">›</button></div>
+    <div class="two"><button type="button" class="btn" id="hc-charge" data-run="chargeToggle" data-confirm data-label="charge2">Démarrer la recharge</button><button type="button" class="btn" data-run="portToggle" data-confirm data-label="port">Ouvrir la trappe</button></div>
   </div>
   <div id="notes"></div>
   <p class="stamp" id="stamp"></p>
-  <h2>Raccourcis</h2>
-  <div class="grid round">
-    <button type="button" class="tile" data-run="climateToggle" data-tile="climate"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></span><span class="lab" data-label="climate">Climatisation</span><span class="hint">Marche / arrêt</span></button>
-    <button type="button" class="tile" data-run="warmup"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span><span class="lab">Préparer</span><span class="hint">Clim, siège, volant</span></button>
-    <button type="button" class="tile" data-run="lockToggle" data-confirm><span class="ico" data-lockico><svg class="i-open" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg><svg class="i-closed" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span class="lab" data-label="lock">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
-    <button type="button" class="tile" data-run="chargeToggle" data-confirm data-tile="charge"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><span class="lab" data-label="charge">Lancer la recharge</span><span class="hint">Toucher deux fois</span></button>
-    <button type="button" class="tile" data-run="flash" data-confirm><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></svg></span><span class="lab">Phares</span><span class="hint">Toucher deux fois</span></button>
-    <button type="button" class="tile" data-run="wake"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8M7 6.3a7 7 0 1 0 10 0"/></svg></span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
-  </div>
   <nav class="menu" aria-label="Menu">
     <button type="button" class="mrow" data-page="controls"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M3 13l2-6h14l2 6v4H3z"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/></svg></span><span class="m-txt"><span class="m-t">Contrôles</span><span class="m-s" id="m-controls">Ouvrants, verrou, klaxon</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     <button type="button" class="mrow" data-page="climate"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></span><span class="m-txt"><span class="m-t">Climatisation</span><span class="m-s" id="m-climate">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
@@ -369,6 +387,15 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="mrow" data-page="vehicle"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></span><span class="m-txt"><span class="m-t">Véhicule</span><span class="m-s" id="m-vehicle">Logiciel, pneus, alertes</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     <button type="button" class="mrow" data-page="settings"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><span class="m-txt"><span class="m-t">Réglages</span><span class="m-s" id="m-settings">Face ID, Apple Watch, photo</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
   </nav>
+  <h2 style="margin-top:22px">Raccourcis</h2>
+  <div class="grid round">
+    <button type="button" class="tile" data-run="climateToggle" data-tile="climate"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></span><span class="lab" data-label="climate">Climatisation</span><span class="hint">Marche / arrêt</span></button>
+    <button type="button" class="tile" data-run="warmup"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span><span class="lab">Préparer</span><span class="hint">Clim, siège, volant</span></button>
+    <button type="button" class="tile" data-run="lockToggle" data-confirm><span class="ico" data-lockico><svg class="i-open" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg><svg class="i-closed" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span class="lab" data-label="lock">Verrouiller</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="chargeToggle" data-confirm data-tile="charge"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><span class="lab" data-label="charge">Lancer la recharge</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="flash" data-confirm><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></svg></span><span class="lab">Phares</span><span class="hint">Toucher deux fois</span></button>
+    <button type="button" class="tile" data-run="wake"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8M7 6.3a7 7 0 1 0 10 0"/></svg></span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
+  </div>
 </section>
 
 <section class="view" id="v-trips">
