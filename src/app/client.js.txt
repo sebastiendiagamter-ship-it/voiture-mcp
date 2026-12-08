@@ -1135,6 +1135,30 @@
     const ready = () => $("lockscreen").classList.add("ready");
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(ready, ready);
     setTimeout(ready, 900);
+    // A sideways swipe never moves the page: only vertical scrolling is let
+    // through, except on the map and the sliders, which need sideways moves.
+    let touchStart = null;
+    document.addEventListener(
+      "touchstart",
+      (event) => {
+        const t = event.touches[0];
+        touchStart = event.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+      },
+      { passive: true },
+    );
+    document.addEventListener(
+      "touchmove",
+      (event) => {
+        if (event.touches.length > 1) {
+          if (!event.target.closest || !event.target.closest("#map")) event.preventDefault();
+          return;
+        }
+        if (!touchStart || (event.target.closest && event.target.closest('#map,input[type="range"]'))) return;
+        const t = event.touches[0];
+        if (Math.abs(t.clientX - touchStart.x) > Math.abs(t.clientY - touchStart.y)) event.preventDefault();
+      },
+      { passive: false },
+    );
     for (const type of ["gesturestart", "gesturechange"]) {
       document.addEventListener(type, (event) => {
         if (!event.target.closest || !event.target.closest("#map")) event.preventDefault();
