@@ -1342,6 +1342,93 @@
     });
   });
 
+  // ---------------------------------------------------------------- informations
+  // Read-only details Tesla's API offers (release notes, warranty, service,
+  // options, upgrades, subscriptions, drivers, remote access), shown as a
+  // plain list whatever their shape.
+  const INFO_SKIP = /(^id$|_id$|^vin$|token|url|image|icon|^uuid$)/i;
+  const INFO_LABELS = {
+    activeWarranty: "Garanties en cours",
+    upcomingWarranty: "Garanties à venir",
+    expiredWarranty: "Garanties terminées",
+    release_notes: "Nouveautés",
+    title: "Titre",
+    subtitle: "Sous-titre",
+    description: "Description",
+    name: "Nom",
+    displayName: "Nom",
+    warrantyDisplayName: "Garantie",
+    expirationDate: "Fin",
+    coverageAgeInYears: "Durée (ans)",
+    expirationOdometer: "Kilométrage maximal",
+    odometerUnit: "Unité",
+    status: "État",
+    price: "Prix",
+    email: "E-mail",
+    first_name: "Prénom",
+    last_name: "Nom",
+  };
+  const infoLabel = (key) =>
+    INFO_LABELS[key] ||
+    key
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/_/g, " ")
+      .replace(/^\w/, (c) => c.toUpperCase());
+
+  function infoNodes(value, depth = 0) {
+    if (value === null || value === undefined || value === "") return [];
+    if (typeof value !== "object") {
+      return [el("p", "info-v", typeof value === "boolean" ? (value ? "Oui" : "Non") : String(value))];
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap((item) => {
+        const box = el("div", "info-item");
+        box.append(...infoNodes(item, depth + 1));
+        return box.childNodes.length ? [box] : [];
+      });
+    }
+    const out = [];
+    for (const [key, item] of Object.entries(value)) {
+      if (INFO_SKIP.test(key) || item === null || item === undefined || item === "") continue;
+      if (typeof item === "object") {
+        const inner = infoNodes(item, depth + 1);
+        if (inner.length) out.push(el("p", "info-k", infoLabel(key)), ...inner);
+      } else {
+        const row = el("p", "info-r");
+        const shown = typeof item === "boolean" ? (item ? "oui" : "non") : String(item);
+        row.append(el("span", "info-k", `${infoLabel(key)} : `), document.createTextNode(shown));
+        out.push(row);
+      }
+    }
+    return out;
+  }
+
+  for (const button of document.querySelectorAll("[data-info]")) {
+    button.addEventListener("click", async () => {
+      button.classList.add("busy");
+      $("info-box").hidden = false;
+      $("info-title").textContent = button.textContent;
+      $("info-body").replaceChildren(el("p", "empty", "Chargement…"));
+      try {
+        const res = await callTool(button.dataset.info, {});
+        if (!res.ok) {
+          throw new Error(
+            res.data.error === "vehicle_asleep"
+              ? "La voiture dort : réveillez-la puis réessayez."
+              : res.data.summary || "Information indisponible.",
+          );
+        }
+        const nodes = infoNodes(res.data.data ?? res.data).slice(0, 200);
+        $("info-body").replaceChildren(...(nodes.length ? nodes : [el("p", "empty", "Rien à afficher.")]));
+      } catch (error) {
+        $("info-body").replaceChildren(el("p", "empty", error.message || "Information indisponible."));
+      } finally {
+        button.classList.remove("busy");
+      }
+      $("info-box").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   // ---------------------------------------------------------------- photo de la voiture
   // The owner's picture, kept on the server, shown over the socle in place of
   // the drawing. It comes back as image bytes, shown through a blob: URL.
@@ -1970,6 +2057,10 @@
       }
       await command("tesla_charge_start");
       return "Recharge lancée.";
+    },
+    async limitMax() {
+      await command("tesla_charge_max_range");
+      return "Limite de charge sur « Autonomie max » (100 %).";
     },
     async limitStd() {
       await command("tesla_charge_standard");
