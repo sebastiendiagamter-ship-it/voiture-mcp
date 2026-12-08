@@ -1,6 +1,7 @@
-// Client script for /app (served as /app/app.js). Calls this server's own
-// /mcp endpoint with the owner's bearer token, kept in this device's
-// localStorage only. Every command is a two-tap action.
+// Client script for /app (served as /app/app.js). The owner types
+// MCP_BEARER_TOKEN once; the server answers with a long-lived HttpOnly
+// session cookie, and the page calls /app/mcp with it. Nothing secret is kept
+// in page storage. Every command is a two-tap action.
 "use strict";
 (() => {
   const TOKEN_KEY = "voiture.token";
@@ -43,25 +44,32 @@
     $("sheet").classList.add("open");
   }
 
-  async function callTool(name, args) {
-    const token = store.get(TOKEN_KEY);
-    if (!token) {
-      openSheet();
-      throw new Error("Code d'accès manquant.");
-    }
-    const id = ++rpcId;
-    const response = await fetch("/mcp", {
+  async function startSession(token) {
+    const response = await fetch("/app/session", {
       method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Voiture-App": "1" },
+      body: JSON.stringify({ token }),
+    });
+    if (response.status === 429) throw new Error("Trop d'essais. Réessayez dans 15 minutes.");
+    if (!response.ok) throw new Error("Code d'accès refusé. Vérifiez la clé n° 4.");
+  }
+
+  async function callTool(name, args) {
+    const id = ++rpcId;
+    const response = await fetch("/app/mcp", {
+      method: "POST",
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
-        Authorization: `Bearer ${token}`,
+        "X-Voiture-App": "1",
       },
       body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
     });
     if (response.status === 401) {
       openSheet();
-      throw new Error("Code d'accès refusé. Vérifiez-le.");
+      throw new Error("Entrez votre code d'accès (une seule fois).");
     }
     if (!response.ok) throw new Error(`Le serveur a répondu ${response.status}.`);
     const raw = await response.text();
@@ -306,28 +314,40 @@
 
   $("refresh").addEventListener("click", () => refresh());
   $("settings").addEventListener("click", openSheet);
-  $("forget").addEventListener("click", () => {
-    store.set(TOKEN_KEY, null);
+  $("forget").addEventListener("click", async () => {
+    await fetch("/app/session", { method: "DELETE", credentials: "same-origin", headers: { "X-Voiture-App": "1" } });
     $("sheet").classList.remove("open");
-    toast("Code d'accès effacé de ce téléphone.");
+    toast("Ce téléphone est déconnecté.");
   });
-  $("tokenform").addEventListener("submit", (event) => {
+  $("tokenform").addEventListener("submit", async (event) => {
     event.preventDefault();
     const value = $("token").value.trim();
     if (!value) return;
-    store.set(TOKEN_KEY, value);
-    $("sheet").classList.remove("open");
-    refresh();
+    try {
+      await startSession(value);
+      $("sheet").classList.remove("open");
+      toast("✓ Code enregistré sur ce téléphone.");
+      refresh();
+    } catch (error) {
+      toast(error.message, true);
+    }
   });
   $("sheet").addEventListener("click", (event) => {
-    if (event.target === $("sheet") && store.get(TOKEN_KEY)) $("sheet").classList.remove("open");
+    if (event.target === $("sheet")) $("sheet").classList.remove("open");
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && store.get(TOKEN_KEY)) refresh(true);
+    if (document.visibilityState === "visible") refresh(true);
   });
 
   const last = JSON.parse(store.get(LAST_KEY) || "null");
   if (last) render({ ...last.data, state: undefined }, new Date(last.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }));
-  if (store.get(TOKEN_KEY)) refresh();
-  else openSheet();
+  // Earlier versions kept the token in localStorage: trade it for the
+  // cookie once, then forget it.
+  const legacy = store.get(TOKEN_KEY);
+  if (legacy) {
+    store.set(TOKEN_KEY, null);
+    startSession(legacy).then(() => refresh(), () => openSheet());
+  } else {
+    refresh();
+  }
 })();

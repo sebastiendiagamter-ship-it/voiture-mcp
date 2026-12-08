@@ -23,7 +23,7 @@ describe("/app", () => {
   it("serves the script, manifest and icons", async () => {
     const script = await SELF.fetch(`${BASE}/app/app.js`);
     expect(script.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
-    expect(await script.text()).toContain('fetch("/mcp"');
+    expect(await script.text()).toContain('fetch("/app/mcp"');
 
     const manifest = await SELF.fetch(`${BASE}/app/manifest.webmanifest`);
     expect(manifest.headers.get("Content-Type")).toBe("application/manifest+json");
@@ -71,5 +71,112 @@ describe("/app", () => {
       : JSON.parse(raw);
     expect(message.id).toBe(7);
     expect(message.result.structuredContent).toHaveProperty("authState");
+  });
+
+  describe("session cookie", () => {
+    const uniqueIp = () => `192.0.2.${Math.floor(Math.random() * 250) + 1}-${crypto.randomUUID()}`;
+    const appHeaders = (extra: Record<string, string> = {}) => ({
+      Origin: BASE,
+      "X-Voiture-App": "1",
+      "CF-Connecting-IP": uniqueIp(),
+      ...extra,
+    });
+    const statusCall = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "tesla_auth_status", arguments: {} },
+    });
+    const mcpHeaders = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    };
+
+    async function signIn(token: string) {
+      return SELF.fetch(`${BASE}/app/session`, {
+        method: "POST",
+        headers: appHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ token }),
+      });
+    }
+
+    function cookieOf(response: Response): string {
+      const header = response.headers.get("Set-Cookie") ?? "";
+      return header.split(";")[0] ?? "";
+    }
+
+    it("sets a long-lived, HttpOnly, SameSite=Strict cookie that is not the token", async () => {
+      const response = await signIn(env.MCP_BEARER_TOKEN as string);
+      expect(response.status).toBe(204);
+      const header = response.headers.get("Set-Cookie") ?? "";
+      expect(header).toMatch(/^__Host-voiture_session=[A-Za-z0-9_-]{43};/);
+      for (const flag of ["Path=/", "Secure", "HttpOnly", "SameSite=Strict"]) expect(header).toContain(flag);
+      expect(Number(header.match(/Max-Age=(\d+)/)?.[1])).toBeGreaterThan(300 * 24 * 3600);
+      expect(header).not.toContain(env.MCP_BEARER_TOKEN as string);
+    });
+
+    it("refuses a wrong token, a cross-site request, and a request without the app header", async () => {
+      expect((await signIn("wrong")).status).toBe(401);
+      const crossSite = await SELF.fetch(`${BASE}/app/session`, {
+        method: "POST",
+        headers: { ...appHeaders(), Origin: "https://evil.example", "Content-Type": "application/json" },
+        body: JSON.stringify({ token: env.MCP_BEARER_TOKEN }),
+      });
+      expect(crossSite.status).toBe(403);
+      const noHeader = await SELF.fetch(`${BASE}/app/session`, {
+        method: "POST",
+        headers: { Origin: BASE, "Content-Type": "application/json" },
+        body: JSON.stringify({ token: env.MCP_BEARER_TOKEN }),
+      });
+      expect(noHeader.status).toBe(403);
+    });
+
+    it("lets /app/mcp call tools with the cookie, and only with it", async () => {
+      const cookie = cookieOf(await signIn(env.MCP_BEARER_TOKEN as string));
+      const ok = await SELF.fetch(`${BASE}/app/mcp`, {
+        method: "POST",
+        headers: { ...appHeaders(), ...mcpHeaders, Cookie: cookie },
+        body: statusCall,
+      });
+      expect(ok.status).toBe(200);
+      expect(await ok.text()).toContain("authState");
+
+      const none = await SELF.fetch(`${BASE}/app/mcp`, {
+        method: "POST",
+        headers: { ...appHeaders(), ...mcpHeaders },
+        body: statusCall,
+      });
+      expect(none.status).toBe(401);
+
+      const forged = await SELF.fetch(`${BASE}/app/mcp`, {
+        method: "POST",
+        headers: { ...appHeaders(), ...mcpHeaders, Cookie: "__Host-voiture_session=forged" },
+        body: statusCall,
+      });
+      expect(forged.status).toBe(401);
+
+      const crossSite = await SELF.fetch(`${BASE}/app/mcp`, {
+        method: "POST",
+        headers: { ...appHeaders(), ...mcpHeaders, Origin: "https://evil.example", Cookie: cookie },
+        body: statusCall,
+      });
+      expect(crossSite.status).toBe(403);
+
+      const bearerOnly = await SELF.fetch(`${BASE}/app/mcp`, {
+        method: "POST",
+        headers: { ...appHeaders(), ...mcpHeaders, Authorization: `Bearer ${env.MCP_BEARER_TOKEN}` },
+        body: statusCall,
+      });
+      expect(bearerOnly.status).toBe(401);
+    });
+
+    it("reports and clears the session", async () => {
+      const cookie = cookieOf(await signIn(env.MCP_BEARER_TOKEN as string));
+      expect((await SELF.fetch(`${BASE}/app/session`, { headers: { Cookie: cookie } })).status).toBe(204);
+      expect((await SELF.fetch(`${BASE}/app/session`)).status).toBe(401);
+      const signOut = await SELF.fetch(`${BASE}/app/session`, { method: "DELETE", headers: appHeaders() });
+      expect(signOut.status).toBe(204);
+      expect(signOut.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    });
   });
 });

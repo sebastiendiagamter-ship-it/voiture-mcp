@@ -6,6 +6,7 @@
 
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
+import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
 import { bearerTokenAuthenticator, type McpAuthenticator, OWNER_ID } from "./auth";
 import { readBoundedBody } from "./body";
 import type { Env } from "./env";
@@ -192,6 +193,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (request.method === "GET" && url.pathname === "/callback") return handleCallback(url, env, signInOwnerId);
 
   if (url.pathname === PARTNER_SETUP_PATH) return handlePartnerSetup(request, env);
+  if (url.pathname === APP_SESSION_PATH) return handleAppSession(request, env);
+  if (url.pathname === APP_MCP_PATH && request.method === "POST")
+    return handleMcp(request, env, appCookieAuthenticator);
   if (read && isAppPath(url.pathname)) {
     const app = appResponse(url.pathname);
     if (app) return app;
