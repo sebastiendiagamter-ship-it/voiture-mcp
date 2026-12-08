@@ -13,7 +13,12 @@
 <link rel="apple-touch-icon" href="/app/icon-180.png">
 <link rel="icon" href="/app/icon-180.png">
 <style>
-:root{--bg:#060608;--card:#110a0c;--card2:#170c0e;--ink:#f4f1f2;--mute:#a9a3a6;--line:#3a1b1f;--accent:#ff2d2d;--accent-fill:#d92b2f;--accent-ink:#ff5a52;--glow:color-mix(in srgb,var(--accent) 45%,transparent);--edge:color-mix(in srgb,var(--accent) 50%,transparent);--green:#3ddc97;--amber:#ffb020;--red:#ff6b6b;--font:"Helvetica Neue",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:300;font-display:swap;src:url(/app/fonts/montserrat-300.woff2) format("woff2")}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:400;font-display:swap;src:url(/app/fonts/montserrat-400.woff2) format("woff2")}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:500;font-display:swap;src:url(/app/fonts/montserrat-500.woff2) format("woff2")}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:600;font-display:swap;src:url(/app/fonts/montserrat-600.woff2) format("woff2")}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:700;font-display:swap;src:url(/app/fonts/montserrat-700.woff2) format("woff2")}
+:root{--bg:#060608;--card:#110a0c;--card2:#170c0e;--ink:#f4f1f2;--mute:#a9a3a6;--line:#3a1b1f;--accent:#ff2d2d;--accent-fill:#d92b2f;--accent-ink:#ff5a52;--glow:color-mix(in srgb,var(--accent) 45%,transparent);--edge:color-mix(in srgb,var(--accent) 50%,transparent);--green:#3ddc97;--amber:#ffb020;--red:#ff6b6b;--font:Montserrat,"Helvetica Neue",-apple-system,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 var(--font)}
 body{padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 28px);max-width:560px;margin:0 auto;-webkit-user-select:none;user-select:none;background:radial-gradient(120% 50% at 50% 38%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 70%) no-repeat fixed,var(--bg)}
@@ -45,14 +50,13 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:20px}
 .stats .r{text-align:right}
-.stat-big{margin:0;font-size:40px;font-weight:200;line-height:1.05;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat-big{margin:0;font-size:40px;font-weight:300;line-height:1.05;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lab-acc,.lab-amb{margin:6px 0 0;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--accent-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lab-amb{color:var(--amber)}
 .scene{position:relative;margin:18px -16px 0}
 .scene-art{display:block;width:100%;height:auto}
 .socle-glow{stop-color:var(--accent)}
-.socle-line{stroke:var(--accent)}
-.socle-fill{fill:#1c090b;stroke:var(--accent)}
+.halo-core{fill:var(--accent)}
 .car-light{stroke:var(--accent)}
 .car-photo{position:absolute;left:6%;width:88%;height:auto;bottom:20%;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))}
 .car-photo[hidden]{display:none}
@@ -123,7 +127,7 @@ h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
 .dial-bg{stroke:#2a1416}
 .dial-fill{stroke:var(--accent);filter:drop-shadow(0 0 6px var(--accent));transition:stroke-dasharray .3s}
 .dial-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.dial-c output{font-size:42px;font-weight:200;line-height:1}
+.dial-c output{font-size:42px;font-weight:300;line-height:1}
 .dial-lab{margin-top:6px;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--accent-ink)}
 .dial-row{display:flex;justify-content:space-between;margin-top:-50px;position:relative}
 .dial-row+.btn{margin-top:16px}
@@ -176,7 +180,7 @@ a.link{color:var(--accent-ink);text-decoration:none;font-weight:600;white-space:
 .sheet .two button{padding:12px;border-radius:10px;font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;background:var(--card2);border:1px solid var(--edge)}
 .sheet .two button.primary{background:var(--accent-fill);border-color:var(--accent);color:#fff}
 .next{display:flex;flex-direction:column;gap:4px}
-.next-when{font-size:32px;font-weight:200;line-height:1.1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.next-when{font-size:32px;font-weight:300;line-height:1.1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .next-in{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--amber)}
 .next-what{font-weight:600;font-size:17px}
 .next-where{color:var(--mute);font-size:14px}
@@ -240,14 +244,13 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <svg class="scene-art" viewBox="0 90 390 202" aria-hidden="true">
       <defs>
         <linearGradient id="carbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f7fb"/><stop offset=".55" stop-color="#a7b3c4"/><stop offset="1" stop-color="#3c4656"/></linearGradient>
-        <radialGradient id="socle" cx=".5" cy=".5" r=".5"><stop offset="0" class="socle-glow" stop-opacity=".55"/><stop offset="1" class="socle-glow" stop-opacity="0"/></radialGradient>
+        <radialGradient id="halo" cx=".5" cy=".5" r=".5"><stop offset="0" class="socle-glow" stop-opacity=".85"/><stop offset=".45" class="socle-glow" stop-opacity=".38"/><stop offset="1" class="socle-glow" stop-opacity="0"/></radialGradient>
+        <filter id="soft" x="-30%" y="-150%" width="160%" height="400%"><feGaussianBlur stdDeviation="7"/></filter>
+        <filter id="softer" x="-30%" y="-150%" width="160%" height="400%"><feGaussianBlur stdDeviation="4"/></filter>
       </defs>
-      <ellipse cx="195" cy="236" rx="190" ry="50" fill="url(#socle)"/>
-      <ellipse class="socle-line" cx="195" cy="236" rx="168" ry="40" fill="none" stroke-opacity=".35" stroke-width="1"/>
-      <ellipse class="socle-fill" cx="195" cy="236" rx="150" ry="34" stroke-width="2.5"/>
-      <ellipse class="socle-line" cx="195" cy="236" rx="118" ry="25" fill="none" stroke-opacity=".7" stroke-width="6" stroke-dasharray="40 6"/>
-      <ellipse class="socle-line" cx="195" cy="236" rx="80" ry="16" fill="none" stroke-opacity=".4" stroke-width="1"/>
-      <ellipse cx="195" cy="234" rx="140" ry="10" fill="#000" opacity=".55"/>
+      <ellipse cx="195" cy="240" rx="200" ry="52" fill="url(#halo)"/>
+      <ellipse class="halo-core" cx="195" cy="238" rx="150" ry="16" filter="url(#soft)" opacity=".75"/>
+      <ellipse cx="195" cy="236" rx="140" ry="8" fill="#000" opacity=".6" filter="url(#softer)"/>
       <g id="carsvg" transform="translate(35 114)">
         <path d="M14 84c0-11 7-17 22-19l58-7c18-19 40-29 68-29h50c22 0 42 11 60 28l22 5c11 2 16 10 16 21v6c0 4-3 6-7 6H20c-4 0-7-3-6-7z" fill="url(#carbody)"/>
         <path d="M106 58c15-14 33-21 56-21h46c19 0 35 8 50 21z" fill="#0d0d12"/>
