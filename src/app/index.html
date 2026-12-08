@@ -52,12 +52,16 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .hb-top{display:flex;align-items:center;gap:10px}
 .hb-cell{position:relative;width:40px;height:20px;border:2px solid var(--mute);border-radius:5px;padding:2px;margin-right:4px}
 .hb-cell::after{content:"";position:absolute;right:-6px;top:4px;width:3px;height:8px;border-radius:0 2px 2px 0;background:var(--mute)}
-.hb-fill{display:block;height:100%;width:0;border-radius:2px;background:var(--accent)}
+.hb-fill{display:block;height:100%;width:0;border-radius:2px;background:#2fd36b;box-shadow:0 0 8px rgba(47,211,107,.55);transition:width .6s ease}
+.hb.charging .hb-fill{background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent) no-repeat,#2fd36b;background-size:45% 100%,auto;animation:hbcharge 1.4s linear infinite}
+@keyframes hbcharge{from{background-position:-120% 0,0 0}to{background-position:220% 0,0 0}}
+.hb.charging .hb-cell{border-color:#2fd36b;animation:hbglow 1.4s ease-in-out infinite}
+@keyframes hbglow{50%{box-shadow:0 0 12px rgba(47,211,107,.6)}}
 .hb-pct{font-size:34px;font-weight:600;line-height:1;color:var(--accent-ink)}
-.hb-bolt{color:var(--accent-ink)}
+.hb-bolt{color:#2fd36b;animation:hbglow 1.4s ease-in-out infinite;border-radius:50%}
 .hb-bolt[hidden],#hc-amps[hidden],#hc-charge[hidden]{display:none}
 .hb.low .hb-pct,.hb.low .hb-bolt{color:var(--amber)}
-.hb.low .hb-fill{background:var(--amber)}
+.hb.low .hb-fill{background-color:var(--amber);box-shadow:none}
 .hb-sub{margin:8px 0 0;color:var(--mute);font-size:15px;line-height:1.35}
 .qrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:6px}
 .qrow .q{height:56px;display:grid;place-items:center;color:var(--mute);border-radius:12px;padding:0}
@@ -319,7 +323,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .voice-row input{flex:1;min-width:0}
 .voice-examples{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .voice-chip{background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:8px 12px;font-size:13px;color:var(--ink);min-height:36px}
-@media (prefers-reduced-motion:reduce){.view.show.slide{animation:none}.icon-btn.spin svg,.voice-mic.on{animation:none}.tile,.toast,.switch,.switch::after{transition:none}}
+@media (prefers-reduced-motion:reduce){.view.show.slide,.hb.charging .hb-fill,.hb.charging .hb-cell,.hb-bolt{animation:none}.icon-btn.spin svg,.voice-mic.on{animation:none}.tile,.toast,.switch,.switch::after{transition:none}}
 </style>
 </head>
 <body>

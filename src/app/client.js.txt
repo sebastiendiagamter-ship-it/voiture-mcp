@@ -196,6 +196,7 @@
     $("hb-fill").style.width = `${level}%`;
     $("hb-bolt").toggleAttribute("hidden", !charging);
     $("hb").classList.toggle("low", num(c.battery_level) && level <= 20);
+    $("hb").classList.toggle("charging", charging);
     $("climit-fill").style.width = `${level}%`;
     $("hc-fill").style.width = `${level}%`;
     const toLimit = num(c.minutes_to_full_charge) && c.minutes_to_full_charge > 0 ? c.minutes_to_full_charge : 0;
