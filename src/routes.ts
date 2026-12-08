@@ -7,6 +7,7 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
+import { handleWebAuthn, unlockValid, WEBAUTHN_PREFIX } from "./app/webauthn";
 import { bearerTokenAuthenticator, type McpAuthenticator, OWNER_ID } from "./auth";
 import { readBoundedBody } from "./body";
 import type { Env } from "./env";
@@ -166,6 +167,23 @@ async function handleMcp(request: Request, env: Env, authenticator: McpAuthentic
   return response;
 }
 
+/** /app/mcp: the app's session cookie, plus the unlock token the page got
+ * from Face ID when it opened. */
+async function handleAppMcp(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  // The app is locked until Face ID has been passed once since it opened.
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  const body = await readBoundedBody(request, MAX_MCP_BODY_BYTES);
+  if (!body) {
+    return Response.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request body too large." } },
+      { status: 413 },
+    );
+  }
+  return handleMcp(new Request(request, { body }), env, appCookieAuthenticator);
+}
+
 export type RouteOptions = {
   /** Authenticates /mcp; tests substitute their own. */
   authenticator?: McpAuthenticator;
@@ -194,8 +212,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
 
   if (url.pathname === PARTNER_SETUP_PATH) return handlePartnerSetup(request, env);
   if (url.pathname === APP_SESSION_PATH) return handleAppSession(request, env);
-  if (url.pathname === APP_MCP_PATH && request.method === "POST")
-    return handleMcp(request, env, appCookieAuthenticator);
+  if (url.pathname === APP_MCP_PATH && request.method === "POST") return handleAppMcp(request, env);
+  if (url.pathname.startsWith(WEBAUTHN_PREFIX)) {
+    const auth = await appCookieAuthenticator.authenticate(request, env);
+    if (!auth.ok) return auth.response;
+    return handleWebAuthn(request, env);
+  }
   if (read && isAppPath(url.pathname)) {
     const app = appResponse(url.pathname);
     if (app) return app;

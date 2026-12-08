@@ -131,15 +131,15 @@ describe("/app", () => {
       expect(noHeader.status).toBe(403);
     });
 
-    it("lets /app/mcp call tools with the cookie, and only with it", async () => {
+    it("keeps /app/mcp locked without Face ID, and closed without the cookie", async () => {
       const cookie = cookieOf(await signIn(env.MCP_BEARER_TOKEN as string));
-      const ok = await SELF.fetch(`${BASE}/app/mcp`, {
+      const locked = await SELF.fetch(`${BASE}/app/mcp`, {
         method: "POST",
         headers: { ...appHeaders(), ...mcpHeaders, Cookie: cookie },
         body: statusCall,
       });
-      expect(ok.status).toBe(200);
-      expect(await ok.text()).toContain("authState");
+      expect(locked.status).toBe(403);
+      expect(await locked.json()).toEqual({ error: "locked" });
 
       const none = await SELF.fetch(`${BASE}/app/mcp`, {
         method: "POST",
