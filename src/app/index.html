@@ -202,14 +202,19 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .actbar .ab{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 2px;border-radius:12px;font-size:12px;color:var(--mute);min-height:64px}
 .actbar .ab svg{color:var(--ink)}
 .small-bar{border-top:0;padding-top:0;margin-top:4px}
-.map{position:relative;height:52vh;min-height:300px;margin:12px -16px 0;overflow:hidden;background:#15171b}
+.map{position:relative;height:56vh;min-height:320px;margin:12px -16px 0;overflow:hidden;background:#15171b;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .map-tiles{position:absolute;inset:0}
-.map-tiles img{position:absolute;width:256px;height:256px;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.4)}
-.map-car{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;filter:drop-shadow(0 0 10px var(--accent))}
+.map-tiles img{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.4)}
+.map-car{position:absolute;left:0;top:0;width:34px;height:34px;pointer-events:none;filter:drop-shadow(0 0 10px var(--accent))}
 .map-car[hidden],.map-empty[hidden]{display:none}
 .map-empty{position:absolute;inset:auto 16px 45% 16px;text-align:center;color:var(--mute)}
 .map-btn{position:absolute;right:12px;top:12px;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--card2);border:1px solid var(--edge);color:var(--ink)}
-.map-attr{position:absolute;right:6px;bottom:4px;font-size:10px;color:#9a9497;background:rgba(0,0,0,.5);padding:1px 4px;border-radius:4px}
+.map-zoom{position:absolute;right:12px;top:68px;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;background:var(--card2);border:1px solid var(--edge)}
+.map-zoom .mz{width:44px;height:44px;display:grid;place-items:center;font-size:22px;font-weight:500;color:var(--ink);background:none;border:0;padding:0}
+.map-zoom .mz+.mz{border-top:1px solid var(--edge)}
+.map-loc{position:absolute;right:12px;top:170px;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--card2);border:1px solid var(--edge);color:var(--ink);padding:0}
+.map-loc.on{color:var(--accent-ink);border-color:var(--accent)}
+.map-attr{position:absolute;left:6px;top:6px;font-size:10px;color:#9a9497;background:rgba(0,0,0,.5);padding:1px 4px;border-radius:4px;pointer-events:none}
 .loc-sheet{position:relative;margin:-18px -16px 0;padding:18px 16px 8px;background:var(--card);border-top:1px solid var(--line);border-radius:18px 18px 0 0}
 .loc-sheet::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:-8px auto 12px}
 .search{display:flex;gap:8px;margin:12px 0}
@@ -420,6 +425,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="map-car" id="map-car" hidden><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 21l-8-4-8 4z" fill="var(--accent)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
     <p class="map-empty" id="map-empty">Position inconnue : actualisez quand la voiture est réveillée.</p>
     <a class="map-btn" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener" ><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg><span class="vh">Ouvrir dans Plans</span></a>
+    <div class="map-zoom"><button type="button" class="mz" id="map-plus" aria-label="Zoomer">+</button><button type="button" class="mz" id="map-minus" aria-label="Dézoomer">−</button></div>
+    <button type="button" class="map-loc on" id="map-center" aria-label="Recentrer sur la voiture"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
     <span class="map-attr">© OpenStreetMap</span>
   </div>
   <div class="loc-sheet">
