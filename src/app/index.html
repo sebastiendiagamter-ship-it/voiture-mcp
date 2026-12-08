@@ -277,6 +277,49 @@ a.link{color:#9db9ff;text-decoration:none;font-weight:600;white-space:nowrap}
     <button type="button" class="tile" data-run="windowsVent" data-confirm><span class="ico">▥</span><span class="lab">Entrouvrir les vitres</span><span class="hint">Toucher deux fois</span></button>
     <button type="button" class="tile" data-run="windowsClose" data-confirm><span class="ico">▤</span><span class="lab">Fermer les vitres</span><span class="hint">Toucher deux fois</span></button>
   </div>
+  <h2>Conduite et accès</h2>
+  <div class="card">
+    <div class="row"><div><div class="t">Démarrage sans clé</div><div class="d">Conduire sans téléphone pendant 2 min</div></div><button type="button" class="btn" data-run="remoteStart" data-confirm>Activer</button></div>
+    <div class="row"><div><div class="t">Portail (HomeLink)</div><div class="d">À l'endroit où se trouve la voiture</div></div><button type="button" class="btn" data-run="homelink" data-confirm>Ouvrir</button></div>
+    <div class="row stack"><div class="t">Mode invité</div><div class="d" style="margin-bottom:8px">Limite les réglages pour un conducteur occasionnel</div>
+      <div class="two" style="margin-top:0"><button type="button" class="btn" data-run="guestOff" data-confirm>Désactiver</button><button type="button" class="btn" data-run="guestOn" data-confirm>Activer</button></div></div>
+  </div>
+  <h2>Codes PIN</h2>
+  <div class="card">
+    <label class="f" for="pin" style="margin-top:0">Code PIN à 4 chiffres (pour les actions ci-dessous)</label>
+    <input type="password" id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
+    <div class="row" style="margin-top:12px"><div><div class="t">Mode voiturier</div><div class="d" id="valet-desc">—</div></div><div class="inline"><button type="button" class="btn" data-run="valetOff" data-confirm>Off</button><button type="button" class="btn" data-run="valetOn" data-confirm>On</button></div></div>
+    <div class="row"><div><div class="t">PIN de conduite</div><div class="d">Code demandé pour rouler</div></div><div class="inline"><button type="button" class="btn" data-run="pinDriveOff" data-confirm>Off</button><button type="button" class="btn" data-run="pinDriveOn" data-confirm>On</button></div></div>
+    <div class="two"><button type="button" class="btn" data-run="valetPinReset" data-confirm>Effacer PIN voiturier</button><button type="button" class="btn" data-run="pinDriveClear" data-confirm>Effacer PIN conduite</button></div>
+  </div>
+  <h2>Limitation de vitesse</h2>
+  <div class="card">
+    <div class="range-head"><span class="t" id="sl-desc">—</span><b id="sl-out">110 km/h</b></div>
+    <input type="range" id="sl-in" min="81" max="193" step="1" value="110" aria-label="Vitesse maximale">
+    <button type="button" class="btn wide" data-run="speedSet" data-confirm>Appliquer la vitesse maximale</button>
+    <p class="small">Le code PIN saisi plus haut sert à activer ou couper la limitation.</p>
+    <div class="two"><button type="button" class="btn" data-run="speedOff" data-confirm>Désactiver</button><button type="button" class="btn primary" data-run="speedOn" data-confirm>Activer</button></div>
+    <div class="two"><button type="button" class="btn" data-run="speedClearPin" data-confirm>Effacer le PIN</button><button type="button" class="btn" data-run="speedClearAdmin" data-confirm>Effacer sans PIN</button></div>
+  </div>
+  <h2>Mise à jour logicielle</h2>
+  <div class="card">
+    <div class="d" id="upd-desc" style="margin-bottom:8px">—</div>
+    <div class="two" style="margin-top:0"><button type="button" class="btn" data-run="updNight" data-confirm>Installer à 2 h</button><button type="button" class="btn primary" data-run="updNow" data-confirm>Installer maintenant</button></div>
+    <button type="button" class="btn wide" data-run="updCancel" data-confirm>Annuler l'installation programmée</button>
+    <p class="small">La voiture ne peut pas rouler pendant l'installation (environ 45 min).</p>
+  </div>
+  <h2>Partager la voiture</h2>
+  <div class="card list" id="shares"><p class="empty">Touchez « Voir les accès ».</p></div>
+  <div class="two"><button type="button" class="btn" data-run="loadShares">Voir les accès</button><button type="button" class="btn primary" data-run="shareCreate" data-confirm>Créer un lien (24 h)</button></div>
+  <h2>Zone dangereuse</h2>
+  <div class="card">
+    <div class="t">Effacer les données utilisateur</div>
+    <div class="d">Profils, réglages et comptes liés. La voiture doit être garée et en mode invité.</div>
+    <label class="f" for="erase-word">Tapez EFFACER pour confirmer</label>
+    <input type="text" id="erase-word" autocomplete="off" autocapitalize="characters">
+    <button type="button" class="btn wide" style="background:#5a1f26" data-run="eraseData" data-confirm>Effacer les données</button>
+  </div>
+
   <h2>Signaler la voiture</h2>
   <div class="grid">
     <button type="button" class="tile" data-run="flash" data-confirm><span class="ico">✶</span><span class="lab">Appel de phares</span><span class="hint">Toucher deux fois</span></button>

@@ -321,6 +321,20 @@
       $("soft").textContent = `${String(v.car_version).split(" ")[0]}${next}`;
     }
     setSwitch("acc", store.get(ACC_KEY) === "1");
+    $("valet-desc").textContent = v.valet_mode === true ? "Activé" : v.valet_mode === false ? "Désactivé" : "—";
+    const sl = v.speed_limit_mode || {};
+    if (num(sl.current_limit_mph)) {
+      const kmh = Math.round(sl.current_limit_mph * 1.609344);
+      $("sl-desc").textContent = `${sl.active ? "Active" : "Inactive"} · réglée à ${kmh} km/h${sl.pin_code_set ? " · PIN défini" : ""}`;
+      if (notFocused("sl-in")) {
+        $("sl-in").value = String(kmh);
+        $("sl-out").textContent = `${kmh} km/h`;
+      }
+    }
+    $("upd-desc").textContent =
+      upd.version && upd.version.trim()
+        ? `Version ${upd.version.trim()} : ${updateText(upd)}.`
+        : `Logiciel à jour (${String(v.car_version || "—").split(" ")[0]}).`;
   }
 
   async function refresh(quiet = false) {
@@ -392,6 +406,34 @@
     box.replaceChildren();
     if (!items.length) box.append(el("p", "empty", empty));
     for (const item of items) box.append(item);
+  }
+
+  function pinValue() {
+    const pin = $("pin").value.trim();
+    if (!/^\d{4}$/.test(pin)) throw new Error("Tapez d'abord un code PIN à 4 chiffres.");
+    return pin;
+  }
+
+  function arrayIn(value) {
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === "object") {
+      for (const key of ["data", "response", "results", "invites", "drivers"]) {
+        if (Array.isArray(value[key])) return value[key];
+      }
+    }
+    return [];
+  }
+
+  function findLink(value, depth = 0) {
+    if (depth > 4 || value === null || value === undefined) return null;
+    if (typeof value === "string") return /^https:\/\//.test(value) ? value : null;
+    if (typeof value === "object") {
+      for (const item of Object.values(value)) {
+        const found = findLink(item, depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
   }
 
   function listItem(title, detail, side) {
@@ -660,6 +702,149 @@
       await wakeAndWait();
       return "La voiture est réveillée.";
     },
+    async remoteStart() {
+      await command("tesla_remote_start");
+      return "Démarrage sans clé activé pour 2 minutes.";
+    },
+    async homelink() {
+      const g = (d && d.drive_state) || {};
+      if (!num(g.latitude) || !num(g.longitude)) throw new Error("Position inconnue : actualisez quand la voiture est réveillée.");
+      await command("tesla_homelink_trigger", { latitude: g.latitude, longitude: g.longitude });
+      return "HomeLink déclenché.";
+    },
+    async guestOn() {
+      await command("tesla_guest_mode_set", { enabled: true });
+      return "Mode invité activé.";
+    },
+    async guestOff() {
+      await command("tesla_guest_mode_set", { enabled: false });
+      return "Mode invité désactivé.";
+    },
+    async valetOn() {
+      await command("tesla_valet_mode_on", { pin: pinValue() });
+      return "Mode voiturier activé.";
+    },
+    async valetOff() {
+      const pin = $("pin").value.trim();
+      await command("tesla_valet_mode_off", /^\d{4}$/.test(pin) ? { pin } : {});
+      return "Mode voiturier désactivé.";
+    },
+    async valetPinReset() {
+      await command("tesla_valet_pin_reset");
+      return "PIN voiturier effacé.";
+    },
+    async pinDriveOn() {
+      await command("tesla_pin_to_drive_set", { on: true, pin: pinValue() });
+      return "PIN de conduite activé.";
+    },
+    async pinDriveOff() {
+      await command("tesla_pin_to_drive_set", { on: false, pin: pinValue() });
+      return "PIN de conduite désactivé.";
+    },
+    async pinDriveClear() {
+      await command("tesla_pin_to_drive_clear_admin");
+      return "PIN de conduite effacé.";
+    },
+    async speedSet() {
+      const kmh = Number($("sl-in").value);
+      const mph = Math.min(120, Math.max(50, Math.round((kmh / 1.609344) * 10) / 10));
+      await command("tesla_speed_limit_set", { limit_mph: mph });
+      return `Vitesse maximale réglée à ${kmh} km/h.`;
+    },
+    async speedOn() {
+      await command("tesla_speed_limit_activate", { pin: pinValue() });
+      return "Limitation de vitesse activée.";
+    },
+    async speedOff() {
+      await command("tesla_speed_limit_deactivate", { pin: pinValue() });
+      return "Limitation de vitesse désactivée.";
+    },
+    async speedClearPin() {
+      await command("tesla_speed_limit_clear_pin", { pin: pinValue() });
+      return "PIN de limitation effacé.";
+    },
+    async speedClearAdmin() {
+      await command("tesla_speed_limit_clear_pin_admin");
+      return "PIN de limitation effacé (sans code).";
+    },
+    async updNow() {
+      await command("tesla_software_update_schedule", { offset_seconds: 0 });
+      return "Installation de la mise à jour lancée.";
+    },
+    async updNight() {
+      const now = new Date();
+      const at = new Date(now);
+      at.setHours(2, 0, 0, 0);
+      if (at <= now) at.setDate(at.getDate() + 1);
+      const offset = Math.round((at - now) / 1000);
+      await command("tesla_software_update_schedule", { offset_seconds: offset });
+      return "Mise à jour programmée à 2 h du matin.";
+    },
+    async updCancel() {
+      await command("tesla_software_update_cancel");
+      return "Installation programmée annulée.";
+    },
+    async loadShares() {
+      const [drivers, invites] = await Promise.all([
+        callTool("tesla_vehicle_drivers_list", {}),
+        callTool("tesla_vehicle_share_invites_list", {}),
+      ]);
+      const items = [];
+      for (const dr of (drivers.ok && arrayIn(drivers.data.data)) || []) {
+        const who = [dr.driver_first_name, dr.driver_last_name].filter(Boolean).join(" ") || "Conducteur";
+        items.push(listItem(who, "Conducteur partagé"));
+      }
+      for (const inv of (invites.ok && arrayIn(invites.data.data)) || []) {
+        const revoke = el("button", "btn", "Révoquer");
+        revoke.type = "button";
+        revoke.dataset.run = "shareRevoke";
+        revoke.dataset.confirm = "";
+        revoke.dataset.id = String(inv.id || inv.id_s || "");
+        const until = inv.expires_at ? `expire le ${dateTime(Date.parse(inv.expires_at))}` : inv.state || "";
+        items.push(listItem("Lien de partage", until, revoke));
+      }
+      listInto("shares", items, "Aucun conducteur partagé ni lien actif.");
+      return null;
+    },
+    async shareCreate() {
+      const res = await command("tesla_vehicle_share_invite_create");
+      const link = findLink(res);
+      const box = $("shares");
+      box.replaceChildren();
+      if (link) {
+        const copy = el("button", "btn", "Copier");
+        copy.type = "button";
+        copy.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(link);
+            toast("✓ Lien copié.");
+          } catch {
+            toast("Copie impossible : sélectionnez le lien à la main.", true);
+          }
+        });
+        const text = listItem("Nouveau lien (valable 24 h, usage unique)", link, copy);
+        text.querySelector(".d").style.userSelect = "text";
+        text.querySelector(".d").style.webkitUserSelect = "text";
+        text.querySelector(".d").style.overflowWrap = "anywhere";
+        box.append(text);
+      } else {
+        box.append(el("p", "empty", "Lien créé : retrouvez-le dans l'appli Tesla, rubrique Partage."));
+      }
+      return "Lien de partage créé. Ne l'envoyez qu'à une personne de confiance.";
+    },
+    async shareRevoke(button) {
+      const inviteId = button.dataset.id;
+      if (!inviteId) throw new Error("Identifiant du lien introuvable.");
+      await command("tesla_vehicle_share_invite_revoke", { invite_id: inviteId });
+      button.closest(".item")?.remove();
+      return "Lien révoqué.";
+    },
+    async eraseData() {
+      if ($("erase-word").value.trim().toUpperCase() !== "EFFACER") throw new Error("Tapez EFFACER dans la case pour confirmer.");
+      await command("tesla_erase_user_data");
+      $("erase-word").value = "";
+      return "Données utilisateur effacées.";
+    },
     async loadAlerts() {
       const res = await callTool("tesla_vehicle_recent_alerts", {});
       if (!res.ok) throw new Error(res.data.summary || "Alertes indisponibles.");
@@ -808,6 +993,9 @@
   });
   $("amps-in").addEventListener("input", () => {
     $("amps-out").textContent = `${$("amps-in").value} A`;
+  });
+  $("sl-in").addEventListener("input", () => {
+    $("sl-out").textContent = `${$("sl-in").value} km/h`;
   });
   $("vol-in").addEventListener("input", () => {
     $("vol-out").textContent = String($("vol-in").value).replace(".", ",");
