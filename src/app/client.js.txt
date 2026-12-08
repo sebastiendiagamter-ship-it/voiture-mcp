@@ -1213,6 +1213,64 @@
     }
   });
 
+  // ---------------------------------------------------------------- icône de l'appli
+  // The owner's home-screen icon: any picture, cropped to a centred square and
+  // saved as a 512 px PNG. iOS keeps the icon it saw when the app was added.
+  async function iconRequest(body, type) {
+    const headers = { "Content-Type": type, "X-Voiture-App": "1" };
+    if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+    const response = await fetch("/app/icon", { method: "POST", credentials: "same-origin", headers, body });
+    if (response.status === 403) {
+      lockApp(false);
+      throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+    }
+    if (response.status === 413) throw new Error("Icône trop lourde.");
+    if (!response.ok) throw new Error("Le serveur a refusé l'icône.");
+    return response.json();
+  }
+
+  function showIconStatus(exists) {
+    $("icon-box").classList.toggle("on", exists);
+    $("icon-desc").textContent = exists
+      ? "Votre icône est enregistrée. Pour la voir sur l'écran d'accueil, supprimez l'appli de l'écran d'accueil puis ajoutez-la de nouveau depuis Safari."
+      : "L'icône d'origine est utilisée. Choisissez une image carrée (PNG ou JPEG).";
+  }
+
+  async function loadIcon() {
+    try {
+      showIconStatus((await iconRequest("{}", "application/json")).exists);
+    } catch {
+      // The box keeps its default text.
+    }
+  }
+
+  async function squareIcon(file) {
+    const bitmap = await createImageBitmap(file);
+    const side = Math.min(bitmap.width, bitmap.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 512;
+    canvas
+      .getContext("2d")
+      .drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 512, 512);
+    return new Promise((resolve, reject) =>
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Image illisible."))), "image/png"),
+    );
+  }
+
+  $("icon-file").addEventListener("change", async () => {
+    const file = $("icon-file").files[0];
+    $("icon-file").value = "";
+    if (!file) return;
+    try {
+      await iconRequest(await squareIcon(file), "image/png");
+      showIconStatus(true);
+      toast("✓ Icône enregistrée : ajoutez de nouveau l'appli à l'écran d'accueil pour la voir.");
+    } catch (error) {
+      toast(error.message || "Icône non enregistrée.", true);
+    }
+  });
+
   // ---------------------------------------------------------------- commande vocale
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const voice = { rec: null, listening: false, heard: "" };
@@ -1691,6 +1749,11 @@
       $("watch-code").hidden = false;
       showWatchStatus(true);
       return "Code Apple Watch créé : copiez l'adresse dans le raccourci.";
+    },
+    async iconDelete() {
+      await iconRequest(JSON.stringify({ action: "delete" }), "application/json");
+      showIconStatus(false);
+      return "Icône d'origine rétablie.";
     },
     async photoDelete() {
       await photoRequest(JSON.stringify({ action: "delete" }), "application/json");
@@ -2172,7 +2235,10 @@
       loadHome();
       loadAgenda(false);
     }
-    if (page === "settings") loadWatch();
+    if (page === "settings") {
+      loadWatch();
+      loadIcon();
+    }
   }
 
   function openPage(name) {

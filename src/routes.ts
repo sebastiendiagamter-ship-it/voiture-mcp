@@ -7,6 +7,7 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { APP_AGENDA_PATH, fetchAgenda } from "./app/agenda";
 import { APP_HOME_PATH, handleHome } from "./app/home";
+import { APP_ICON_PATH, customIcon, handleIcon } from "./app/icon";
 import { APP_PHOTO_PATH, handlePhoto } from "./app/photo";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
@@ -198,6 +199,13 @@ async function handleAppHome(request: Request, env: Env): Promise<Response> {
   return handleHome(request, env);
 }
 
+async function handleAppIcon(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleIcon(request, env);
+}
+
 async function handleAppPhoto(request: Request, env: Env): Promise<Response> {
   const auth = await appCookieAuthenticator.authenticate(request, env);
   if (!auth.ok) return auth.response;
@@ -255,11 +263,16 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_HOME_PATH && request.method === "POST") return handleAppHome(request, env);
   if (url.pathname === APP_WATCH_PATH && request.method === "POST") return handleAppWatch(request, env);
   if (url.pathname === APP_PHOTO_PATH && request.method === "POST") return handleAppPhoto(request, env);
+  if (url.pathname === APP_ICON_PATH && request.method === "POST") return handleAppIcon(request, env);
   if (url.pathname === WATCH_PATH && request.method === "POST") return handleWatchVoice(request, env);
   if (url.pathname.startsWith(WEBAUTHN_PREFIX)) {
     const auth = await appCookieAuthenticator.authenticate(request, env);
     if (!auth.ok) return auth.response;
     return handleWebAuthn(request, env);
+  }
+  if (read && (url.pathname === "/app/icon-180.png" || url.pathname === "/app/icon-512.png")) {
+    const icon = await customIcon(env);
+    if (icon) return icon;
   }
   if (read && isAppPath(url.pathname)) {
     const app = appResponse(url.pathname);
