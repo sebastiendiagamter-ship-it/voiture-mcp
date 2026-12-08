@@ -79,7 +79,8 @@
 
   /**
    * The intent of a sentence:
-   *   { action, args?, label, risky? }   a command (risky ones need a tap)
+   *   { action, args?, label, risky? }   a command, run as soon as it is heard
+   *                                      (risky marks what opens or unlocks)
    *   { ask }                            a question about the car
    *   null                               not understood
    */

@@ -1247,15 +1247,6 @@
       speak(reply);
       return;
     }
-    if (intent.risky) {
-      const confirm = el("button", "btn primary wide", `Confirmer : ${intent.label}`);
-      confirm.type = "button";
-      confirm.addEventListener("click", () => runVoice(intent));
-      $("voice-confirm").append(confirm);
-      voiceStatus("Commande sensible : touchez le bouton pour confirmer.");
-      speak(`${intent.label} ? Touchez pour confirmer.`);
-      return;
-    }
     await runVoice(intent);
   }
 
