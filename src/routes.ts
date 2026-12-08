@@ -9,6 +9,7 @@ import { APP_AGENDA_PATH, fetchAgenda } from "./app/agenda";
 import { APP_HOME_PATH, handleHome } from "./app/home";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
+import { APP_WATCH_PATH, handleWatchCode, handleWatchVoice, WATCH_PATH } from "./app/watch";
 import { handleWebAuthn, unlockValid, WEBAUTHN_PREFIX } from "./app/webauthn";
 import { bearerTokenAuthenticator, type McpAuthenticator, OWNER_ID } from "./auth";
 import { readBoundedBody } from "./body";
@@ -178,6 +179,15 @@ async function handleAppAgenda(request: Request, env: Env): Promise<Response> {
   return fetchAgenda(env);
 }
 
+/** /app/watch: the Apple Watch code, behind the same cookie and Face ID
+ * unlock as /app/mcp. */
+async function handleAppWatch(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleWatchCode(request, env);
+}
+
 /** /app/home: the saved home address, behind the same cookie and Face ID
  * unlock as /app/mcp. */
 async function handleAppHome(request: Request, env: Env): Promise<Response> {
@@ -235,6 +245,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_MCP_PATH && request.method === "POST") return handleAppMcp(request, env);
   if (url.pathname === APP_AGENDA_PATH && request.method === "POST") return handleAppAgenda(request, env);
   if (url.pathname === APP_HOME_PATH && request.method === "POST") return handleAppHome(request, env);
+  if (url.pathname === APP_WATCH_PATH && request.method === "POST") return handleAppWatch(request, env);
+  if (url.pathname === WATCH_PATH && request.method === "POST") return handleWatchVoice(request, env);
   if (url.pathname.startsWith(WEBAUTHN_PREFIX)) {
     const auth = await appCookieAuthenticator.authenticate(request, env);
     if (!auth.ok) return auth.response;

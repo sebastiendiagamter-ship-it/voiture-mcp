@@ -26,7 +26,7 @@ export function cleanAddress(value: string): string {
 }
 
 /** The stored home; an older plain-text value is an address without a place id. */
-async function readHome(env: Env): Promise<Home> {
+export async function readHome(env: Env): Promise<Home> {
   const stored = await env.OAUTH_KV.get(HOME_KEY);
   if (!stored) return { address: "", placeId: "" };
   try {
