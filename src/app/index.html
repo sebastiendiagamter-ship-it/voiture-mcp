@@ -269,6 +269,11 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .days .dy[aria-pressed="true"]{color:#fff;background:color-mix(in srgb,var(--accent) 30%,var(--card2));border-color:var(--accent)}
 #sched-delete{color:var(--red);border-color:rgba(255,107,107,.5)}
 #sched-end-wrap[hidden]{display:none}
+.info-grid{margin-top:8px}
+.info-item{border-top:1px solid var(--line);padding:8px 0}
+.info-item:first-child{border-top:0}
+.info-r,.info-v{margin:2px 0;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.info-k{color:var(--mute);font-size:12px;margin:8px 0 2px}
 .voice{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;z-index:6}
 .voice.open{display:flex}
 .voice-box{background:var(--card);border-top:1px solid var(--edge);width:100%;max-width:560px;max-height:92vh;overflow-y:auto;border-radius:18px 18px 0 0;padding:16px 18px calc(env(safe-area-inset-bottom) + 20px);display:flex;flex-direction:column;gap:10px}
@@ -503,7 +508,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="stepper"><button type="button" class="st" id="amps-minus" aria-label="Moins d'ampères">‹</button><output id="amps-out">— A</output><button type="button" class="st" id="amps-plus" aria-label="Plus d'ampères">›</button></div>
     <input type="hidden" id="amps-in" value="16">
     <div class="two"><button type="button" class="btn" data-run="chargeToggle" data-confirm data-label="charge2">Démarrer la recharge</button><button type="button" class="btn" data-run="portToggle" data-confirm data-label="port">Ouvrir la trappe</button></div>
-    <button type="button" class="btn wide" data-run="limitStd" data-confirm>Limite quotidienne (80 %)</button>
+    <div class="two"><button type="button" class="btn" data-run="limitStd" data-confirm>Quotidien (80 %)</button><button type="button" class="btn" data-run="limitMax" data-confirm>Autonomie max</button></div>
   </div>
   <p class="small">Glissez le curseur pour régler la limite ; ‹ › règlent l'intensité. Les deux s'appliquent tout seuls.</p>
 </section>
@@ -587,6 +592,18 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <h2>Partager la voiture</h2>
   <div class="card list" id="shares"><p class="empty">Touchez « Voir les accès ».</p></div>
   <div class="two"><button type="button" class="btn" data-run="loadShares">Voir les accès</button><button type="button" class="btn primary" data-run="shareCreate" data-confirm>Créer un lien (24 h)</button></div>
+  <h2>Informations</h2>
+  <div class="grid info-grid">
+    <button type="button" class="btn" data-info="tesla_vehicle_release_notes">Notes de mise à jour</button>
+    <button type="button" class="btn" data-info="tesla_vehicle_warranty">Garantie</button>
+    <button type="button" class="btn" data-info="tesla_vehicle_service_data">Entretien</button>
+    <button type="button" class="btn" data-info="tesla_vehicle_options">Équipements</button>
+    <button type="button" class="btn" data-info="tesla_vehicle_eligible_upgrades">Mises à niveau</button>
+    <button type="button" class="btn" data-info="tesla_vehicle_eligible_subscriptions">Abonnements</button>
+    <button type="button" class="btn" data-info="tesla_vehicle_drivers_list">Conducteurs</button>
+    <button type="button" class="btn" data-info="tesla_vehicle_mobile_enabled">Accès à distance</button>
+  </div>
+  <div class="card" id="info-box" hidden><div class="t" id="info-title"></div><div id="info-body"></div></div>
 </section>
 
 <section class="view" id="v-settings">
