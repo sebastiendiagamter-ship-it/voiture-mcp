@@ -9,6 +9,7 @@ import SCRIPT from "./client.js.txt";
 import { FONTS_WOFF2_B64 } from "./fonts";
 import { ICON_180_PNG_B64, ICON_512_PNG_B64 } from "./icons";
 import PAGE from "./index.html";
+import VOICE_SCRIPT from "./voice.js.txt";
 
 export const APP_PATH = "/app";
 
@@ -52,6 +53,8 @@ export function appResponse(pathname: string): Response | null {
       return asset(PAGE, "text/html; charset=utf-8", 0);
     case `${APP_PATH}/app.js`:
       return asset(SCRIPT, "text/javascript; charset=utf-8", 0);
+    case `${APP_PATH}/voice.js`:
+      return asset(VOICE_SCRIPT, "text/javascript; charset=utf-8", 0);
     case `${APP_PATH}/manifest.webmanifest`:
       return asset(MANIFEST, "application/manifest+json", 3600);
     case `${APP_PATH}/icon-180.png`:

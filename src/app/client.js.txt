@@ -982,6 +982,274 @@
     box.append(buttons);
   }
 
+  // ---------------------------------------------------------------- commande vocale
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const voice = { rec: null, listening: false, heard: "" };
+
+  function speak(text) {
+    try {
+      if (!window.speechSynthesis || !$("voice").classList.contains("open")) return;
+      const utterance = new SpeechSynthesisUtterance(text.replace(/^✓\s*/, ""));
+      utterance.lang = "fr-FR";
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // Speech output is a bonus; the text is on screen.
+    }
+  }
+
+  function voiceStatus(text, isError = false) {
+    const box = $("voice-status");
+    box.textContent = text;
+    box.classList.toggle("err", isError);
+  }
+
+  function setListening(on) {
+    voice.listening = on;
+    $("voice-mic").classList.toggle("on", on);
+    $("voice-mic").setAttribute("aria-label", on ? "Arrêter l'écoute" : "Parler");
+  }
+
+  function openVoice() {
+    $("voice").classList.add("open");
+    $("voice-heard").textContent = "";
+    $("voice-confirm").replaceChildren();
+    $("voice-text").value = "";
+    const examples = $("voice-examples");
+    examples.replaceChildren();
+    for (const example of window.VoiceParser.EXAMPLES) {
+      const chip = el("button", "voice-chip", example);
+      chip.type = "button";
+      // An example only fills the field: nothing is sent to the car until OK.
+      chip.addEventListener("click", () => {
+        $("voice-text").value = example;
+        voiceStatus("Touchez OK pour envoyer cette commande.");
+      });
+      examples.append(chip);
+    }
+    if (Recognition) listen();
+    else voiceStatus("Touchez le champ ci-dessous, puis le micro 🎙 du clavier pour dicter.");
+  }
+
+  function closeVoice() {
+    if (voice.rec && voice.listening) voice.rec.abort();
+    setListening(false);
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      // nothing to stop
+    }
+    $("voice").classList.remove("open");
+  }
+
+  function listen() {
+    if (!Recognition) {
+      voiceStatus("Dictée indisponible ici : touchez le champ, puis le micro 🎙 du clavier.");
+      $("voice-text").focus();
+      return;
+    }
+    if (voice.listening) {
+      voice.rec.stop();
+      return;
+    }
+    const rec = new Recognition();
+    rec.lang = "fr-FR";
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    voice.heard = "";
+    rec.onresult = (event) => {
+      let text = "";
+      for (const result of event.results) text += result[0].transcript;
+      voice.heard = text.trim();
+      $("voice-heard").textContent = voice.heard ? `« ${voice.heard} »` : "";
+    };
+    rec.onerror = (event) => {
+      setListening(false);
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        voiceStatus("Micro non autorisé. Autorisez le micro et la Dictée, ou dictez avec le clavier ci-dessous.", true);
+      } else if (event.error === "no-speech") {
+        voiceStatus("Je n'ai rien entendu. Touchez le micro et réessayez.");
+      } else if (event.error !== "aborted") {
+        voiceStatus("Écoute interrompue. Touchez le micro pour réessayer.", true);
+      }
+    };
+    rec.onend = () => {
+      setListening(false);
+      if (voice.heard) handleVoice(voice.heard);
+    };
+    voice.rec = rec;
+    $("voice-heard").textContent = "";
+    $("voice-confirm").replaceChildren();
+    try {
+      rec.start();
+      setListening(true);
+      voiceStatus("Je vous écoute…");
+    } catch {
+      voiceStatus("Dictée indisponible : touchez le champ, puis le micro 🎙 du clavier.", true);
+    }
+  }
+
+  async function nextAppointment() {
+    await loadAgenda(false);
+    const now = Date.now();
+    const coming = (agenda.events || []).filter((ev) => !ev.allDay && new Date(ev.end).getTime() > now);
+    return coming.find((ev) => ev.place) || coming[0] || null;
+  }
+
+  async function answer(kind) {
+    const c = charge();
+    const k = climate();
+    const veh = v();
+    const battery = num(c.battery_level) ? `Batterie à ${c.battery_level} %, ${km(c.battery_range)} d'autonomie.` : "";
+    if (kind === "battery") {
+      if (!battery) return "Je n'ai pas encore les données de la batterie. Touchez Actualiser.";
+      return c.charging_state === "Charging" ? `${battery} En charge.` : battery;
+    }
+    if (kind === "locked") {
+      if (veh.locked === true) return "Oui, la voiture est verrouillée.";
+      if (veh.locked === false) return "Non, la voiture n'est pas verrouillée.";
+      return "Je ne sais pas encore : touchez Actualiser.";
+    }
+    if (kind === "temperature") {
+      if (!num(k.inside_temp) && !num(k.outside_temp)) return "Je n'ai pas encore les températures.";
+      return `Il fait ${deg(k.inside_temp)} dans la voiture et ${deg(k.outside_temp)} dehors.`;
+    }
+    if (kind === "sentry") return veh.sentry_mode ? "Le mode Sentinelle est activé." : "Le mode Sentinelle est désactivé.";
+    if (kind === "position") {
+      const g = (d && d.drive_state) || {};
+      if (!num(g.latitude)) return "Je n'ai pas encore la position de la voiture.";
+      const link = el("a", "btn wide", "Voir la voiture dans Plans");
+      link.href = `https://maps.apple.com/?ll=${g.latitude},${g.longitude}&q=${encodeURIComponent("Ma voiture")}`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      $("voice-confirm").replaceChildren(link);
+      return "Voici la dernière position connue de la voiture.";
+    }
+    if (kind === "next") {
+      const next = await nextAppointment();
+      if (!next) return "Aucun rendez-vous à venir cette semaine.";
+      const start = new Date(next.start);
+      return `Prochain rendez-vous : ${next.title}, ${dayLabel(start).toLowerCase()} à ${hm(start)}${next.place ? `, ${next.place}` : ""}.`;
+    }
+    const locked = veh.locked === true ? "Voiture verrouillée." : veh.locked === false ? "Voiture déverrouillée." : "";
+    return [battery, locked, num(k.inside_temp) ? `${deg(k.inside_temp)} à l'intérieur.` : ""].filter(Boolean).join(" ") || "Touchez Actualiser pour avoir l'état de la voiture.";
+  }
+
+  const VOICE_ACTIONS = {
+    async goHome() {
+      if (home.address === null) {
+        try {
+          home.address = await homeRequest({});
+        } catch {
+          home.address = "";
+        }
+      }
+      if (!home.address) throw new Error("Enregistrez d'abord l'adresse de la maison dans l'onglet Trajets.");
+      await command("tesla_navigation_send_destination", { destination: home.address });
+      return "Itinéraire vers la maison envoyé à la voiture.";
+    },
+    async goNext() {
+      const next = await nextAppointment();
+      if (!next || !next.place) throw new Error("Pas de prochain rendez-vous avec une adresse.");
+      await command("tesla_navigation_send_destination", { destination: next.place });
+      return `Itinéraire vers « ${next.title} » envoyé à la voiture.`;
+    },
+    async goTo({ place }) {
+      await command("tesla_navigation_send_destination", { destination: place });
+      return `Itinéraire vers ${place} envoyé à la voiture.`;
+    },
+    async climate({ on, temp }) {
+      if (!on) {
+        await command("tesla_climate_stop");
+        return "Climatisation coupée.";
+      }
+      if (temp !== undefined) {
+        await command("tesla_climate_set_temperatures", { driver_temp_celsius: temp, passenger_temp_celsius: temp });
+        tempValue = temp;
+      }
+      await command("tesla_climate_start");
+      return temp !== undefined ? `Climatisation lancée à ${deg(temp)}.` : "Climatisation lancée.";
+    },
+    async defrost({ on }) {
+      await command("tesla_climate_set_preconditioning_max", { on });
+      return on ? "Dégivrage maximal lancé." : "Dégivrage arrêté.";
+    },
+    async wheel({ on }) {
+      await withClimate("tesla_steering_wheel_heater_set", { on });
+      return on ? "Volant chauffant allumé." : "Volant chauffant éteint.";
+    },
+    async seat({ seat, level }) {
+      await withClimate("tesla_seat_heater_set", { seats: [{ seat, level: LEVELS[level] }] });
+      return level ? `Siège chauffant réglé au niveau ${level}.` : "Siège chauffant éteint.";
+    },
+    async sentry({ on }) {
+      await command(on ? "tesla_sentry_mode_on" : "tesla_sentry_mode_off");
+      return on ? "Mode Sentinelle activé." : "Mode Sentinelle désactivé.";
+    },
+    async limit({ percent }) {
+      await command("tesla_charge_set_limit", { percent });
+      return `Limite de charge réglée à ${percent} %.`;
+    },
+    async charge({ on }) {
+      await command(on ? "tesla_charge_start" : "tesla_charge_stop");
+      return on ? "Recharge lancée." : "Recharge arrêtée.";
+    },
+  };
+  for (const name of [
+    "lock",
+    "unlock",
+    "trunkOpen",
+    "trunkClose",
+    "frunkOpen",
+    "windowsVent",
+    "windowsClose",
+    "portOpen",
+    "portClose",
+    "honk",
+    "flash",
+    "wake",
+    "volUp",
+    "volDown",
+    "nextTrack",
+    "prevTrack",
+    "playPause",
+  ]) {
+    VOICE_ACTIONS[name] = () => ACTIONS[name]();
+  }
+
+  async function runVoice(intent) {
+    $("voice-confirm").replaceChildren();
+    voiceStatus(`${intent.label}…`);
+    try {
+      const message = await VOICE_ACTIONS[intent.action](intent.args || {});
+      voiceStatus(`✓ ${message}`);
+      speak(message);
+      setTimeout(() => refresh(true), 2500);
+    } catch (error) {
+      voiceStatus(error.message, true);
+      speak("La commande n'a pas abouti.");
+    }
+  }
+
+  async function handleVoice(text) {
+    $("voice-heard").textContent = `« ${text} »`;
+    $("voice-confirm").replaceChildren();
+    const intent = window.VoiceParser.parse(text);
+    if (!intent) {
+      voiceStatus("Je n'ai pas compris. Essayez une des phrases ci-dessous.");
+      speak("Je n'ai pas compris.");
+      return;
+    }
+    if (intent.ask) {
+      const reply = await answer(intent.ask);
+      voiceStatus(reply);
+      speak(reply);
+      return;
+    }
+    await runVoice(intent);
+  }
+
   /** Seat, wheel and auto-seat settings need the climate on: start it first. */
   async function withClimate(name, args) {
     if (!climate().is_climate_on) {
@@ -1673,6 +1941,20 @@
       refresh(true);
       if ($("v-trips").classList.contains("show")) loadAgenda(false);
     }
+  });
+  $("mic").addEventListener("click", openVoice);
+  $("voice-mic").addEventListener("click", listen);
+  $("voice-close").addEventListener("click", closeVoice);
+  $("voice").addEventListener("click", (event) => {
+    if (event.target === $("voice")) closeVoice();
+  });
+  $("voice-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $("voice-text").value.trim();
+    if (!text) return;
+    $("voice-text").value = "";
+    $("voice-text").blur();
+    handleVoice(text);
   });
   $("lock-go").addEventListener("click", () => {
     if (lockAction === "code") return openSheet();
