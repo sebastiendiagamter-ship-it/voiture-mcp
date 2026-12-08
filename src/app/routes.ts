@@ -12,9 +12,10 @@ import { VOICE_SCRIPT } from "./voice-parser";
 
 export const APP_PATH = "/app";
 
-/** Same-origin script and fetch only; inline styles for the single page; the phone's own fonts. */
+/** Same-origin script and fetch only; inline styles for the single page; the phone's own fonts;
+ * the owner's car photo as a blob: URL. */
 export const APP_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const MANIFEST = JSON.stringify({
   name: "Ma voiture",

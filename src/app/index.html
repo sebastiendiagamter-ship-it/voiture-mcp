@@ -18,6 +18,7 @@
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 var(--font)}
 body{padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + var(--tab) + 24px);max-width:560px;margin:0 auto;-webkit-user-select:none;user-select:none;background:radial-gradient(120% 50% at 50% 38%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 70%) no-repeat fixed,var(--bg)}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.btn,.tile .lab,.seat,.seg button,.lock .big{overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
 header{display:flex;align-items:center;gap:12px}
 .head-c{flex:1;text-align:center;display:flex;flex-direction:column;align-items:center}
 .head-name{margin:0;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -32,15 +33,19 @@ header h1{margin:0;font-size:22px;font-weight:700;letter-spacing:.12em;text-tran
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:20px}
 .stats .r{text-align:right}
-.big{margin:0;font-size:40px;font-weight:200;line-height:1.05;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat-big{margin:0;font-size:40px;font-weight:200;line-height:1.05;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lab-acc,.lab-amb{margin:6px 0 0;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--accent-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lab-amb{color:var(--amber)}
 .scene{position:relative;margin:18px -16px 0}
-.scene svg{display:block;width:100%;height:auto}
+.scene-art{display:block;width:100%;height:auto}
 .socle-glow{stop-color:var(--accent)}
 .socle-line{stroke:var(--accent)}
 .socle-fill{fill:#1c090b;stroke:var(--accent)}
 .car-light{stroke:var(--accent)}
+.car-photo{position:absolute;left:6%;width:88%;height:auto;bottom:20%;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))}
+.car-photo[hidden]{display:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+label.btn{display:block;cursor:pointer}
 .scene-batt{position:absolute;left:20px;bottom:4%;display:flex;align-items:center;gap:8px}
 .scene-batt .bolt{width:30px;height:30px;border-radius:50%;border:1px solid var(--accent);display:grid;place-items:center;background:var(--bg)}
 .scene-batt strong{font-size:40px;font-weight:300;line-height:1}
@@ -70,7 +75,7 @@ h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
 .tile.warn .lab{color:var(--amber)}
 .tile.confirm,.btn.confirm{background:var(--accent-fill);border-color:var(--accent);color:#fff;box-shadow:0 0 18px var(--glow)}
 .tile.confirm .hint{color:#fff}
-#faceid-box.on .t::after,#watch-box.on .t::after{content:" ✓";color:var(--green)}
+#faceid-box.on .t::after,#watch-box.on .t::after,#photo-box.on .t::after{content:" ✓";color:var(--green)}
 .round{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .round .tile{min-height:92px;padding:12px 6px;align-items:center;justify-content:center;text-align:center;gap:6px}
 .round .tile{padding:12px 4px}
@@ -102,7 +107,7 @@ h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
 .switch.on{background:var(--accent-fill);border-color:var(--accent);box-shadow:0 0 12px var(--glow)}
 .switch.on::after{transform:translateX(20px);background:#fff}
 .dial{position:relative;width:236px;max-width:100%;margin:4px auto 0}
-.dial svg{display:block;width:100%;height:auto}
+.dial-art{display:block;width:100%;height:auto}
 .dial-bg{stroke:#2a1416}
 .dial-fill{stroke:var(--accent);filter:drop-shadow(0 0 6px var(--accent));transition:stroke-dasharray .3s}
 .dial-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
@@ -114,6 +119,12 @@ h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
 .seg button{padding:11px 2px;border-radius:10px;font-size:10px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--mute);background:var(--card2);border:1px solid var(--line)}
 .seg button.sel{color:#fff;background:color-mix(in srgb,var(--accent) 28%,var(--card2));border-color:var(--accent);box-shadow:0 0 14px var(--glow)}
+.segbar{position:relative;display:flex;gap:3px;margin:2px 0 14px}
+.segbar i{flex:1;height:30px;border-radius:3px;background:#1a0e10}
+.segbar i.to{background:var(--line)}
+.segbar i.on{background:var(--accent);box-shadow:0 0 8px var(--glow)}
+.segbar i.low{background:var(--amber);box-shadow:none}
+.segbar b{position:absolute;top:-5px;width:2px;height:40px;background:var(--ink);border-radius:1px}
 .seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .seats .back{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .seat{background:var(--card2);border:1px solid var(--edge);border-radius:12px;padding:12px 4px;text-align:center;font-size:10px;font-weight:700;letter-spacing:.02em;text-transform:uppercase}
@@ -121,12 +132,6 @@ h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
 .seat .lv{display:flex;justify-content:center;gap:4px;margin-top:8px}
 .seat .lv i{width:14px;height:4px;border-radius:2px;background:var(--line)}
 .seat .lv i.h{background:var(--accent);box-shadow:0 0 6px var(--accent)}
-.segbar{position:relative;display:flex;gap:3px;margin:2px 0 14px}
-.segbar i{flex:1;height:30px;border-radius:3px;background:#1a0e10}
-.segbar i.to{background:var(--line)}
-.segbar i.on{background:var(--accent);box-shadow:0 0 8px var(--glow)}
-.segbar i.low{background:var(--amber);box-shadow:none}
-.segbar b{position:absolute;top:-5px;width:2px;height:40px;background:var(--ink);border-radius:1px}
 input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .range-head{display:flex;justify-content:space-between;align-items:baseline}
 .range-head b{font-size:24px;font-weight:300}
@@ -135,6 +140,7 @@ input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
 label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
 .inline{display:flex;gap:8px}
+.three .btn,.route-buttons .btn{font-size:11px;letter-spacing:0;padding:12px 4px}
 .list .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .list .item:first-child{border-top:0;padding-top:0}
 .list .item .btn{padding:8px 12px;flex:none}
@@ -168,8 +174,6 @@ a.link{color:var(--accent-ink);text-decoration:none;font-weight:600;white-space:
 .next-where{color:var(--mute);font-size:14px}
 .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px;margin-top:10px}
 a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-decoration:none}
-.three .btn,.route-buttons .btn{font-size:11px;letter-spacing:0;padding:12px 4px}
-.btn,.tile .lab,.seat,.seg button,.lock .big{overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
 .day{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin:18px 2px 2px}
 .rdv{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:8px}
 .rdv.past{opacity:.5}
@@ -220,11 +224,11 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 
 <section class="view show" id="v-home">
   <div class="stats" aria-live="polite">
-    <div><p class="big" id="range">— km</p><p class="lab-acc">Autonomie</p></div>
-    <div class="r"><p class="big" id="home-next-time">--:--</p><p class="lab-amb" id="home-next-label">Prochain rendez-vous</p></div>
+    <div><p class="stat-big" id="range">— km</p><p class="lab-acc">Autonomie</p></div>
+    <div class="r"><p class="stat-big" id="home-next-time">--:--</p><p class="lab-amb" id="home-next-label">Prochain rendez-vous</p></div>
   </div>
   <div class="scene">
-    <svg viewBox="0 120 390 172" role="img" aria-label="La voiture sur son socle">
+    <svg class="scene-art" viewBox="0 90 390 202" aria-hidden="true">
       <defs>
         <linearGradient id="carbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f7fb"/><stop offset=".55" stop-color="#a7b3c4"/><stop offset="1" stop-color="#3c4656"/></linearGradient>
         <radialGradient id="socle" cx=".5" cy=".5" r=".5"><stop offset="0" class="socle-glow" stop-opacity=".55"/><stop offset="1" class="socle-glow" stop-opacity="0"/></radialGradient>
@@ -235,7 +239,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <ellipse class="socle-line" cx="195" cy="236" rx="118" ry="25" fill="none" stroke-opacity=".7" stroke-width="6" stroke-dasharray="40 6"/>
       <ellipse class="socle-line" cx="195" cy="236" rx="80" ry="16" fill="none" stroke-opacity=".4" stroke-width="1"/>
       <ellipse cx="195" cy="234" rx="140" ry="10" fill="#000" opacity=".55"/>
-      <g transform="translate(35 114)">
+      <g id="carsvg" transform="translate(35 114)">
         <path d="M14 84c0-11 7-17 22-19l58-7c18-19 40-29 68-29h50c22 0 42 11 60 28l22 5c11 2 16 10 16 21v6c0 4-3 6-7 6H20c-4 0-7-3-6-7z" fill="url(#carbody)"/>
         <path d="M106 58c15-14 33-21 56-21h46c19 0 35 8 50 21z" fill="#0d0d12"/>
         <path class="car-light" d="M120 56c12-10 26-15 42-15h20" stroke-opacity=".6" stroke-width="2" fill="none"/>
@@ -246,6 +250,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
         <circle cx="250" cy="96" r="21" fill="#05080e"/><circle cx="250" cy="96" r="13" fill="#5d6878" stroke="#cfd8e3" stroke-width="1.5"/>
       </g>
     </svg>
+    <img id="carphoto" class="car-photo" alt="" hidden>
     <div class="scene-batt" id="scene-batt"><span class="bolt"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><strong><span id="battery">--</span><small class="pct">%</small></strong></div>
   </div>
   <div class="sub"><span id="charging">—</span><span id="limit">Limite —</span></div>
@@ -293,7 +298,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   </div>
   <div class="card">
         <div class="dial">
-      <svg viewBox="0 0 236 236" aria-hidden="true"><circle class="dial-bg" cx="118" cy="118" r="100" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="471.2 628.3" transform="rotate(135 118 118)"/><circle class="dial-fill" id="dialfill" cx="118" cy="118" r="100" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="0 628.3" transform="rotate(135 118 118)"/></svg>
+      <svg class="dial-art" viewBox="0 0 236 236" aria-hidden="true"><circle class="dial-bg" cx="118" cy="118" r="100" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="471.2 628.3" transform="rotate(135 118 118)"/><circle class="dial-fill" id="dialfill" cx="118" cy="118" r="100" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="0 628.3" transform="rotate(135 118 118)"/></svg>
       <div class="dial-c"><output id="tval">22,0 °C</output><span class="dial-lab">Température</span></div>
     </div>
     <div class="dial-row"><button type="button" id="tminus" aria-label="Moins">−</button><button type="button" id="tplus" aria-label="Plus">+</button></div>
@@ -413,6 +418,12 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <button type="button" class="btn wide" id="watch-copy">Copier l'adresse</button>
     </div>
     <div class="two"><button type="button" class="btn" data-run="watchRevoke" data-confirm>Révoquer</button><button type="button" class="btn primary" data-run="watchCreate" data-confirm id="watch-create">Créer un code</button></div>
+  </div>
+  <div class="card" id="photo-box">
+    <div class="t">Photo de la voiture</div>
+    <div class="d" id="photo-desc">L'accueil montre un dessin. Choisissez une photo de profil ou de trois quarts ; une image au fond transparent (PNG) rend le mieux.</div>
+    <input type="file" id="photo-file" class="vh" accept="image/png,image/jpeg,image/webp">
+    <div class="two"><button type="button" class="btn" data-run="photoDelete" data-confirm>Retirer</button><label class="btn primary" for="photo-file">Choisir une photo</label></div>
   </div>
   <h2>Sécurité</h2>
   <div class="grid">
