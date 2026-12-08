@@ -57,11 +57,11 @@ export function appResponse(pathname: string): Response | null {
     case `${APP_PATH}/voice.js`:
       return asset(VOICE_SCRIPT, "text/javascript; charset=utf-8", 0);
     case `${APP_PATH}/manifest.webmanifest`:
-      return asset(MANIFEST, "application/manifest+json", 3600);
+      return asset(MANIFEST, "application/manifest+json", 0);
     case `${APP_PATH}/icon-180.png`:
-      return asset(bytesFromBase64(ICON_180_PNG_B64, 65_536), "image/png", 86_400);
+      return asset(bytesFromBase64(ICON_180_PNG_B64, 65_536), "image/png", 0);
     case `${APP_PATH}/icon-512.png`:
-      return asset(bytesFromBase64(ICON_512_PNG_B64, 65_536), "image/png", 86_400);
+      return asset(bytesFromBase64(ICON_512_PNG_B64, 65_536), "image/png", 0);
     default: {
       const file = pathname.startsWith(FONT_PREFIX) ? pathname.slice(FONT_PREFIX.length) : "";
       const font = Object.hasOwn(FONTS_WOFF2_B64, file) ? FONTS_WOFF2_B64[file] : undefined;

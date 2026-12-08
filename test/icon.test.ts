@@ -26,12 +26,19 @@ describe("home-screen icon", () => {
       expect(icon.headers.get("Cache-Control")).toBe("no-cache");
       expect(new Uint8Array(await icon.arrayBuffer())).toEqual(PNG);
     }
+    const page = await (await SELF.fetch(`${BASE}/app`)).text();
+    const version = /\/app\/icon-180\.png\?v=([a-z0-9]+)"/.exec(page)?.[1];
+    expect(version).toBeTruthy();
+    expect(await (await SELF.fetch(`${BASE}/app/manifest.webmanifest`)).text()).toContain(
+      `/app/icon-512.png?v=${version}`,
+    );
     expect(await (await post("{}", "application/json")).json()).toEqual({ exists: true });
     expect(await (await post(JSON.stringify({ action: "delete" }), "application/json")).json()).toEqual({
       exists: false,
     });
     expect(await customIcon(env)).toBeNull();
     expect(new Uint8Array(await (await SELF.fetch(`${BASE}/app/icon-180.png`)).arrayBuffer())).toEqual(builtIn);
+    expect(await (await SELF.fetch(`${BASE}/app`)).text()).toContain('href="/app/icon-180.png"');
   });
 
   it("takes PNG only, within its size, and refuses bad JSON", async () => {

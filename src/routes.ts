@@ -7,7 +7,7 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { APP_AGENDA_PATH, fetchAgenda } from "./app/agenda";
 import { APP_HOME_PATH, handleHome } from "./app/home";
-import { APP_ICON_PATH, customIcon, handleIcon } from "./app/icon";
+import { APP_ICON_PATH, customIcon, handleIcon, withIconVersion } from "./app/icon";
 import { APP_PHOTO_PATH, handlePhoto } from "./app/photo";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
@@ -276,6 +276,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   }
   if (read && isAppPath(url.pathname)) {
     const app = appResponse(url.pathname);
+    const named = url.pathname === "/app" || url.pathname === "/app/" || url.pathname === "/app/manifest.webmanifest";
+    if (app && named) return withIconVersion(app, env);
     if (app) return app;
   }
 
