@@ -1,0 +1,120 @@
+import { SELF } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { voiceParser } from "../src/app/voice-parser";
+import { handleWatchCode } from "../src/app/watch";
+
+const BASE = "https://tesla-mcp.example";
+const parse = (text: string) => voiceParser.parse(text);
+
+describe("voice parser", () => {
+  it.each([
+    ["Allume la clim à 21", "climate", { on: true, temp: 21 }],
+    ["mets la clim à vingt-deux degrés", "climate", { on: true, temp: 22 }],
+    ["Coupe la clim", "climate", { on: false }],
+    ["Préchauffe la voiture", "climate", { on: true }],
+    ["Chauffe le siège conducteur", "seat", { seat: "front_left", level: 3 }],
+    ["siège passager niveau 1", "seat", { seat: "front_right", level: 1 }],
+    ["éteins le siège arrière gauche", "seat", { seat: "rear_left", level: 0 }],
+    ["allume le volant", "wheel", { on: true }],
+    ["Dégivre le pare-brise", "defrost", { on: true }],
+    ["Emmène-moi à la maison", "goHome", undefined],
+    ["on rentre à la maison", "goHome", undefined],
+    ["Emmène-moi au prochain rendez-vous", "goNext", undefined],
+    ["Va à la gare Saint-Jean", "goTo", { place: "la gare Saint-Jean" }],
+    ["emmène moi au 12 cours de l'Intendance à Bordeaux", "goTo", { place: "12 cours de l'Intendance à Bordeaux" }],
+    ["Ouvre le coffre", "trunkOpen", undefined],
+    ["ferme le coffre", "trunkClose", undefined],
+    ["ouvre le frunk", "frunkOpen", undefined],
+    ["Verrouille la voiture", "lock", undefined],
+    ["déverrouille la voiture", "unlock", undefined],
+    ["ouvre les vitres", "windowsVent", undefined],
+    ["ferme les fenêtres", "windowsClose", undefined],
+    ["ouvre la trappe", "portOpen", undefined],
+    ["Lance la recharge", "charge", { on: true }],
+    ["arrête la charge", "charge", { on: false }],
+    ["Limite de charge à 80", "limit", { percent: 80 }],
+    ["active la sentinelle", "sentry", { on: true }],
+    ["désactive le mode sentinelle", "sentry", { on: false }],
+    ["klaxonne", "honk", undefined],
+    ["fais un appel de phares", "flash", undefined],
+    ["réveille la voiture", "wake", undefined],
+    ["baisse le volume", "volDown", undefined],
+    ["chanson suivante", "nextTrack", undefined],
+  ])("understands « %s »", (text, action, args) => {
+    const intent = parse(text);
+    expect(intent?.action).toBe(action);
+    if (args) expect(intent?.args).toEqual(args);
+  });
+
+  it.each([
+    ["Quelle est mon autonomie ?", "battery"],
+    ["est-ce que la voiture est verrouillée", "locked"],
+    ["quelle température fait-il dans la voiture", "temperature"],
+    ["où est la voiture", "position"],
+    ["c'est quoi mon prochain rendez-vous", "next"],
+  ])("answers « %s »", (text, ask) => {
+    expect(parse(text)).toEqual({ ask });
+  });
+
+  it("says when it does not understand", () => {
+    expect(parse("bonjour")).toBeNull();
+    expect(parse("")).toBeNull();
+  });
+
+  it("is served to the page as a self-contained script", async () => {
+    const script = await (await SELF.fetch(`${BASE}/app/voice.js`)).text();
+    expect(script).toContain("const __name = (target) => target;");
+    expect(script).toContain("window.VoiceParser = (function makeVoiceParser()");
+    expect(script).not.toMatch(/\bfetch\(|XMLHttpRequest|import\(/);
+  });
+});
+
+describe("Apple Watch", () => {
+  beforeEach(async () => {
+    await env.OAUTH_KV.delete("watch:token-hash");
+  });
+
+  const code = (body: unknown) =>
+    handleWatchCode(new Request(`${BASE}/app/watch`, { method: "POST", body: JSON.stringify(body) }), env);
+  const voix = (token: string | null, body: string) =>
+    SELF.fetch(`${BASE}/voix`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": `198.51.100.${Math.floor(Math.random() * 200)}`,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body,
+    });
+
+  it("creates a code shown once, checks it, and revokes it", async () => {
+    expect(await (await code({})).json()).toEqual({ exists: false });
+    const created = (await (await code({ action: "create" })).json()) as { exists: boolean; token: string };
+    expect(created.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await (await code({})).json()).toEqual({ exists: true });
+    expect((await env.OAUTH_KV.get("watch:token-hash")) ?? "").not.toContain(created.token);
+
+    expect((await voix(null, JSON.stringify({ texte: "klaxonne" }))).status).toBe(401);
+    expect((await voix("x".repeat(43), JSON.stringify({ texte: "klaxonne" }))).status).toBe(401);
+    const unknown = await voix(created.token, JSON.stringify({ texte: "bonjour" }));
+    expect(unknown.status).toBe(200);
+    expect(unknown.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(await unknown.text()).toBe("Je n'ai pas compris « bonjour ».");
+    expect(await (await voix(created.token, JSON.stringify({ texte: "  " }))).text()).toBe("Je n'ai rien entendu.");
+
+    expect(await (await code({ action: "revoke" })).json()).toEqual({ exists: false });
+    expect((await voix(created.token, JSON.stringify({ texte: "klaxonne" }))).status).toBe(401);
+  });
+
+  it("refuses unknown actions and bad JSON", async () => {
+    expect((await code({ action: "steal" })).status).toBe(400);
+    const bad = await handleWatchCode(new Request(`${BASE}/app/watch`, { method: "POST", body: "nope" }), env);
+    expect(bad.status).toBe(400);
+  });
+
+  it("keeps /app/watch behind the session", async () => {
+    const response = await SELF.fetch(`${BASE}/app/watch`, { method: "POST", body: "{}" });
+    expect([401, 403]).toContain(response.status);
+  });
+});

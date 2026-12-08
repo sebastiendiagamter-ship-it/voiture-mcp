@@ -1,9 +1,20 @@
-// Voice commands for the /app page: turns a French sentence ("allume la clim
-// à 21", "emmène-moi à la maison", "quelle est mon autonomie ?") into an
-// intent the page then carries out. Pure and local: no network, no model.
-// Served as /app/voice.js before /app/app.js, which reads window.VoiceParser.
-"use strict";
-(() => {
+// Voice commands: turns a French sentence ("allume la clim à 21",
+// "emmène-moi à la maison", "quelle est mon autonomie ?") into an intent.
+// Pure and local: no network, no model. The same code runs in two places:
+// the /app page gets it as /app/voice.js (VOICE_SCRIPT, the factory's own
+// source text), and /voix, the Apple Watch shortcut's endpoint, imports it.
+// Keep everything inside makeVoiceParser: its source is sent to the browser
+// as is, so it must not use anything from outside its own body.
+
+export type VoiceIntent = {
+  action?: string;
+  args?: Record<string, unknown>;
+  label?: string;
+  risky?: boolean;
+  ask?: string;
+};
+
+export function makeVoiceParser() {
   const SEATS = [
     { key: "rear_left", words: /arriere gauche/ },
     { key: "rear_right", words: /arriere droit/ },
@@ -39,7 +50,7 @@
   };
 
   /** Lower case, no accents, no punctuation but the decimal comma, single spaces. */
-  function normalize(text) {
+  function normalize(text: unknown): string {
     let n = String(text || "")
       .toLowerCase()
       .normalize("NFD")
@@ -51,30 +62,31 @@
       .trim();
     // Spelled-out numbers, longest first, so "vingt deux" wins over "vingt".
     for (const word of Object.keys(NUMBERS).sort((a, b) => b.length - a.length)) {
-      n = n.replace(new RegExp(`\\b${word}\\b`, "g"), String(NUMBERS[word]));
+      n = n.replace(new RegExp(`\\b${word}\\b`, "g"), String(NUMBERS[word as keyof typeof NUMBERS]));
     }
     return n;
   }
 
-  const firstNumber = (n) => {
+  const firstNumber = (n: string): number | null => {
     const m = /(\d+(?:\.\d+)?)/.exec(n);
     return m ? Number(m[1]) : null;
   };
-  const has = (n, re) => re.test(n);
+  const has = (n: string, re: RegExp): boolean => re.test(n);
   const OFF = /\b(eteins|eteindre|eteint|coupe|couper|arrete|arreter|stop|desactive|desactiver|enleve)\b/;
-  const ON = /\b(allume|allumer|lance|lancer|demarre|demarrer|active|activer|mets|mettre|met|chauffe|chauffer|branche)\b/;
-  const OPEN = /\b(ouvre|ouvrir|ouvert|entrouvre|entrouvrir|baisse|baisser|aere|aerer)\b/;
+  const ON =
+    /\b(allume|allumer|lance|lancer|demarre|demarrer|active|activer|mets|mettre|met|chauffe|chauffer|branche)\b/;
   const CLOSE = /\b(ferme|fermer|monte|monter|remonte|remonter)\b/;
-  const QUESTION = /\?|^(est ce que|est ce qu|quel|quelle|quels|quelles|combien|ou est|ou se trouve|c est quoi)\b|\best elle\b|\bsuis je\b/;
+  const QUESTION =
+    /\?|^(est ce que|est ce qu|quel|quelle|quels|quelles|combien|ou est|ou se trouve|c est quoi)\b|\best elle\b|\bsuis je\b/;
 
   /** The destination after "emmène-moi à …", in the words the user said. */
-  function destination(raw) {
+  function destination(raw: unknown): string {
     const m =
       /\b(?:emm[eè]ne[- ]moi|conduis[- ]moi|guide[- ]moi|va|aller|allons|navigue|navigation|itin[ée]raire|gps|direction|route)\s+(?:(?:jusqu['’ ]\s*[aà]|vers|pour|aux|au|chez|sur|[aà])\s+)?(.+)$/i.exec(
         String(raw || "").trim(),
       );
     if (!m) return "";
-    return m[1].replace(/[.?!]+$/, "").trim();
+    return (m[1] ?? "").replace(/[.?!]+$/, "").trim();
   }
 
   /**
@@ -84,7 +96,7 @@
    *   { ask }                            a question about the car
    *   null                               not understood
    */
-  function parse(raw) {
+  function parse(raw: unknown): VoiceIntent | null {
     const n = normalize(raw);
     if (!n) return null;
 
@@ -100,10 +112,16 @@
     }
 
     // Navigation.
-    if (has(n, /\b(maison|chez moi|domicile)\b/) && has(n, /\b(emmene|ramene|rentre|rentrer|retour|va|aller|gps|navigation|itineraire|direction|conduis|guide)\b/)) {
+    if (
+      has(n, /\b(maison|chez moi|domicile)\b/) &&
+      has(n, /\b(emmene|ramene|rentre|rentrer|retour|va|aller|gps|navigation|itineraire|direction|conduis|guide)\b/)
+    ) {
       return { action: "goHome", label: "Itinéraire vers la maison" };
     }
-    if (has(n, /prochain (rendez vous|rdv)/) && has(n, /\b(emmene|va|aller|gps|navigation|itineraire|direction|conduis|guide|envoie)\b/)) {
+    if (
+      has(n, /prochain (rendez vous|rdv)/) &&
+      has(n, /\b(emmene|va|aller|gps|navigation|itineraire|direction|conduis|guide|envoie)\b/)
+    ) {
       return { action: "goNext", label: "Itinéraire vers le prochain rendez-vous" };
     }
     if (has(n, /\b(emmene moi|conduis moi|guide moi|navigue|itineraire|direction)\b|^(va|aller|gps)\b/)) {
@@ -123,12 +141,12 @@
         : { action: "wheel", args: { on: true }, label: "Allumer le volant chauffant" };
     }
     if (has(n, /\bsiege|sieges\b/)) {
-      const seat = (SEATS.find((s) => s.words.test(n)) || SEATS[4]).key;
+      const seat = SEATS.find((s) => s.words.test(n))?.key ?? "front_left";
       let level = 3;
       if (has(n, OFF) || has(n, /\bniveau 0\b/)) level = 0;
       else if (has(n, /\b(faible|doucement|un peu|niveau 1|au 1|a 1)\b/)) level = 1;
       else if (has(n, /\b(moyen|niveau 2|au 2|a 2)\b/)) level = 2;
-      const names = {
+      const names: Record<string, string> = {
         front_left: "conducteur",
         front_right: "passager",
         rear_left: "arrière gauche",
@@ -145,7 +163,11 @@
       if (has(n, OFF)) return { action: "climate", args: { on: false }, label: "Couper la climatisation" };
       const t = firstNumber(n);
       if (t !== null && t >= 15 && t <= 28) {
-        return { action: "climate", args: { on: true, temp: t }, label: `Climatisation à ${String(t).replace(".", ",")} °C` };
+        return {
+          action: "climate",
+          args: { on: true, temp: t },
+          label: `Climatisation à ${String(t).replace(".", ",")} °C`,
+        };
       }
       return { action: "climate", args: { on: true }, label: "Allumer la climatisation" };
     }
@@ -184,17 +206,20 @@
     // Charging.
     if (has(n, /\blimite\b/)) {
       const p = firstNumber(n);
-      if (p !== null && p >= 50 && p <= 100) return { action: "limit", args: { percent: Math.round(p) }, label: `Limite de charge à ${Math.round(p)} %` };
+      if (p !== null && p >= 50 && p <= 100)
+        return { action: "limit", args: { percent: Math.round(p) }, label: `Limite de charge à ${Math.round(p)} %` };
     }
     if (has(n, /\b(charge|recharge|charger|recharger)\b/)) {
       if (has(n, OFF)) return { action: "charge", args: { on: false }, label: "Arrêter la recharge" };
-      if (has(n, ON) || has(n, /\b(commence|recharge la|charge la)\b/)) return { action: "charge", args: { on: true }, label: "Lancer la recharge" };
+      if (has(n, ON) || has(n, /\b(commence|recharge la|charge la)\b/))
+        return { action: "charge", args: { on: true }, label: "Lancer la recharge" };
     }
 
     // Signals.
     if (has(n, /klaxon/)) return { action: "honk", label: "Klaxonner" };
     if (has(n, /\bphares?\b|appel de phare|clignote|flash/)) return { action: "flash", label: "Appel de phares" };
-    if (has(n, /\b(trouve|retrouve|localise)\b.*\b(voiture|tesla)\b/)) return { action: "flash", label: "Appel de phares" };
+    if (has(n, /\b(trouve|retrouve|localise)\b.*\b(voiture|tesla)\b/))
+      return { action: "flash", label: "Appel de phares" };
     if (has(n, /reveill/)) return { action: "wake", label: "Réveiller la voiture" };
 
     // Media.
@@ -202,7 +227,8 @@
       if (has(n, /\b(baisse|baisser|moins fort|diminue)\b/)) return { action: "volDown", label: "Baisser le volume" };
       return { action: "volUp", label: "Monter le volume" };
     }
-    if (has(n, /\b(suivant|suivante|prochaine chanson|prochain morceau)\b/)) return { action: "nextTrack", label: "Morceau suivant" };
+    if (has(n, /\b(suivant|suivante|prochaine chanson|prochain morceau)\b/))
+      return { action: "nextTrack", label: "Morceau suivant" };
     if (has(n, /\b(precedent|precedente)\b/)) return { action: "prevTrack", label: "Morceau précédent" };
     if (has(n, /\b(pause|lecture|play|reprends|musique)\b/)) return { action: "playPause", label: "Lecture / pause" };
 
@@ -222,5 +248,18 @@
     "Quelle est mon autonomie ?",
   ];
 
-  window.VoiceParser = { parse, normalize, EXAMPLES };
+  return { parse, normalize, EXAMPLES };
+}
+
+export const voiceParser = makeVoiceParser();
+
+/** The browser copy, for /app/voice.js. */
+// The bundler may wrap functions in __name(fn, "name") to keep their names;
+// the browser copy gets a no-op __name so the factory's source runs as is.
+export const VOICE_SCRIPT = `// Commandes vocales de l'appli « Ma voiture » (source : src/app/voice-parser.ts).
+"use strict";
+(() => {
+  const __name = (target) => target;
+  window.VoiceParser = (${makeVoiceParser.toString()})();
 })();
+`;

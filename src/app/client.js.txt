@@ -982,6 +982,35 @@
     box.append(buttons);
   }
 
+  // ---------------------------------------------------------------- Apple Watch
+  async function watchRequest(body) {
+    const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+    if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+    const response = await fetch("/app/watch", { method: "POST", credentials: "same-origin", headers, body: JSON.stringify(body) });
+    if (response.status === 403) {
+      lockApp(false);
+      throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+    }
+    if (!response.ok) throw new Error("Le serveur a refusé la demande.");
+    return response.json();
+  }
+
+  function showWatchStatus(exists) {
+    $("watch-box").classList.toggle("on", exists);
+    $("watch-desc").textContent = exists
+      ? "Code actif. « Dis Siri, Voiture » sur la montre, puis dictez votre commande."
+      : "Pas de code : créez-en un pour piloter la voiture depuis la montre.";
+    $("watch-create").firstChild.textContent = exists ? "Remplacer le code" : "Créer un code";
+  }
+
+  async function loadWatch() {
+    try {
+      showWatchStatus((await watchRequest({})).exists);
+    } catch {
+      // The box keeps its default text.
+    }
+  }
+
   // ---------------------------------------------------------------- commande vocale
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const voice = { rec: null, listening: false, heard: "" };
@@ -1454,6 +1483,20 @@
       await command("tesla_navigation_send_destination", { destination: button.dataset.place });
       return "Adresse envoyée au GPS de la voiture.";
     },
+    async watchCreate() {
+      const data = await watchRequest({ action: "create" });
+      $("watch-token").value = data.token;
+      $("watch-code").hidden = false;
+      showWatchStatus(true);
+      return "Code Apple Watch créé : copiez-le dans le raccourci.";
+    },
+    async watchRevoke() {
+      await watchRequest({ action: "revoke" });
+      $("watch-token").value = "";
+      $("watch-code").hidden = true;
+      showWatchStatus(false);
+      return "Code Apple Watch révoqué : la montre ne peut plus piloter la voiture.";
+    },
     async sendRoute() {
       const ids = routePlan()
         .map((stop) => stop.placeId)
@@ -1899,6 +1942,7 @@
       loadHome();
       loadAgenda(false);
     }
+    if (name === "more") loadWatch();
   }
   for (const tab of document.querySelectorAll("[data-tab]")) {
     tab.addEventListener("click", () => showTab(tab.dataset.tab));
@@ -1943,6 +1987,15 @@
     }
   });
   $("mic").addEventListener("click", openVoice);
+  $("watch-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("watch-token").value);
+      toast("✓ Code copié.");
+    } catch {
+      $("watch-token").select();
+      toast("Sélectionnez le code puis copiez-le.");
+    }
+  });
   $("voice-mic").addEventListener("click", listen);
   $("voice-close").addEventListener("click", closeVoice);
   $("voice").addEventListener("click", (event) => {

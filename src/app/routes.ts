@@ -9,7 +9,7 @@ import SCRIPT from "./client.js.txt";
 import { FONTS_WOFF2_B64 } from "./fonts";
 import { ICON_180_PNG_B64, ICON_512_PNG_B64 } from "./icons";
 import PAGE from "./index.html";
-import VOICE_SCRIPT from "./voice.js.txt";
+import { VOICE_SCRIPT } from "./voice-parser";
 
 export const APP_PATH = "/app";
 
