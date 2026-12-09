@@ -1,0 +1,5 @@
+# The built-in voice's runtime files never change under a given path (the
+# package version is in it).
+/voix/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff

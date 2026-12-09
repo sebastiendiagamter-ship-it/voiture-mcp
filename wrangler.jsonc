@@ -25,6 +25,11 @@
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   // Workers AI: speech to text for the app's voice commands (/app/listen).
   "ai": { "binding": "AI" },
+  // The app's built-in French voice: onnxruntime-web and the Piper
+  // phonemizer, copied from their pinned npm packages before each deploy and
+  // served as static files under /voix/.
+  "build": { "command": "node scripts/voice-assets.mjs" },
+  "assets": { "directory": "./public" },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OwnerState", "TeslaVcpSession"] }],
   // Non-secret configuration. Secrets are listed in .dev.vars.example and set
   // with `wrangler secret put`.
