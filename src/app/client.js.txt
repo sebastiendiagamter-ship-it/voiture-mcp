@@ -1308,6 +1308,7 @@
     const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const fastPrice = typeof data.fastPrice === "number" ? data.fastPrice : null;
     const sum = (from, to) => {
       const total = { home: 0, offpeak: 0, cost: 0, fast: 0 };
       for (const session of sessions) {
@@ -1331,26 +1332,89 @@
       ["prev", prevStart, monthStart],
     ]) {
       const total = sum(from, to);
-      $(`cost-${id}`).textContent = tariff ? euros(total.cost) : kwhText(total.home);
+      const fastCost = fastPrice === null ? null : total.fast * fastPrice;
+      $(`cost-${id}`).textContent = tariff ? euros(total.cost + (fastCost ?? 0)) : kwhText(total.home);
       $(`cost-${id}-k`).textContent =
         (tariff ? kwhText(total.home) : "à la maison") +
         (twoRates && total.home ? ` · ${Math.round((total.offpeak / total.home) * 100)} % creuses` : "") +
-        (total.fast ? ` · + ${kwhText(total.fast)} superch.` : "");
+        (total.fast
+          ? fastCost !== null && tariff
+            ? ` · dont ${euros(fastCost)} superch. (${kwhText(total.fast)})`
+            : ` · + ${kwhText(total.fast)} superch.`
+          : "");
     }
     const decimal = (value) => (typeof value === "number" ? String(value).replace(".", ",") : "");
     $("cost-peak").value = decimal(tariff && (twoRates ? tariff.peak : tariff.price));
     $("cost-offpeak").value = decimal(twoRates ? tariff.offpeak : null);
     $("cost-hours").value = twoRates ? tariff.offpeakHours.map(([f, t]) => `${f}-${t}`).join(", ") : "";
+    $("cost-fast").value = decimal(fastPrice);
     $("cost-note").textContent = !sessions.length
       ? "Aucune recharge enregistrée pour l'instant : la veille KIT note chaque recharge quand elle se termine."
-      : `${tariff ? "" : "Entrez vos prix du kWh pour voir les montants. "}Énergie ajoutée à la batterie, comptée au prix de l'heure où elle est entrée ; la prise en consomme environ 10 % de plus. Superchargeurs : payés à Tesla, non comptés.`;
+      : `${tariff ? "" : "Entrez vos prix du kWh pour voir les montants. "}Énergie ajoutée à la batterie, comptée au prix de l'heure où elle est entrée ; la prise en consomme environ 10 % de plus. ${fastPrice === null ? "Superchargeurs : entrez leur prix moyen pour les compter." : "Superchargeurs : comptés au prix moyen entré."}`;
   }
   async function loadCharges() {
+    loadBattery();
     try {
       renderCharges(await chargesRequest({}));
     } catch (error) {
       $("cost-note").textContent = error.message;
     }
+  }
+
+  // ---------------------------------------------------------------- santé de la batterie
+  // From the watcher's hourly readings (/app/battery): the range the car
+  // would show at 100 %, day by day, and the percent lost while parked.
+  async function loadBattery() {
+    try {
+      const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+      if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+      const response = await fetch("/app/battery", { method: "POST", credentials: "same-origin", headers, body: "{}" });
+      if (!response.ok) throw new Error("Le serveur a refusé la demande.");
+      renderBattery(await response.json());
+    } catch (error) {
+      $("bat-note").textContent = error.message;
+    }
+  }
+  const shortDay = (when) => new Date(when).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  function renderBattery(data) {
+    const health = Array.isArray(data.health) ? data.health : [];
+    const one = (value) => value.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+    const median = (list) => {
+      const sorted = list.map((entry) => entry[1]).sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    };
+    if (health.length) {
+      const now = median(health.slice(-7));
+      $("bat-now").textContent = `${Math.round(now)} km`;
+      const then = median(health.slice(0, 7));
+      const change = ((now - then) / then) * 100;
+      $("bat-trend").textContent =
+        health.length >= 14 ? `${change >= 0 ? "+" : "−"}${one(Math.abs(change))} % depuis le ${shortDay(`${health[0][0]}T12:00:00`)}` : "en cours de mesure";
+    } else {
+      $("bat-now").textContent = "—";
+      $("bat-trend").textContent = "";
+    }
+    for (const id of ["week", "month"]) {
+      const idle = (data.idle || {})[id] || {};
+      $(`bat-idle-${id}`).textContent = typeof idle.perDay === "number" ? `${one(idle.perDay)} %/j` : "—";
+      const sentry = idle.sentryHours >= 12 ? ` · Sentinelle ${one((idle.sentryLost / idle.sentryHours) * 24)} %/j` : "";
+      $(`bat-idle-${id}-k`).textContent = idle.hours ? `sur ${Math.round(idle.hours)} h garée${sentry}` : "";
+    }
+    const chart = $("bat-chart");
+    chart.replaceChildren();
+    if (health.length >= 2) {
+      const values = health.map((entry) => entry[1]);
+      const low = Math.min(...values) - 2;
+      const high = Math.max(...values) + 2;
+      const points = values
+        .map((value, i) => `${((i / (values.length - 1)) * 300).toFixed(1)},${(66 - ((value - low) / (high - low)) * 62).toFixed(1)}`)
+        .join(" ");
+      chart.innerHTML = `<line x1="0" y1="69" x2="300" y2="69"/><polyline points="${points}"/>`;
+    }
+    $("bat-note").textContent = !data.readings
+      ? "Les relevés commencent : la veille KIT note la batterie environ une fois par heure quand la voiture est réveillée. Revenez dans quelques jours."
+      : `${data.readings} relevés depuis le ${shortDay(data.since)}. Autonomie à 100 % estimée d'après l'autonomie affichée (relevés à 40 % ou plus) ; perte au repos mesurée quand la voiture n'a ni roulé ni chargé.`;
   }
   /** "01:30-06:30, 14h-17h" → [["01:30","06:30"], ["14:00","17:00"]], or null. */
   function parseHours(text) {
@@ -1375,6 +1439,9 @@
     const peak = number("cost-peak");
     const offpeak = number("cost-offpeak");
     const hoursText = $("cost-hours").value.trim();
+    const fastPrice = number("cost-fast");
+    if (fastPrice !== null && !(fastPrice > 0 && fastPrice < 2))
+      return toast("Superchargeur : entrez un prix par kWh, ex. 0,45.", true);
     const okPrice = (value) => value > 0 && value < 2;
     let tariff = null;
     if (peak !== null || offpeak !== null || hoursText) {
@@ -1388,8 +1455,8 @@
       }
     }
     try {
-      renderCharges(await chargesRequest({ tariff }));
-      toast(tariff === null ? "✓ Prix effacés." : "✓ Prix enregistrés.");
+      renderCharges(await chargesRequest({ tariff, fastPrice }));
+      toast(tariff === null && fastPrice === null ? "✓ Prix effacés." : "✓ Prix enregistrés.");
     } catch (error) {
       toast(error.message, true);
     }

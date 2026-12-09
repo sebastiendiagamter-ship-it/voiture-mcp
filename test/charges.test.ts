@@ -17,7 +17,8 @@ const post = (handler: typeof handleAppCharges, body: unknown) =>
 
 describe("charging sessions", () => {
   beforeEach(async () => {
-    for (const key of ["charges:log", "charges:tariff", "push:prefs"]) await env.OAUTH_KV.delete(key);
+    for (const key of ["charges:log", "charges:tariff", "charges:fast-price", "push:prefs"])
+      await env.OAUTH_KV.delete(key);
   });
 
   it("accepts only plausible sessions", () => {
@@ -87,7 +88,15 @@ describe("charging sessions", () => {
     expect(await (await post(handleAppCharges, undefined)).json()).toEqual({
       sessions: [{ end: "2026-12-09T06:30:00.000Z", kwh: 20, fast: false }],
       tariff: null,
+      fastPrice: null,
     });
+    expect(
+      ((await (await post(handleAppCharges, { fastPrice: 0.45 })).json()) as { fastPrice: unknown }).fastPrice,
+    ).toBe(0.45);
+    expect((await post(handleAppCharges, { fastPrice: 9 })).status).toBe(400);
+    expect(
+      ((await (await post(handleAppCharges, { fastPrice: null })).json()) as { fastPrice: unknown }).fastPrice,
+    ).toBeNull();
     expect(((await (await post(handleAppCharges, { tariff: 0.2516 })).json()) as { tariff: unknown }).tariff).toEqual({
       price: 0.2516,
     });
@@ -124,7 +133,7 @@ describe("charging sessions", () => {
   });
 
   it("keeps both routes behind their credentials", async () => {
-    for (const path of ["/watcher", "/app/charges"]) {
+    for (const path of ["/watcher", "/app/charges", "/app/battery"]) {
       const response = await SELF.fetch(`${BASE}${path}`, { method: "POST", body: "{}" });
       expect([401, 403]).toContain(response.status);
     }
