@@ -154,7 +154,15 @@ describe("Apple Watch", () => {
       body: "klaxonne",
     });
     expect(wrongInAddress.status).toBe(401);
+    // The Scriptable widget: the same code, the car's state as JSON.
+    const widget = (token: string) =>
+      SELF.fetch(`${BASE}/widget`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "CF-Connecting-IP": "198.51.100.252" },
+      });
+    expect((await widget("z".repeat(43))).status).toBe(401);
     expect(await (await code({ action: "revoke" })).json()).toEqual({ exists: false });
+    expect((await widget(created.token)).status).toBe(401);
     expect((await voix(created.token, JSON.stringify({ texte: "klaxonne" }))).status).toBe(401);
   });
 
