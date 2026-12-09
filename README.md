@@ -247,6 +247,18 @@ created for the job):
 
 Every call is in the audit log (`tesla_audit_recent`).
 
+## Phone notifications
+
+The home-screen app can subscribe the phone to Web Push (Settings › Notifications; iOS 16.4 or later). The server
+keeps the subscriptions and a VAPID key it generates itself, but it never decides on its own to send anything: your
+own watcher reads the car with the MCP tools (`tesla_vehicles_list`, then `tesla_vehicle_data` only while the car is
+online, or `tesla_vehicle_data_cached`) and asks for a notification with
+`POST https://<your-domain>/notify`, `Authorization: Bearer <MCP_BEARER_TOKEN>` and a JSON body
+`{"title": "…", "body": "…", "tag": "…", "kind": "charge_done"}`. `kind` is optional; one of `charge_done`,
+`charge_stopped`, `unlocked`, `open`, `battery_low`, or `tires` is skipped when the owner turned that alert off in the
+app. Polling an awake car often can keep it from sleeping, so a watcher should back off once the car is parked and
+quiet.
+
 ## Scopes
 
 Browser sign-in (`/login`) asks Tesla for all nine scopes the tools use, with `prompt_missing_scopes=true` so an
