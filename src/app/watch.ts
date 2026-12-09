@@ -23,6 +23,7 @@ import { type VoiceIntent, voiceParser } from "./voice-parser";
 import { base64url } from "./webauthn";
 
 export const WATCH_PATH = "/voix";
+export const WIDGET_PATH = "/widget";
 export const APP_WATCH_PATH = "/app/watch";
 const TOKEN_KEY = "watch:token-hash";
 const MAX_BODY_BYTES = 4_096;
@@ -290,7 +291,9 @@ async function playback(tools: ReturnType<typeof toolRunner>): Promise<string> {
   return typeof status === "string" ? status : "";
 }
 
-export async function handleWatchVoice(request: Request, env: Env): Promise<Response> {
+/** The watch code check shared by /voix and /widget: null when it is right,
+ * else the refusal (failed attempts are counted per address). */
+async function refuseWatchCode(request: Request, env: Env): Promise<Response | null> {
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
   const now = Math.floor(Date.now() / 1000);
   const window = await failureWindow(env, ip, now);
@@ -303,6 +306,58 @@ export async function handleWatchVoice(request: Request, env: Env): Promise<Resp
     await recordFailure(env, ip, now);
     return say("Code Apple Watch refusé. Crée un nouveau code dans l'appli, onglet Plus.", 401);
   }
+  return null;
+}
+
+/** /widget (Scriptable widget on the Home or Lock Screen, same code as
+ * /voix): the car's state as JSON. Never wakes the car: asleep, it answers
+ * the last data the car reported, with stale: true. */
+export async function handleWatchWidget(request: Request, env: Env): Promise<Response> {
+  const refused = await refuseWatchCode(request, env);
+  if (refused) return refused;
+  const tools = toolRunner(env);
+  let answer = await tools.call("tesla_vehicle_data", {
+    endpoints: ["charge_state", "climate_state", "vehicle_state"],
+  });
+  const stale = !answer.ok;
+  if (stale) answer = await tools.call("tesla_vehicle_data_cached", {});
+  const headers = { "Cache-Control": "no-store" };
+  if (!answer.ok) return Response.json({ ok: false, stale: true }, { headers });
+  const data = (answer.data.data ?? answer.data) as Record<string, Record<string, unknown> | undefined> & {
+    state?: unknown;
+  };
+  const c = data.charge_state ?? {};
+  const k = data.climate_state ?? {};
+  const v = data.vehicle_state ?? {};
+  const n = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  const miles = n(c.battery_range);
+  const odometer = n(v.odometer);
+  const stamp = n(c.timestamp) ?? n(v.timestamp);
+  return Response.json(
+    {
+      ok: true,
+      stale,
+      name: typeof v.vehicle_name === "string" ? v.vehicle_name : null,
+      at: stamp === null ? null : new Date(stamp).toISOString(),
+      level: n(c.battery_level),
+      rangeKm: miles === null ? null : Math.round(miles * 1.609344),
+      limit: n(c.charge_limit_soc),
+      charging: typeof c.charging_state === "string" ? c.charging_state : null,
+      minutesToFull: n(c.minutes_to_full_charge),
+      locked: typeof v.locked === "boolean" ? v.locked : null,
+      sentry: v.sentry_mode === true,
+      climateOn: k.is_climate_on === true,
+      insideC: n(k.inside_temp),
+      outsideC: n(k.outside_temp),
+      odometerKm: odometer === null ? null : Math.round(odometer * 1.609344),
+    },
+    { headers },
+  );
+}
+
+export async function handleWatchVoice(request: Request, env: Env): Promise<Response> {
+  const refused = await refuseWatchCode(request, env);
+  if (refused) return refused;
   const body = await readBoundedBody(request, MAX_BODY_BYTES);
   if (body === null) return say("Phrase trop longue.", 413);
   // Siri runs the shortcut named « KIT », so the wake word is usually not in

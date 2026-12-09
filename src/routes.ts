@@ -17,7 +17,14 @@ import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
 import { APP_SPEAK_PATH, handleSpeak } from "./app/speak";
 import { APP_VOIX_PREFIX, handleVoix } from "./app/voix";
-import { APP_WATCH_PATH, handleWatchCode, handleWatchVoice, WATCH_PATH } from "./app/watch";
+import {
+  APP_WATCH_PATH,
+  handleWatchCode,
+  handleWatchVoice,
+  handleWatchWidget,
+  WATCH_PATH,
+  WIDGET_PATH,
+} from "./app/watch";
 import { handleWatcher, WATCHER_PATH } from "./app/watcher";
 import { handleWebAuthn, unlockValid, WEBAUTHN_PREFIX } from "./app/webauthn";
 import { bearerTokenAuthenticator, type McpAuthenticator, OWNER_ID } from "./auth";
@@ -364,6 +371,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_PUSH_PATH && request.method === "POST") return handleAppPush(request, env);
   if (url.pathname === NOTIFY_PATH && request.method === "POST") return handleNotifyRoute(request, env);
   if (url.pathname === WATCH_PATH && request.method === "POST") return handleWatchVoice(request, env);
+  if (url.pathname === WIDGET_PATH && request.method === "POST") return handleWatchWidget(request, env);
   if (url.pathname.startsWith(WEBAUTHN_PREFIX)) {
     const auth = await appCookieAuthenticator.authenticate(request, env);
     if (!auth.ok) return auth.response;
