@@ -2367,14 +2367,32 @@
   function quickVoice(auto = false) {
     // Also bound to the mic's click, which passes an event: only true counts.
     const opening = auto === true;
-    primeSpeech();
     if (!Recognition) return opening ? undefined : openVoice();
-    if (voice.listening) return void voice.rec.stop();
+    if (voice.listening) {
+      // A tap during the listening started at opening restarts it from the
+      // tap (iPhone trusts that one more); a tap during a tapped one stops it.
+      if (!voice.auto || opening) return void voice.rec.stop();
+      stopRecognition();
+    }
     voice.quick = true;
     voice.auto = opening;
     $("mic").classList.add("on");
     bubble("", "Dites « KIT » puis votre commande…");
-    listen();
+    primeSpeech().then(() => listen());
+  }
+
+  /** Drops the current dictation at once, without its end handlers. */
+  function stopRecognition() {
+    const rec = voice.rec;
+    if (!rec) return;
+    rec.onresult = rec.onerror = rec.onend = null;
+    try {
+      rec.abort();
+    } catch {
+      // already stopped
+    }
+    clearTimeout(voice.watchdog);
+    setListening(false);
   }
 
   // The app answers out loud in French. iPhone only lets a page speak after
@@ -2395,16 +2413,26 @@
     window.speechSynthesis.addEventListener?.("voiceschanged", pickVoice);
   }
   let speechReady = false;
+  // Resolves once the silent priming utterance is over: on iPhone, speaking
+  // and listening at the same moment leaves the dictation deaf, so listening
+  // always waits for this.
+  let speechPrimed = Promise.resolve();
   function primeSpeech() {
-    if (speechReady || !window.speechSynthesis) return;
+    if (speechReady || !window.speechSynthesis) return speechPrimed;
     try {
       const silent = new SpeechSynthesisUtterance(" ");
       silent.volume = 0;
+      speechPrimed = new Promise((resolve) => {
+        silent.onend = resolve;
+        silent.onerror = resolve;
+        setTimeout(resolve, 900);
+      }).then(() => new Promise((resolve) => setTimeout(resolve, 150)));
       window.speechSynthesis.speak(silent);
       speechReady = true;
     } catch {
       // Speech output is a bonus; the text is on screen.
     }
+    return speechPrimed;
   }
   function speak(text) {
     try {
@@ -2489,6 +2517,7 @@
     rec.maxAlternatives = 1;
     voice.heard = "";
     rec.onresult = (event) => {
+      clearTimeout(voice.watchdog);
       let text = "";
       for (const result of event.results) text += result[0].transcript;
       voice.heard = text.trim();
@@ -2509,6 +2538,7 @@
       }
     };
     rec.onend = () => {
+      clearTimeout(voice.watchdog);
       setListening(false);
       voice.auto = false;
       if (voice.heard) {
@@ -2524,6 +2554,11 @@
     try {
       rec.start();
       setListening(true);
+      // Nothing heard within 8 s: stop, so the mic never stays on for nothing.
+      clearTimeout(voice.watchdog);
+      voice.watchdog = setTimeout(() => {
+        if (voice.rec === rec && voice.listening && !voice.heard) rec.stop();
+      }, 8000);
       voiceStatus("Je vous écoute : dites « KIT » puis votre commande…");
     } catch {
       voiceStatus("Dictée indisponible : touchez le champ, puis le micro 🎙 du clavier.", true);
@@ -3637,8 +3672,8 @@
     }
   });
   $("voice-mic").addEventListener("click", () => {
-    primeSpeech();
-    listen();
+    if (voice.listening) return listen();
+    primeSpeech().then(() => listen());
   });
   $("voice-close").addEventListener("click", closeVoice);
   $("voice").addEventListener("click", (event) => {
