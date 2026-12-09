@@ -259,6 +259,25 @@ describe("Face ID lock at app opening", () => {
       });
     expect((await photoCall()).status).toBe(403);
     expect(await (await photoCall(enrolled.data.token as string)).json()).toEqual({ exists: false });
+    const pushCall = (unlock?: string) =>
+      SELF.fetch(`${BASE}/app/push`, {
+        method: "POST",
+        headers: {
+          Origin: BASE,
+          "X-Voiture-App": "1",
+          "Content-Type": "application/json",
+          Cookie: cookie,
+          ...(unlock ? { "X-Voiture-Unlock": unlock } : {}),
+        },
+        body: "{}",
+      });
+    expect((await pushCall()).status).toBe(403);
+    const push = (await (await pushCall(enrolled.data.token as string)).json()) as {
+      publicKey: string;
+      devices: number;
+    };
+    expect(push.publicKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
+    expect(push.devices).toBe(0);
     expect((await api("/app/webauthn/status", {})).data).toEqual({ enrolled: 1 });
   });
 

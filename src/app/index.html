@@ -232,7 +232,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .map-tiles img{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.4)}
 .map-car{position:absolute;left:0;top:0;width:34px;height:34px;pointer-events:none;filter:drop-shadow(0 0 10px var(--accent))}
 .map-car[hidden],.map-empty[hidden]{display:none}
-#upd-install[hidden],#upd-cancel[hidden],#upd-note[hidden]{display:none}
+#upd-install[hidden],#upd-cancel[hidden],#upd-note[hidden],#push-on[hidden],#push-off[hidden]{display:none}
+.push-list{margin:6px 0 4px}
 .map-empty{position:absolute;inset:auto 16px 45% 16px;text-align:center;color:var(--mute)}
 .map-btn{position:absolute;right:12px;top:12px;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--card2);border:1px solid var(--edge);color:var(--ink)}
 .map-zoom{position:absolute;right:12px;top:68px;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;background:var(--card2);border:1px solid var(--edge)}
@@ -488,6 +489,25 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <div class="sch-head"><div><div class="t">Recharge</div><div class="d" id="sch-next">—</div></div><button type="button" class="plus" data-sched-new="charge" aria-label="Ajouter une recharge">+</button></div>
   <div class="card list sch-list" id="sch-charge"><p class="empty">—</p></div>
   <p class="small">Les programmations s'appliquent à l'endroit où se trouve la voiture quand vous les créez.</p>
+  <h2>Départ programmé</h2>
+  <div class="card">
+    <div class="d" id="dep-desc">—</div>
+    <label class="f" for="dep-time">Heure de départ</label><input type="time" id="dep-time" value="07:30">
+    <label class="f" for="dep-pre">Chauffer ou refroidir l'habitacle</label>
+    <select id="dep-pre"><option value="weekdays">En semaine</option><option value="all_week">Tous les jours</option><option value="off">Non</option></select>
+    <label class="f" for="dep-offpeak">Recharger en heures creuses</label>
+    <select id="dep-offpeak"><option value="off">Non</option><option value="weekdays">En semaine</option><option value="all_week">Tous les jours</option></select>
+    <label class="f" for="dep-offpeak-end">Fin des heures creuses</label><input type="time" id="dep-offpeak-end" value="06:00">
+    <div class="two"><button type="button" class="btn primary" data-run="depSet" data-confirm>Programmer</button><button type="button" class="btn" data-run="depClear" data-confirm>Annuler le départ</button></div>
+  </div>
+  <h2>Heure de début de charge</h2>
+  <div class="card">
+    <div class="d" id="startat-desc">—</div>
+    <label class="f" for="startat-time">Commencer la recharge à</label><input type="time" id="startat-time" value="23:00">
+    <div class="two"><button type="button" class="btn primary" data-run="startAtSet" data-confirm>Activer</button><button type="button" class="btn" data-run="startAtOff" data-confirm>Désactiver</button></div>
+  </div>
+  <h2>Tout effacer</h2>
+  <div class="card"><div class="two" style="margin-top:0"><button type="button" class="btn" data-run="clearCharge" data-confirm>Toutes les recharges</button><button type="button" class="btn" data-run="clearPre" data-confirm>Tous les pré-conditionnements</button></div></div>
 </section>
 
 <section class="view" id="v-climate">
@@ -552,6 +572,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <input type="hidden" id="amps-in" value="16">
     <div class="two"><button type="button" class="btn" data-run="chargeToggle" data-confirm data-label="charge2">Démarrer la recharge</button><button type="button" class="btn" data-run="portToggle" data-confirm data-label="port">Ouvrir la trappe</button></div>
     <div class="two"><button type="button" class="btn" data-run="limitStd" data-confirm>Quotidien (80 %)</button><button type="button" class="btn" data-run="limitMax" data-confirm>Autonomie max</button></div>
+    <button type="button" class="btn wide" data-run="nearestSc" data-confirm>Superchargeur le plus proche</button>
   </div>
   <p class="small">Glissez le curseur pour régler la limite ; ‹ › règlent l'intensité. Les deux s'appliquent tout seuls.</p>
 </section>
@@ -589,7 +610,11 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <label class="f" for="pin" style="margin-top:0">Code PIN à 4 chiffres (pour les actions ci-dessous)</label>
     <input type="password" id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
     <p class="small">Sert au mode voiturier, au limiteur et au PIN de conduite.</p>
+    <button type="button" class="btn wide" data-run="pinReset" data-confirm>Réinitialiser le PIN de conduite</button>
   </div>
+  <h2>Conducteurs</h2>
+  <div class="card list" id="drivers"><p class="empty">Touchez « Afficher » pour voir qui a accès à la voiture.</p></div>
+  <button type="button" class="btn wide" data-run="driversLoad">Afficher les conducteurs</button>
   <h2>Limitation de vitesse</h2>
   <div class="card">
     <div class="range-head"><span class="t">Vitesse maximale</span><b id="sl-out">110 km/h</b></div>
@@ -646,6 +671,14 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="btn" data-info="tesla_vehicle_drivers_list">Conducteurs</button>
     <button type="button" class="btn" data-info="tesla_vehicle_mobile_enabled">Accès à distance</button>
   </div>
+  <button type="button" class="btn wide" data-run="pingCar">Tester la connexion (sans réveiller)</button>
+  <h2>Compte Tesla</h2>
+  <div class="grid info-grid">
+    <button type="button" class="btn" data-info="tesla_account_me">Mon profil</button>
+    <button type="button" class="btn" data-info="tesla_account_orders">Commandes en cours</button>
+    <button type="button" class="btn" data-info="tesla_account_products">Mes produits</button>
+    <button type="button" class="btn" data-info="tesla_account_region">Région du compte</button>
+  </div>
   <div class="card" id="info-box" hidden><div class="t" id="info-title"></div><div id="info-body"></div></div>
 </section>
 
@@ -657,6 +690,21 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <label class="f" for="faceid-code">Code d'accès (clé n° 4), pour tout supprimer</label>
     <input type="password" id="faceid-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MCP_BEARER_TOKEN">
     <div class="two"><button type="button" class="btn" data-run="faceIdReset" data-confirm>Tout supprimer</button><button type="button" class="btn" data-run="lockNow">Verrouiller maintenant</button></div>
+  </div>
+  <h2>Notifications</h2>
+  <div class="card" id="push-box">
+    <div class="t">Alertes sur cet iPhone</div>
+    <div class="d" id="push-desc">—</div>
+    <div class="push-list">
+      <div class="srow"><div class="s-txt"><div class="t">Recharge terminée</div></div><button type="button" class="switch" data-push="charge_done" aria-label="Recharge terminée"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Recharge interrompue</div></div><button type="button" class="switch" data-push="charge_stopped" aria-label="Recharge interrompue"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Restée déverrouillée</div></div><button type="button" class="switch" data-push="unlocked" aria-label="Restée déverrouillée"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Porte, coffre ou vitre ouverts</div></div><button type="button" class="switch" data-push="open" aria-label="Porte, coffre ou vitre ouverts"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Batterie basse le soir</div></div><button type="button" class="switch" data-push="battery_low" aria-label="Batterie basse le soir"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Pression des pneus basse</div></div><button type="button" class="switch" data-push="tires" aria-label="Pression des pneus basse"></button></div>
+    </div>
+    <div class="two"><button type="button" class="btn primary" id="push-on">Activer</button><button type="button" class="btn" id="push-test" data-run="pushTest">Envoyer un test</button></div>
+    <button type="button" class="btn wide" id="push-off" data-run="pushOff" hidden>Désactiver sur cet iPhone</button>
   </div>
   <div class="card" id="watch-box">
     <div class="t">Apple Watch</div>

@@ -9,6 +9,7 @@ import SCRIPT from "./client.js.txt";
 import { FONTS_WOFF2_B64 } from "./fonts";
 import { ICON_180_PNG_B64, ICON_512_PNG_B64 } from "./icons";
 import PAGE from "./index.html";
+import { SERVICE_WORKER } from "./push";
 import { VOICE_SCRIPT } from "./voice-parser";
 
 export const APP_PATH = "/app";
@@ -16,7 +17,7 @@ export const APP_PATH = "/app";
 /** Same-origin script, fonts and fetch only; inline styles for the single page; the
  * owner's car photo as a blob: URL; OpenStreetMap tiles for the Localisation map. */
 export const APP_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const MANIFEST = JSON.stringify({
   name: "Ma voiture",
@@ -54,6 +55,12 @@ export function appResponse(pathname: string): Response | null {
       return asset(PAGE, "text/html; charset=utf-8", 0);
     case `${APP_PATH}/app.js`:
       return asset(SCRIPT, "text/javascript; charset=utf-8", 0);
+    case `${APP_PATH}/sw.js`: {
+      // Registered with scope /app so it also covers the start URL.
+      const response = asset(SERVICE_WORKER, "text/javascript; charset=utf-8", 0);
+      response.headers.set("Service-Worker-Allowed", APP_PATH);
+      return response;
+    }
     case `${APP_PATH}/voice.js`:
       return asset(VOICE_SCRIPT, "text/javascript; charset=utf-8", 0);
     case `${APP_PATH}/manifest.webmanifest`:

@@ -37,7 +37,7 @@
     // update, share invites...). Each still needs confirm: true.
     "DANGEROUS_COMMANDS_ENABLED": "true",
     // Used only when DANGEROUS_COMMANDS_ENABLED is not "true".
-    "DANGEROUS_COMMANDS_ALLOWED": "unlock,trunk_open,frunk_open,windows_open,charge_port_open,sentry_off",
+    "DANGEROUS_COMMANDS_ALLOWED": "unlock,trunk_open,frunk_open,windows_open,charge_port_open,sentry_off,pin_to_drive",
     // Where Tesla sends the browser after sign-in: /login and /callback use
     // `${OAUTH_REDIRECT_BASE}/callback`, which must be registered in the
     // developer app. Never derived from the request host.

@@ -332,6 +332,27 @@
       $("hc-amps-out").textContent = `${c.charge_current_request} A`;
     }
     renderSchedules(data);
+    // Planifier: the older « départ programmé » and the fixed start time.
+    const depOn = Boolean(c.preconditioning_enabled || c.off_peak_charging_enabled);
+    if (depOn && num(c.scheduled_departure_time_minutes)) {
+      const parts = [`Départ à ${hhmm(c.scheduled_departure_time_minutes)}`];
+      if (c.preconditioning_enabled) parts.push(c.preconditioning_times === "weekdays" ? "habitacle prêt en semaine" : "habitacle prêt");
+      if (c.off_peak_charging_enabled && num(c.off_peak_hours_end_time)) {
+        parts.push(`heures creuses jusqu'à ${hhmm(c.off_peak_hours_end_time)}`);
+      }
+      $("dep-desc").textContent = parts.join(" · ");
+      if (notFocused("dep-time")) $("dep-time").value = hhmm(c.scheduled_departure_time_minutes);
+    } else {
+      $("dep-desc").textContent = "Aucun départ programmé.";
+    }
+    const startAt = c.scheduled_charging_mode === "StartAt";
+    const startMinutes = num(c.scheduled_charging_start_time_app) ? c.scheduled_charging_start_time_app : null;
+    $("startat-desc").textContent = startAt
+      ? startMinutes !== null
+        ? `La recharge commence à ${hhmm(startMinutes)}.`
+        : "Heure de début de charge activée."
+      : "Désactivée : la recharge démarre dès le branchement.";
+    if (startAt && startMinutes !== null && notFocused("startat-time")) $("startat-time").value = hhmm(startMinutes);
 
     // Média
     const m = v.media_info || {};
@@ -1111,6 +1132,96 @@
     } catch {
       // The box keeps its default text.
     }
+  }
+
+  // ---------------------------------------------------------------- notifications
+  // Web Push: works once the app is on the home screen (iOS 16.4 or later).
+  // The service worker shows each alert; /app/push keeps this phone's
+  // subscription and the kinds of alert the owner wants.
+  const PUSH_OK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  // Resolves to null when the worker cannot be registered, so nothing waits forever.
+  const pushReady =
+    "serviceWorker" in navigator
+      ? navigator.serviceWorker.register("/app/sw.js", { scope: "/app" }).catch(() => null)
+      : Promise.resolve(null);
+
+  async function pushRequest(body) {
+    const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+    if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+    const response = await fetch("/app/push", { method: "POST", credentials: "same-origin", headers, body: JSON.stringify(body) });
+    if (response.status === 403) {
+      lockApp(false);
+      throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+    }
+    if (!response.ok) throw new Error("Le serveur a refusé la demande.");
+    return response.json();
+  }
+
+  async function pushSubscription() {
+    if (!PUSH_OK) return null;
+    const registration = await pushReady;
+    return registration ? registration.pushManager.getSubscription() : null;
+  }
+
+  function showPush(status, subscription) {
+    const on = Boolean(subscription && status.subscribed);
+    for (const sw of document.querySelectorAll("[data-push]")) {
+      sw.classList.toggle("on", Boolean(status.prefs && status.prefs[sw.dataset.push]));
+    }
+    $("push-box").classList.toggle("on", on);
+    $("push-on").hidden = on;
+    $("push-off").hidden = !on;
+    $("push-test").disabled = !status.devices;
+    $("push-desc").textContent = !PUSH_OK
+      ? "Ajoutez l'appli à l'écran d'accueil (iOS 16.4 ou plus) pour recevoir des notifications."
+      : Notification.permission === "denied"
+        ? "Notifications refusées : autorisez-les dans Réglages de l'iPhone › Notifications."
+        : on
+          ? "Activées sur cet iPhone. Choisissez les alertes à recevoir."
+          : "Désactivées sur cet iPhone.";
+  }
+
+  async function loadPush() {
+    try {
+      const subscription = await pushSubscription();
+      showPush(await pushRequest(subscription ? { endpoint: subscription.endpoint } : {}), subscription);
+    } catch {
+      // The box keeps its default text.
+    }
+  }
+
+  // The permission prompt must come straight from the tap, so this button
+  // asks first and only then talks to the server.
+  $("push-on").addEventListener("click", async () => {
+    if (!PUSH_OK) {
+      toast("Ajoutez d'abord l'appli à l'écran d'accueil (iOS 16.4 ou plus).", true);
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") throw new Error("Notifications refusées par l'iPhone.");
+      const status = await pushRequest({});
+      const registration = await pushReady;
+      if (!registration) throw new Error("Notifications indisponibles : rouvrez l'appli puis réessayez.");
+      const subscription =
+        (await registration.pushManager.getSubscription()) ||
+        (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u.decode(status.publicKey) }));
+      showPush(await pushRequest({ action: "subscribe", subscription: subscription.toJSON() }), subscription);
+      toast("Notifications activées sur cet iPhone.");
+    } catch (error) {
+      toast(error.message || "Activation impossible.", true);
+    }
+  });
+
+  for (const sw of document.querySelectorAll("[data-push]")) {
+    sw.addEventListener("click", async () => {
+      try {
+        const status = await pushRequest({ action: "prefs", prefs: { [sw.dataset.push]: !sw.classList.contains("on") } });
+        showPush(status, await pushSubscription());
+      } catch (error) {
+        toast(error.message, true);
+      }
+    });
   }
 
   // Contrôles: size the top-view car so the header, the car and both rows of
@@ -2275,6 +2386,109 @@
       await command("tesla_charge_start");
       return "Recharge lancée.";
     },
+    async nearestSc() {
+      const res = await callTool("tesla_vehicle_nearby_charging_sites", {});
+      if (!res.ok) {
+        if (res.data.error === "vehicle_asleep") throw new Error("La voiture dort : touchez « Réveiller » puis réessayez.");
+        throw new Error(res.data.summary || "Recherche impossible.");
+      }
+      const sc = ((res.data.data || {}).superchargers || [])
+        .filter((s) => !s.site_closed && s.location)
+        .sort((x, y) => (x.distance_miles || 0) - (y.distance_miles || 0))[0];
+      if (!sc) throw new Error("Aucun Superchargeur trouvé à proximité.");
+      if (num(sc.id)) await command("tesla_navigation_send_supercharger", { supercharger_id: sc.id });
+      else await command("tesla_navigation_send_coordinates", { latitude: sc.location.lat, longitude: sc.location.long });
+      return `Itinéraire vers ${sc.name || "le Superchargeur"} (${km(sc.distance_miles)}) envoyé à la voiture.`;
+    },
+    async depSet() {
+      const minutes = minutesOf($("dep-time").value);
+      await command("tesla_charge_set_scheduled_departure", {
+        departure_minutes: minutes,
+        preconditioning: $("dep-pre").value,
+        off_peak_charging: $("dep-offpeak").value,
+        off_peak_end_minutes: minutesOf($("dep-offpeak-end").value),
+      });
+      return `Départ programmé à ${hhmm(minutes)}.`;
+    },
+    async depClear() {
+      await command("tesla_charge_clear_scheduled_departure");
+      return "Départ programmé annulé.";
+    },
+    async startAtSet() {
+      const minutes = minutesOf($("startat-time").value);
+      await command("tesla_charge_set_scheduled_charging", { enabled: true, time_minutes: minutes });
+      return `La recharge commencera à ${hhmm(minutes)}.`;
+    },
+    async startAtOff() {
+      await command("tesla_charge_set_scheduled_charging", { enabled: false });
+      return "Heure de début de charge désactivée.";
+    },
+    async clearCharge() {
+      await command("tesla_charge_schedules_remove", { home: true, work: true, other: true });
+      return "Toutes les recharges programmées sont effacées.";
+    },
+    async clearPre() {
+      await command("tesla_precondition_schedules_remove", { home: true, work: true, other: true });
+      return "Tous les pré-conditionnements programmés sont effacés.";
+    },
+    async pushTest() {
+      const status = await pushRequest({ action: "test" });
+      return status.sent ? "Notification de test envoyée." : "Aucun iPhone abonné n'a pu être joint.";
+    },
+    async pushOff() {
+      const subscription = await pushSubscription();
+      if (subscription) {
+        await pushRequest({ action: "unsubscribe", endpoint: subscription.endpoint });
+        await subscription.unsubscribe();
+      }
+      showPush(await pushRequest({}), null);
+      return "Notifications désactivées sur cet iPhone.";
+    },
+    async pinReset() {
+      await command("tesla_pin_to_drive_reset");
+      return "PIN de conduite réinitialisé.";
+    },
+    async driversLoad() {
+      const res = await callTool("tesla_vehicle_drivers_list", {});
+      if (!res.ok) throw new Error(res.data.summary || "Liste impossible.");
+      const raw = res.data.data;
+      const drivers = Array.isArray(raw) ? raw : (raw && (raw.response || raw.drivers)) || [];
+      listInto(
+        "drivers",
+        drivers.map((driver) => {
+          const id = String(driver.user_id_s || driver.share_user_id || driver.user_id || "");
+          const name = [driver.driver_first_name, driver.driver_last_name].filter(Boolean).join(" ") || "Conducteur";
+          const remove = el("button", "btn", "Retirer");
+          remove.type = "button";
+          remove.dataset.run = "driverRemove";
+          remove.dataset.confirm = "";
+          remove.dataset.driver = id;
+          remove.dataset.name = name;
+          remove.disabled = !/^\d{1,20}$/.test(id);
+          return listItem(name, driver.granular_access?.hide_private ? "Sans données privées" : "Accès complet", remove);
+        }),
+        "Aucun autre conducteur n'a accès à la voiture.",
+      );
+      return null;
+    },
+    async driverRemove(button) {
+      const id = button.dataset.driver;
+      // Never without an id: the tool would then remove this account's own access.
+      if (!/^\d{1,20}$/.test(id || "")) throw new Error("Conducteur inconnu.");
+      await command("tesla_vehicle_driver_remove", { share_user_id: id });
+      button.closest(".item")?.remove();
+      return `${button.dataset.name || "Le conducteur"} n'a plus accès à la voiture.`;
+    },
+    async pingCar() {
+      const ping = await callTool("tesla_vehicle_ping", {});
+      const fleet = await callTool("tesla_vehicle_fleet_status", {});
+      const info = fleet.ok ? fleet.data.data || {} : {};
+      const paired = Array.isArray(info.key_paired_vins) && info.key_paired_vins.length > 0;
+      const key = fleet.ok ? (paired ? "clé virtuelle appairée" : "clé virtuelle non appairée") : "clé virtuelle non vérifiée";
+      if (ping.ok) return `Connexion OK : la voiture répond aux commandes signées, ${key}.`;
+      if (ping.data.error === "vehicle_asleep") return `La voiture dort (rien n'a été réveillé) · ${key}.`;
+      throw new Error(ping.data.summary || "La voiture ne répond pas.");
+    },
     async limitMax() {
       await command("tesla_charge_max_range");
       return "Limite de charge sur « Autonomie max » (100 %).";
@@ -2896,6 +3110,7 @@
       renderMap((d && d.drive_state) || {});
     }
     if (page === "settings") {
+      loadPush();
       loadWatch();
       loadIcon();
     }
