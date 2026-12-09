@@ -246,6 +246,15 @@ async function runIntent(intent: VoiceIntent, tools: ReturnType<typeof toolRunne
     case "wake":
       await tools.wake();
       return "La voiture est réveillée.";
+    case "partyOn":
+      await tools.command("tesla_climate_set_keeper_mode", { mode: "camp" });
+      if ((await playback(tools)) !== "Playing") await tools.command("tesla_media_toggle_playback");
+      return "Mode fête lancé : mode Camping activé et musique en lecture. Pour l'entendre dehors, choisis Boombox puis Lire le média en cours sur l'écran.";
+    case "partyOff":
+      if ((await playback(tools)) === "Playing") await tools.command("tesla_media_toggle_playback");
+      await tools.command("tesla_climate_set_keeper_mode", { mode: "off" });
+      await tools.command("tesla_climate_stop");
+      return "Fin de la fête : musique en pause, mode Camping et clim coupés.";
     default: {
       const simple: Record<string, [string, Record<string, unknown>, string]> = {
         lock: ["tesla_lock", {}, "Voiture verrouillée."],
@@ -271,6 +280,14 @@ async function runIntent(intent: VoiceIntent, tools: ReturnType<typeof toolRunne
       return known[2];
     }
   }
+}
+
+/** The car's player: "Playing", "Paused", "Stopped", or "" when unknown. */
+async function playback(tools: ReturnType<typeof toolRunner>): Promise<string> {
+  const read = await tools.call("tesla_vehicle_data", { endpoints: ["vehicle_state"] });
+  const data = (read.data.data ?? {}) as { vehicle_state?: { media_info?: { media_playback_status?: unknown } } };
+  const status = data.vehicle_state?.media_info?.media_playback_status;
+  return typeof status === "string" ? status : "";
 }
 
 export async function handleWatchVoice(request: Request, env: Env): Promise<Response> {
