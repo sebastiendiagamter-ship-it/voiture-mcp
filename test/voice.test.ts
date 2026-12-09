@@ -84,6 +84,8 @@ describe("voice parser", () => {
     ["quelle température fait-il dans la voiture", "temperature"],
     ["où est la voiture", "position"],
     ["c'est quoi mon prochain rendez-vous", "next"],
+    ["état de la voiture", "status"],
+    ["résumé", "status"],
   ])("answers « %s »", (text, ask) => {
     expect(parse(text)).toEqual({ ask });
   });

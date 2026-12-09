@@ -263,7 +263,11 @@ The watcher can also `POST https://<your-domain>/watcher` with the same bearer t
 appointments of the coming days and `departure`, the owner's « Préparer le départ » choice in the app (off by
 default), so the watcher can prepare the car before the first appointment with the MCP tools. A body
 `{"charge": {"end": "<ISO time>", "kwh": 28.4, "fast": false}}` also records a finished charging session, shown with
-the owner's price per kWh on the app's Recharge page (`/app/charges`). The server still never acts on its own.
+the owner's price per kWh on the app's Recharge page (`/app/charges`). A body `{"sample": {"at", "level", "rangeKm",
+"odometerKm", "charging", "sentry"}}` records a battery reading, from which the Recharge page shows the range at 100 %
+over time and the battery lost while parked (`/app/battery`); `{"recap": true}` also answers last week's recap
+(kilometres, energy charged and its cost, loss while parked) for the watcher to send on Monday morning. The server
+still never acts on its own.
 
 ## Voice commands on iPhone
 

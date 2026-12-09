@@ -101,7 +101,7 @@ export function makeVoiceParser() {
     if (!n) return null;
 
     // Questions first: "est-ce que la voiture est verrouillée ?" is not an order.
-    if (has(n, QUESTION) || /^(batterie|autonomie)$/.test(n)) {
+    if (has(n, QUESTION) || /^(batterie|autonomie)$/.test(n) || /^(etat|resume|statut)\b/.test(n)) {
       if (has(n, /verrouill|ferme a cle|fermee/)) return { ask: "locked" };
       if (has(n, /temperature|fait il|chaud|froid/)) return { ask: "temperature" };
       if (has(n, /ou est|ou se trouve|position|garee/)) return { ask: "position" };

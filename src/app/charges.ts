@@ -6,7 +6,8 @@
 // off-peak prices with the off-peak hours. A session keeps its start and end,
 // the energy added, whether it was a fast (Supercharger) session, and the
 // energy added between the watcher's readings, so each part is priced at the
-// rate of its hour.
+// rate of its hour. Supercharger sessions are priced at one price per kWh
+// that the owner enters (what Tesla bills on average), when set.
 
 import { readBoundedBody } from "../body";
 import type { Env } from "../env";
@@ -14,6 +15,7 @@ import type { Env } from "../env";
 export const APP_CHARGES_PATH = "/app/charges";
 const LOG_KEY = "charges:log";
 const TARIFF_KEY = "charges:tariff";
+const FAST_PRICE_KEY = "charges:fast-price";
 export const MAX_SESSIONS = 600;
 const MAX_KWH = 150;
 
@@ -102,13 +104,14 @@ export async function logCharge(env: Env, session: ChargeSession): Promise<void>
   await env.OAUTH_KV.put(LOG_KEY, JSON.stringify(sessions.slice(-MAX_SESSIONS)));
 }
 
-/** POST /app/charges: {} → { sessions, tariff }; {"tariff": …} sets the
- * prices in euros per kWh (a number, {price}, or {peak, offpeak,
- * offpeakHours}), {"tariff": null} clears them. */
+/** POST /app/charges: {} → { sessions, tariff, fastPrice }; {"tariff": …}
+ * sets the prices in euros per kWh (a number, {price}, or {peak, offpeak,
+ * offpeakHours}), {"tariff": null} clears them; {"fastPrice": 0.45} sets the
+ * Supercharger price per kWh, {"fastPrice": null} clears it. */
 export async function handleAppCharges(request: Request, env: Env): Promise<Response> {
   const raw = await readBoundedBody(request, 1_024);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
-  let body: { tariff?: unknown } = {};
+  let body: { tariff?: unknown; fastPrice?: unknown } = {};
   try {
     if (raw.byteLength) body = JSON.parse(new TextDecoder().decode(raw));
   } catch {
@@ -122,7 +125,105 @@ export async function handleAppCharges(request: Request, env: Env): Promise<Resp
       await env.OAUTH_KV.put(TARIFF_KEY, JSON.stringify(tariff));
     }
   }
-  return Response.json({ sessions: await readSessions(env), tariff: await readTariff(env) });
+  if ("fastPrice" in body) {
+    if (body.fastPrice === null) await env.OAUTH_KV.delete(FAST_PRICE_KEY);
+    else {
+      if (!price(body.fastPrice)) return Response.json({ error: "bad_fast_price" }, { status: 400 });
+      await env.OAUTH_KV.put(FAST_PRICE_KEY, String(round4(body.fastPrice as number)));
+    }
+  }
+  return Response.json({
+    sessions: await readSessions(env),
+    tariff: await readTariff(env),
+    fastPrice: await readFastPrice(env),
+  });
+}
+
+export async function readFastPrice(env: Env): Promise<number | null> {
+  const stored = Number(await env.OAUTH_KV.get(FAST_PRICE_KEY));
+  return price(stored) ? stored : null;
+}
+
+// ---------------------------------------------------------------------------
+// Pricing, as the app does it: each part of a session at the price of its
+// hour in Paris.
+
+const PARIS_CLOCK = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+const toMinutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+
+export function offpeakAt(tariff: Tariff | null, ms: number): boolean {
+  if (!tariff || !("offpeakHours" in tariff)) return false;
+  const m = toMinutes(PARIS_CLOCK.format(new Date(ms)));
+  return tariff.offpeakHours.some(([from, to]) => {
+    const f = toMinutes(from);
+    const t = toMinutes(to);
+    return f < t ? m >= f && m < t : m >= f || m < t;
+  });
+}
+
+export function priceAt(tariff: Tariff, ms: number): number {
+  if ("price" in tariff) return tariff.price;
+  return offpeakAt(tariff, ms) ? tariff.offpeak : tariff.peak;
+}
+
+/** When the energy of a session went in: the watcher's readings, else spread
+ * evenly from start to end, else all at the end. [ms, kWh][] */
+export function sessionParts(session: ChargeSession): [number, number][] {
+  const end = Date.parse(session.end);
+  if (session.parts?.length) {
+    const parts: [number, number][] = session.parts.map(([minutes, kwh]) => [minutes * 60_000, kwh]);
+    const counted = parts.reduce((total, part) => total + part[1], 0);
+    if (session.kwh - counted > 0.05) parts.push([end, session.kwh - counted]);
+    return parts;
+  }
+  if (session.start) {
+    const start = Date.parse(session.start);
+    const steps = Math.max(1, Math.round((end - start) / 900_000));
+    return Array.from({ length: steps }, (_, i) => [start + ((i + 0.5) * (end - start)) / steps, session.kwh / steps]);
+  }
+  return [[end, session.kwh]];
+}
+
+export type ChargeTotals = {
+  home: number;
+  offpeak: number;
+  homeCost: number | null;
+  fast: number;
+  fastCost: number | null;
+};
+
+/** Energy and cost of the sessions' parts between `from` and `to` (ms). */
+export function chargeTotals(
+  sessions: ChargeSession[],
+  tariff: Tariff | null,
+  fastPrice: number | null,
+  from: number,
+  to: number,
+): ChargeTotals {
+  const total = { home: 0, offpeak: 0, homeCost: 0, fast: 0 };
+  for (const session of sessions) {
+    for (const [at, kwh] of sessionParts(session)) {
+      if (at < from || at >= to) continue;
+      if (session.fast) total.fast += kwh;
+      else {
+        total.home += kwh;
+        if (offpeakAt(tariff, at)) total.offpeak += kwh;
+        if (tariff) total.homeCost += kwh * priceAt(tariff, at);
+      }
+    }
+  }
+  return {
+    home: total.home,
+    offpeak: total.offpeak,
+    homeCost: tariff ? total.homeCost : null,
+    fast: total.fast,
+    fastCost: fastPrice === null ? null : total.fast * fastPrice,
+  };
 }
 
 export async function readTariff(env: Env): Promise<Tariff | null> {
