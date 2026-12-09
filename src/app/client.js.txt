@@ -2275,7 +2275,7 @@
     if (voice.listening) return void voice.rec.stop();
     voice.quick = true;
     $("mic").classList.add("on");
-    bubble("", "Je vous écoute…");
+    bubble("", "Dites « KIT » puis votre commande…");
     listen();
   }
 
@@ -2410,7 +2410,7 @@
       setListening(false);
       if (voice.heard) {
         const quick = voice.quick;
-        handleVoice(voice.heard).finally(() => {
+        handleVoice(voice.heard, true).finally(() => {
           if (quick) closeBubble(5000);
         });
       } else if (voice.quick) closeBubble(2500);
@@ -2421,7 +2421,7 @@
     try {
       rec.start();
       setListening(true);
-      voiceStatus("Je vous écoute…");
+      voiceStatus("Je vous écoute : dites « KIT » puis votre commande…");
     } catch {
       voiceStatus("Dictée indisponible : touchez le champ, puis le micro 🎙 du clavier.", true);
     }
@@ -2555,34 +2555,53 @@
     VOICE_ACTIONS[name] = () => ACTIONS[name]();
   }
 
+  // The app answers its driver by name.
+  const DRIVER = "Mickael";
+
   async function runVoice(intent) {
     $("voice-confirm").replaceChildren();
     voiceStatus(`${intent.label}…`);
-    speak(`${intent.label}.`);
+    speak(`Bien, ${DRIVER}. ${intent.label}.`);
     try {
       const message = await VOICE_ACTIONS[intent.action](intent.args || {});
       voiceStatus(`✓ ${message}`);
-      speak(message);
+      speak(`C'est fait, ${DRIVER}. ${message}`);
       setTimeout(() => refresh(true), 1500);
     } catch (error) {
       voiceStatus(error.message, true);
-      speak("La commande n'a pas abouti.");
+      speak(`Désolé, ${DRIVER}, la commande n'a pas abouti.`);
     }
   }
 
-  async function handleVoice(text) {
+  /** spoken: dictated, so it must start with the wake word KIT (typed
+   * commands in the panel need no wake word). */
+  async function handleVoice(text, spoken = false) {
     voiceHeard(`« ${text} »`);
     $("voice-confirm").replaceChildren();
+    if (spoken) {
+      const rest = window.VoiceParser.wake(text);
+      if (rest === null) {
+        voiceStatus("Commencez votre phrase par « KIT ». Ex. « KIT, verrouille la voiture ».");
+        speak(`${DRIVER}, commencez votre phrase par KIT.`);
+        return;
+      }
+      if (!rest) {
+        voiceStatus("Oui ? Dites « KIT » suivi de votre commande.");
+        speak(`Oui, ${DRIVER} ? Dites KIT, suivi de votre commande.`);
+        return;
+      }
+      text = rest;
+    }
     const intent = window.VoiceParser.parse(text);
     if (!intent) {
       voiceStatus("Je n'ai pas compris. Essayez une des phrases ci-dessous.");
-      speak("Je n'ai pas compris.");
+      speak(`Je n'ai pas compris, ${DRIVER}.`);
       return;
     }
     if (intent.ask) {
       const reply = await answer(intent.ask);
       voiceStatus(reply);
-      speak(reply);
+      speak(`${DRIVER}, ${reply.charAt(0).toLowerCase()}${reply.slice(1)}`);
       return;
     }
     await runVoice(intent);

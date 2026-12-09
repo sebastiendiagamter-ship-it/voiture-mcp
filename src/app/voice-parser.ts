@@ -248,7 +248,16 @@ export function makeVoiceParser() {
     "Quelle est mon autonomie ?",
   ];
 
-  return { parse, normalize, EXAMPLES };
+  // The wake word: on the phone, a spoken command only counts when it starts
+  // with "KIT", however dictation spells it (Kit, Kitt, KITT, Kid, K.I.T…).
+  const WAKE = /^\s*(?:(?:ok|hey|eh|he|allo)\s+)?(?:kitt?s?|kid|kite|k\.?\s?i\.?\s?t\.?)(?=[\s,.!?:;]|$)[\s,.!?:;]*/i;
+  /** The sentence after the wake word, or null when it does not start with it. */
+  function wake(text: string): string | null {
+    const found = WAKE.exec(text || "");
+    return found ? text.slice(found[0].length).trim() : null;
+  }
+
+  return { parse, normalize, wake, EXAMPLES };
 }
 
 export const voiceParser = makeVoiceParser();

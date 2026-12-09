@@ -8,6 +8,19 @@ const BASE = "https://tesla-mcp.example";
 const parse = (text: string) => voiceParser.parse(text);
 
 describe("voice parser", () => {
+  it("hears the wake word KIT, however dictation spells it", () => {
+    expect(voiceParser.wake("KIT, verrouille la voiture")).toBe("verrouille la voiture");
+    expect(voiceParser.wake("Kitt ouvre le coffre")).toBe("ouvre le coffre");
+    expect(voiceParser.wake("kit allume la clim à 21")).toBe("allume la clim à 21");
+    expect(voiceParser.wake("Kid. Quelle est mon autonomie ?")).toBe("Quelle est mon autonomie ?");
+    expect(voiceParser.wake("ok KIT emmène-moi à la maison")).toBe("emmène-moi à la maison");
+    expect(voiceParser.wake("K.I.T. ferme les vitres")).toBe("ferme les vitres");
+    expect(voiceParser.wake("KIT")).toBe("");
+    expect(voiceParser.wake("verrouille la voiture")).toBeNull();
+    expect(voiceParser.wake("kitchen")).toBeNull();
+    expect(voiceParser.wake("ouvre le coffre kit")).toBeNull();
+  });
+
   it.each([
     ["Allume la clim à 21", "climate", { on: true, temp: 21 }],
     ["mets la clim à vingt-deux degrés", "climate", { on: true, temp: 22 }],
