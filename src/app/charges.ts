@@ -2,8 +2,11 @@
 // keeps no history of home charging, so the owner's own watcher reports each
 // session when it ends (through /watcher, with the MCP bearer token); the app
 // reads them through /app/charges (session cookie + Face ID unlock), where
-// the owner also sets the electricity price per kWh. Only the end time, the
-// energy added and whether it was a fast (Supercharger) session are kept.
+// the owner also sets the electricity prices: one price, or peak and
+// off-peak prices with the off-peak hours. A session keeps its start and end,
+// the energy added, whether it was a fast (Supercharger) session, and the
+// energy added between the watcher's readings, so each part is priced at the
+// rate of its hour.
 
 import { readBoundedBody } from "../body";
 import type { Env } from "../env";
@@ -14,7 +17,39 @@ const TARIFF_KEY = "charges:tariff";
 export const MAX_SESSIONS = 600;
 const MAX_KWH = 150;
 
-export type ChargeSession = { end: string; kwh: number; fast: boolean };
+/** [minutes since 1970, kWh added since the previous reading] */
+export type ChargePart = [number, number];
+export type ChargeSession = { end: string; kwh: number; fast: boolean; start?: string; parts?: ChargePart[] };
+export const MAX_PARTS = 96;
+
+/** One price, or peak and off-peak prices with the off-peak hours
+ * ("HH:MM" local time; a slot may run past midnight). */
+export type Tariff = { price: number } | { peak: number; offpeak: number; offpeakHours: [string, string][] };
+
+const price = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 && value < 2;
+const clock = (value: unknown) => typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
+
+export function validTariff(value: unknown): Tariff | null {
+  if (typeof value === "number") return price(value) ? { price: round4(value) } : null;
+  if (!value || typeof value !== "object") return null;
+  const t = value as { price?: unknown; peak?: unknown; offpeak?: unknown; offpeakHours?: unknown };
+  if (t.price !== undefined) return price(t.price) ? { price: round4(t.price as number) } : null;
+  if (!price(t.peak) || !price(t.offpeak) || !Array.isArray(t.offpeakHours)) return null;
+  const hours = t.offpeakHours as unknown[];
+  if (!hours.length || hours.length > 6) return null;
+  if (
+    !hours.every(
+      (slot) => Array.isArray(slot) && slot.length === 2 && clock(slot[0]) && clock(slot[1]) && slot[0] !== slot[1],
+    )
+  )
+    return null;
+  return {
+    peak: round4(t.peak as number),
+    offpeak: round4(t.offpeak as number),
+    offpeakHours: hours as [string, string][],
+  };
+}
 
 /** A session as the watcher reports it, or null. */
 export function validSession(value: unknown, now = Date.now()): ChargeSession | null {
@@ -24,7 +59,35 @@ export function validSession(value: unknown, now = Date.now()): ChargeSession | 
   const when = Date.parse(end);
   if (!Number.isFinite(when) || when > now + 3_600_000 || when < now - 2 * 365 * 86_400_000) return null;
   if (typeof kwh !== "number" || !Number.isFinite(kwh) || kwh <= 0 || kwh > MAX_KWH) return null;
-  return { end: new Date(when).toISOString(), kwh: Math.round(kwh * 100) / 100, fast: fast === true };
+  const session: ChargeSession = {
+    end: new Date(when).toISOString(),
+    kwh: Math.round(kwh * 100) / 100,
+    fast: fast === true,
+  };
+  const { start, parts } = value as { start?: unknown; parts?: unknown };
+  if (start !== undefined) {
+    const began = typeof start === "string" ? Date.parse(start) : Number.NaN;
+    if (!Number.isFinite(began) || began > when || when - began > 3 * 86_400_000) return null;
+    session.start = new Date(began).toISOString();
+  }
+  if (parts !== undefined) {
+    if (!Array.isArray(parts) || parts.length > MAX_PARTS) return null;
+    const minutes = when / 60_000;
+    const ok = parts.every(
+      (part) =>
+        Array.isArray(part) &&
+        part.length === 2 &&
+        Number.isInteger(part[0]) &&
+        part[0] <= minutes + 60 &&
+        part[0] >= minutes - 3 * 1440 &&
+        typeof part[1] === "number" &&
+        part[1] >= 0 &&
+        part[1] <= MAX_KWH,
+    );
+    if (!ok) return null;
+    session.parts = (parts as ChargePart[]).map(([at, added]) => [at, Math.round(added * 1000) / 1000]);
+  }
+  return session;
 }
 
 export async function readSessions(env: Env): Promise<ChargeSession[]> {
@@ -39,10 +102,11 @@ export async function logCharge(env: Env, session: ChargeSession): Promise<void>
   await env.OAUTH_KV.put(LOG_KEY, JSON.stringify(sessions.slice(-MAX_SESSIONS)));
 }
 
-/** POST /app/charges: {} → { sessions, tariff }; {"tariff": 0.25} sets the
- * price per kWh in euros, {"tariff": null} clears it. */
+/** POST /app/charges: {} → { sessions, tariff }; {"tariff": …} sets the
+ * prices in euros per kWh (a number, {price}, or {peak, offpeak,
+ * offpeakHours}), {"tariff": null} clears them. */
 export async function handleAppCharges(request: Request, env: Env): Promise<Response> {
-  const raw = await readBoundedBody(request, 256);
+  const raw = await readBoundedBody(request, 1_024);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
   let body: { tariff?: unknown } = {};
   try {
@@ -52,10 +116,21 @@ export async function handleAppCharges(request: Request, env: Env): Promise<Resp
   }
   if ("tariff" in body) {
     if (body.tariff === null) await env.OAUTH_KV.delete(TARIFF_KEY);
-    else if (typeof body.tariff === "number" && body.tariff > 0 && body.tariff < 2)
-      await env.OAUTH_KV.put(TARIFF_KEY, String(Math.round(body.tariff * 10_000) / 10_000));
-    else return Response.json({ error: "bad_tariff" }, { status: 400 });
+    else {
+      const tariff = validTariff(body.tariff);
+      if (!tariff) return Response.json({ error: "bad_tariff" }, { status: 400 });
+      await env.OAUTH_KV.put(TARIFF_KEY, JSON.stringify(tariff));
+    }
   }
+  return Response.json({ sessions: await readSessions(env), tariff: await readTariff(env) });
+}
+
+export async function readTariff(env: Env): Promise<Tariff | null> {
   const stored = await env.OAUTH_KV.get(TARIFF_KEY);
-  return Response.json({ sessions: await readSessions(env), tariff: stored === null ? null : Number(stored) });
+  if (stored === null) return null;
+  try {
+    return validTariff(JSON.parse(stored));
+  } catch {
+    return null;
+  }
 }

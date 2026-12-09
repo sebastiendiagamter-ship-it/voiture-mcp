@@ -123,7 +123,7 @@ label.btn{display:block;cursor:pointer}
 .cost-grid small{display:block;color:var(--mute);font-size:12px}
 .cost-grid b{display:block;font-size:20px;font-weight:600;margin:2px 0}
 .cost-grid span{font-size:12px;color:var(--mute)}
-.cost-row{display:flex;gap:8px}.cost-row input{flex:1;min-width:0}
+.cost-row{display:flex;gap:8px}.cost-row>div{flex:1;min-width:0}.cost-row input{width:100%}
 h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin:24px 2px 8px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
@@ -634,8 +634,14 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <div><small>Mois dernier</small><b id="cost-prev">—</b><span id="cost-prev-k"></span></div>
     </div>
     <div class="d" id="cost-note">—</div>
-    <label class="f" for="cost-tariff">Prix de l'électricité à la maison (€ par kWh)</label>
-    <div class="cost-row"><input type="text" id="cost-tariff" inputmode="decimal" placeholder="ex. 0,2516" autocomplete="off"><button type="button" class="btn" id="cost-save">Enregistrer</button></div>
+    <div class="cost-row">
+      <div><label class="f" for="cost-peak">Heures pleines (€/kWh)</label><input type="text" id="cost-peak" inputmode="decimal" placeholder="ex. 0,1658" autocomplete="off"></div>
+      <div><label class="f" for="cost-offpeak">Heures creuses (€/kWh)</label><input type="text" id="cost-offpeak" inputmode="decimal" placeholder="ex. 0,1289" autocomplete="off"></div>
+    </div>
+    <label class="f" for="cost-hours">Plages des heures creuses</label>
+    <input type="text" id="cost-hours" placeholder="ex. 01:30-06:30, 14:00-17:00" autocomplete="off" style="width:100%">
+    <div class="d" style="margin-top:6px">Un seul prix ? Remplissez seulement « Heures pleines ».</div>
+    <button type="button" class="btn wide" id="cost-save" style="margin-top:10px">Enregistrer les prix</button>
   </div>
 </section>
 

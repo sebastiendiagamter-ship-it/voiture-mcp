@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { handleAppCharges, logCharge, MAX_SESSIONS, readSessions, validSession } from "../src/app/charges";
+import { handleAppCharges, logCharge, MAX_SESSIONS, readSessions, validSession, validTariff } from "../src/app/charges";
 import { handleWatcher } from "../src/app/watcher";
 
 const BASE = "https://tesla-mcp.example";
@@ -34,6 +34,34 @@ describe("charging sessions", () => {
     expect(validSession({ end: "2026-12-09T06:30:00Z", kwh: 30, fast: true }, now)?.fast).toBe(true);
   });
 
+  it("keeps the start and the energy added between readings", () => {
+    const now = Date.parse("2026-12-09T12:00:00Z");
+    const minutes = (iso: string) => Math.round(Date.parse(iso) / 60_000);
+    const session = validSession(
+      {
+        end: "2026-12-09T06:30:00Z",
+        kwh: 10,
+        start: "2026-12-09T01:30:00Z",
+        parts: [
+          [minutes("2026-12-09T02:00:00Z"), 4.0004],
+          [minutes("2026-12-09T05:00:00Z"), 6],
+        ],
+      },
+      now,
+    );
+    expect(session).toMatchObject({
+      start: "2026-12-09T01:30:00.000Z",
+      parts: [
+        [minutes("2026-12-09T02:00:00Z"), 4],
+        [minutes("2026-12-09T05:00:00Z"), 6],
+      ],
+    });
+    expect(validSession({ end: "2026-12-09T06:30:00Z", kwh: 10, start: "2026-12-09T07:00:00Z" }, now)).toBeNull();
+    expect(validSession({ end: "2026-12-09T06:30:00Z", kwh: 10, parts: [["hier", 3]] }, now)).toBeNull();
+    expect(validTariff(0.25)).toEqual({ price: 0.25 });
+    expect(validTariff({ peak: 0.2, offpeak: 0.1, offpeakHours: [] })).toBeNull();
+  });
+
   it("keeps each session once, in order, and only the latest ones", async () => {
     await logCharge(env, { end: "2026-12-09T06:30:00.000Z", kwh: 20, fast: false });
     await logCharge(env, { end: "2026-12-01T06:30:00.000Z", kwh: 10, fast: true });
@@ -60,8 +88,22 @@ describe("charging sessions", () => {
       sessions: [{ end: "2026-12-09T06:30:00.000Z", kwh: 20, fast: false }],
       tariff: null,
     });
-    expect(((await (await post(handleAppCharges, { tariff: 0.2516 })).json()) as { tariff: number }).tariff).toBe(
-      0.2516,
+    expect(((await (await post(handleAppCharges, { tariff: 0.2516 })).json()) as { tariff: unknown }).tariff).toEqual({
+      price: 0.2516,
+    });
+    const hours = {
+      peak: 0.1658,
+      offpeak: 0.1289,
+      offpeakHours: [
+        ["01:30", "06:30"],
+        ["14:00", "17:00"],
+      ],
+    };
+    expect(((await (await post(handleAppCharges, { tariff: hours })).json()) as { tariff: unknown }).tariff).toEqual(
+      hours,
+    );
+    expect((await post(handleAppCharges, { tariff: { ...hours, offpeakHours: [["25:00", "06:30"]] } })).status).toBe(
+      400,
     );
     expect((await post(handleAppCharges, { tariff: 5 })).status).toBe(400);
     expect((await post(handleAppCharges, { tariff: "cher" })).status).toBe(400);

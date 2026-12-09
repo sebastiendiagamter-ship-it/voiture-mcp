@@ -1201,23 +1201,66 @@
   }
   const euros = (value) => value.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
   const kwhText = (value) => `${value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} kWh`;
+  // Tariff: {price} or {peak, offpeak, offpeakHours: [["01:30","06:30"], …]},
+  // hours in local (Paris) time, a slot may run past midnight.
+  const toMinutes = (clock) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+  function offpeakAt(tariff, date) {
+    if (!tariff || !Array.isArray(tariff.offpeakHours)) return false;
+    const m = date.getHours() * 60 + date.getMinutes();
+    return tariff.offpeakHours.some(([from, to]) => {
+      const f = toMinutes(from);
+      const t = toMinutes(to);
+      return f < t ? m >= f && m < t : m >= f || m < t;
+    });
+  }
+  function priceAt(tariff, date) {
+    if (!tariff) return null;
+    if (typeof tariff.price === "number") return tariff.price;
+    return offpeakAt(tariff, date) ? tariff.offpeak : tariff.peak;
+  }
+  /** When the energy of a session went in: the watcher's readings, else
+   * spread evenly from start to end, else all at the end. */
+  function sessionParts(session) {
+    const end = new Date(session.end);
+    if (Array.isArray(session.parts) && session.parts.length) {
+      const parts = session.parts.map(([minutes, kwh]) => [new Date(minutes * 60_000), kwh]);
+      const counted = parts.reduce((total, part) => total + part[1], 0);
+      if (session.kwh - counted > 0.05) parts.push([end, session.kwh - counted]);
+      return parts;
+    }
+    if (session.start) {
+      const start = new Date(session.start).getTime();
+      const steps = Math.max(1, Math.round((end.getTime() - start) / 900_000));
+      return Array.from({ length: steps }, (_, i) => [
+        new Date(start + ((i + 0.5) * (end.getTime() - start)) / steps),
+        session.kwh / steps,
+      ]);
+    }
+    return [[end, session.kwh]];
+  }
   function renderCharges(data) {
     const sessions = Array.isArray(data.sessions) ? data.sessions : [];
-    const tariff = typeof data.tariff === "number" ? data.tariff : null;
+    const tariff = data.tariff && typeof data.tariff === "object" ? data.tariff : null;
+    const twoRates = Boolean(tariff && Array.isArray(tariff.offpeakHours));
     const now = new Date();
     const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const sum = (from, to) => {
-      let home = 0;
-      let fast = 0;
+      const total = { home: 0, offpeak: 0, cost: 0, fast: 0 };
       for (const session of sessions) {
-        const at = new Date(session.end);
-        if (at < from || at >= to) continue;
-        if (session.fast) fast += session.kwh;
-        else home += session.kwh;
+        for (const [at, kwh] of sessionParts(session)) {
+          if (at < from || at >= to) continue;
+          if (session.fast) {
+            total.fast += kwh;
+            continue;
+          }
+          total.home += kwh;
+          if (offpeakAt(tariff, at)) total.offpeak += kwh;
+          if (tariff) total.cost += kwh * priceAt(tariff, at);
+        }
       }
-      return { home, fast };
+      return total;
     };
     const far = new Date(now.getTime() + 86_400_000);
     for (const [id, from, to] of [
@@ -1225,15 +1268,20 @@
       ["month", monthStart, far],
       ["prev", prevStart, monthStart],
     ]) {
-      const { home, fast } = sum(from, to);
-      $(`cost-${id}`).textContent = tariff !== null ? euros(home * tariff) : kwhText(home);
+      const total = sum(from, to);
+      $(`cost-${id}`).textContent = tariff ? euros(total.cost) : kwhText(total.home);
       $(`cost-${id}-k`).textContent =
-        (tariff !== null ? kwhText(home) : "à la maison") + (fast ? ` · + ${kwhText(fast)} superch.` : "");
+        (tariff ? kwhText(total.home) : "à la maison") +
+        (twoRates && total.home ? ` · ${Math.round((total.offpeak / total.home) * 100)} % creuses` : "") +
+        (total.fast ? ` · + ${kwhText(total.fast)} superch.` : "");
     }
-    $("cost-tariff").value = tariff !== null ? String(tariff).replace(".", ",") : "";
+    const decimal = (value) => (typeof value === "number" ? String(value).replace(".", ",") : "");
+    $("cost-peak").value = decimal(tariff && (twoRates ? tariff.peak : tariff.price));
+    $("cost-offpeak").value = decimal(twoRates ? tariff.offpeak : null);
+    $("cost-hours").value = twoRates ? tariff.offpeakHours.map(([f, t]) => `${f}-${t}`).join(", ") : "";
     $("cost-note").textContent = !sessions.length
       ? "Aucune recharge enregistrée pour l'instant : la veille KIT note chaque recharge quand elle se termine."
-      : `${tariff === null ? "Entrez votre prix du kWh pour voir les montants. " : ""}Énergie ajoutée à la batterie ; la prise en consomme environ 10 % de plus. Superchargeurs : payés à Tesla, non comptés.`;
+      : `${tariff ? "" : "Entrez vos prix du kWh pour voir les montants. "}Énergie ajoutée à la batterie, comptée au prix de l'heure où elle est entrée ; la prise en consomme environ 10 % de plus. Superchargeurs : payés à Tesla, non comptés.`;
   }
   async function loadCharges() {
     try {
@@ -1242,13 +1290,44 @@
       $("cost-note").textContent = error.message;
     }
   }
+  /** "01:30-06:30, 14h-17h" → [["01:30","06:30"], ["14:00","17:00"]], or null. */
+  function parseHours(text) {
+    const clock = (raw) => {
+      const match = /^(\d{1,2})(?:[h:](\d{2})?)?$/i.exec(raw.trim());
+      if (!match || Number(match[1]) > 23) return null;
+      return `${match[1].padStart(2, "0")}:${match[2] ?? "00"}`;
+    };
+    const slots = text
+      .split(/[,;]|\bet\b/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => part.split(/\s*(?:->|→|-|–|à)\s*/).map(clock));
+    if (!slots.length || slots.some((slot) => slot.length !== 2 || !slot[0] || !slot[1])) return null;
+    return slots;
+  }
   $("cost-save").addEventListener("click", async () => {
-    const raw = $("cost-tariff").value.trim().replace(",", ".");
-    const tariff = raw === "" ? null : Number(raw);
-    if (tariff !== null && !(tariff > 0 && tariff < 2)) return toast("Entrez un prix entre 0 et 2 € par kWh, ex. 0,2516.", true);
+    const number = (id) => {
+      const raw = $(id).value.trim().replace(",", ".");
+      return raw === "" ? null : Number(raw);
+    };
+    const peak = number("cost-peak");
+    const offpeak = number("cost-offpeak");
+    const hoursText = $("cost-hours").value.trim();
+    const okPrice = (value) => value > 0 && value < 2;
+    let tariff = null;
+    if (peak !== null || offpeak !== null || hoursText) {
+      if (!okPrice(peak)) return toast("Entrez le prix des heures pleines (ou le prix unique), ex. 0,1658.", true);
+      if (offpeak === null && !hoursText) tariff = { price: peak };
+      else {
+        const offpeakHours = parseHours(hoursText);
+        if (!okPrice(offpeak)) return toast("Entrez le prix des heures creuses, ex. 0,1289.", true);
+        if (!offpeakHours) return toast("Heures creuses : écrivez par exemple 01:30-06:30, 14:00-17:00.", true);
+        tariff = { peak, offpeak, offpeakHours };
+      }
+    }
     try {
       renderCharges(await chargesRequest({ tariff }));
-      toast(tariff === null ? "✓ Prix effacé." : "✓ Prix enregistré.");
+      toast(tariff === null ? "✓ Prix effacés." : "✓ Prix enregistrés.");
     } catch (error) {
       toast(error.message, true);
     }
@@ -2064,20 +2143,57 @@
 
   /** The charge port of a three-quarter front view: the Model Y's port sits
    * in the left tail light, the rear-most point of the car's upper body. */
+  /** The charge port: on a Model Y it sits in the rear light, on the side
+   * of the car. The rear light is the dark patch at the back, in the upper
+   * part of the body: the plug goes at its front edge, half way down. When
+   * no such patch shows (a dark car), the rear edge a little below the top
+   * of the back. Returns [x, y] as fractions of the car's box. */
   function findPort(data, width, x0, y0, x1, y1) {
     const cw = x1 - x0 + 1;
     const ch = y1 - y0 + 1;
-    let best = null;
-    for (let y = y0 + Math.round(ch * 0.18); y <= y0 + Math.round(ch * 0.45); y++) {
-      for (let x = x1; x >= x0 + cw * 0.7; x--) {
-        if (data[(y * width + x) * 4 + 3] > 200) {
-          if (!best || x > best.x) best = { x, y };
-          break;
+    const opaque = (x, y) => data[(y * width + x) * 4 + 3] > 200;
+    const rearEdge = (y) => {
+      for (let x = x1; x >= x0 + cw * 0.7; x--) if (opaque(x, y)) return x;
+      return null;
+    };
+    // Between the rear window and the wheel arch.
+    const top = y0 + Math.round(ch * 0.2);
+    const bottom = y0 + Math.round(ch * 0.4);
+    const rows = [];
+    for (let y = top; y <= bottom; y++) {
+      const edge = rearEdge(y);
+      const row = { y, lights: [], dark: [] };
+      if (edge !== null) {
+        for (let x = edge; x >= edge - cw * 0.07; x--) {
+          const i = (y * width + x) * 4;
+          if (data[i + 3] > 200) row.lights.push([x, 0.3 * data[i] + 0.59 * data[i + 1] + 0.11 * data[i + 2]]);
         }
       }
+      rows.push(row);
     }
-    if (!best) return null;
-    return [(best.x - x0) / cw - 0.018, (best.y - y0) / ch];
+    // How bright the paint is there, then the darker pixels: the rear light.
+    const all = rows.flatMap((row) => row.lights.map((p) => p[1])).sort((m, n) => m - n);
+    const paint = all[Math.floor(all.length / 2)] ?? 0;
+    for (const row of rows) row.dark = row.lights.filter((p) => p[1] < paint * 0.72).map((p) => p[0]);
+    // The tallest run of rows that have some of it.
+    let run = [];
+    let best = [];
+    for (const row of rows) {
+      if (row.dark.length >= 2) run.push(row);
+      else run = [];
+      if (run.length > best.length) best = run.slice();
+    }
+    const dark = best.reduce((sum, row) => sum + row.dark.length, 0);
+    // A rear light, not a dark car: a patch, not most of the band.
+    if (best.length >= ch * 0.02 && best.length < ch * 0.15 && dark < all.length * 0.4) {
+      const left = Math.min(...best.flatMap((row) => row.dark));
+      const middle = best[Math.floor(best.length / 2)].y;
+      return [(left - x0) / cw - 0.004, (middle - y0) / ch];
+    }
+    const y = y0 + Math.round(ch * 0.29);
+    const edge = rearEdge(y);
+    if (edge === null) return null;
+    return [(edge - x0) / cw - 0.035, (y - y0) / ch];
   }
 
   // The charging cable, drawn like the Tesla app's: from the port, down past
@@ -2924,7 +3040,11 @@
    * outcome even when it worked (the « Tester la voix » button). */
   function speakAloud(text, report = false) {
     const turn = ++speakTurn;
+    // One answer after the other: « Bien, Mickael… » then « C'est fait… »
+    // used to cut each other off (the iPhone voice reported "canceled").
+    const previous = voice.spoken;
     voice.spoken = (async () => {
+      await previous;
       try {
         // Free the sound path the microphone held, so the answer is not sent
         // to the earpiece.
@@ -2936,8 +3056,7 @@
         }
         audioSession("playback");
         let server = "coupée";
-        if (Date.now() >= serverVoiceOffUntil) server = await playFromServer(text, turn);
-        if (turn !== speakTurn) return;
+        if (Date.now() >= serverVoiceOffUntil) server = await playFromServer(text);
         if (server === "ok") {
           if (report) toast("✓ Voix jouée (serveur).");
           return;
@@ -2945,7 +3064,7 @@
         const device = await speakOnDevice(text);
         if (device === "ok") {
           if (report) toast("✓ Voix jouée (voix de l'iPhone).");
-        } else if (report || !voice.voiceWarned) {
+        } else if (report || (!voice.voiceWarned && !/cancel|interrupt/i.test(device))) {
           voice.voiceWarned = true;
           toast(`Voix : aucun son. Serveur : ${server}. iPhone : ${device}.`, true);
         }
@@ -2958,7 +3077,7 @@
     })();
   }
   /** "ok", or why the server's voice did not play. */
-  async function playFromServer(text, turn) {
+  async function playFromServer(text) {
     const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
     if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
     const response = await fetch("/app/speak", {
@@ -2977,7 +3096,6 @@
       if (response.status === 502 || response.status === 503) serverVoiceOffUntil = Date.now() + 15 * 60 * 1000;
       return `erreur ${response.status}${/credits/i.test(detail) ? " (crédits Cloudflare épuisés)" : ""}`;
     }
-    if (turn !== speakTurn) return "remplacée";
     const sound = await response.blob();
     const url = URL.createObjectURL(sound);
     const outcome = await new Promise((resolve) => {
