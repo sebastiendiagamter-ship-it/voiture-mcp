@@ -1213,6 +1213,56 @@
     $("watch-create").firstChild.textContent = exists ? "Remplacer le code" : "Créer un code";
   }
 
+  // ---------------------------------------------------------------- widget Scriptable
+  // The copied script holds the widget's own code (/widget only) and loads
+  // its layout from /kit-widget.js at each refresh, keeping the last one for
+  // when the network is down.
+  function widgetScript(code) {
+    const conf = { server: location.origin, code };
+    return `// KIT — widget de la voiture (Scriptable). Copié depuis l'appli KIT › Réglages.
+// Ne le partagez pas : il contient le code d'accès du widget.
+// La mise en page est chargée depuis le serveur : elle se met à jour toute seule.
+const CONF = ${JSON.stringify(conf)};
+const fm = FileManager.local(), f = fm.joinPath(fm.documentsDirectory(), "kit-widget-code.js");
+let code = null;
+try {
+  const r = new Request(CONF.server + "/kit-widget.js?t=" + Date.now()); r.timeoutInterval = 15;
+  const t = await r.loadString();
+  if (t && t.indexOf("KIT_WIDGET") >= 0) { code = t; fm.writeString(f, t); }
+} catch (e) {}
+if (!code && fm.fileExists(f)) code = fm.readString(f);
+if (code) await new (Object.getPrototypeOf(async function () {}).constructor)("CONF", code)(CONF);
+else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.setWidget(w); Script.complete(); }
+`;
+  }
+  $("widget-copy").addEventListener("click", async () => {
+    const msg = $("widget-msg");
+    msg.textContent = "Préparation du script…";
+    const script = watchRequest({ action: "widget" }).then((data) => widgetScript(data.widgetToken));
+    try {
+      // iPhone keeps the tap's permission to copy while the script is made.
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({ "text/plain": script.then((text) => new Blob([text], { type: "text/plain" })) }),
+        ]);
+      } else await navigator.clipboard.writeText(await script);
+      $("widget-text").hidden = true;
+      msg.textContent = "✓ Script copié : collez-le dans Scriptable et nommez-le « KIT Voiture ».";
+    } catch {
+      const text = await script.catch((error) => {
+        msg.textContent = error.message;
+        return null;
+      });
+      if (!text) return;
+      const box = $("widget-text");
+      box.value = text;
+      box.hidden = false;
+      box.focus();
+      box.select();
+      msg.textContent = "Copie automatique impossible : sélectionnez tout le texte ci-dessous et copiez-le.";
+    }
+  });
+
   async function loadWatch() {
     try {
       showWatchStatus((await watchRequest({})).exists);

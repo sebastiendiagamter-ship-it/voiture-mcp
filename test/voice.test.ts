@@ -106,6 +106,7 @@ describe("voice parser", () => {
 describe("Apple Watch", () => {
   beforeEach(async () => {
     await env.OAUTH_KV.delete("watch:token-hash");
+    await env.OAUTH_KV.delete("widget:token-hash");
   });
 
   const code = (body: unknown) =>
@@ -161,6 +162,12 @@ describe("Apple Watch", () => {
         headers: { Authorization: `Bearer ${token}`, "CF-Connecting-IP": "198.51.100.252" },
       });
     expect((await widget("z".repeat(43))).status).toBe(401);
+    // The widget's own code: made apart, kept as a hash, and refused by /voix.
+    const made = (await (await code({ action: "widget" })).json()) as { exists: boolean; widgetToken: string };
+    expect(made.exists).toBe(true);
+    expect(made.widgetToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await env.OAUTH_KV.get("widget:token-hash")) ?? "").not.toContain(made.widgetToken);
+    expect((await voix(made.widgetToken, JSON.stringify({ texte: "bonjour" }))).status).toBe(401);
     expect(await (await code({ action: "revoke" })).json()).toEqual({ exists: false });
     expect((await widget(created.token)).status).toBe(401);
     expect((await voix(created.token, JSON.stringify({ texte: "klaxonne" }))).status).toBe(401);

@@ -815,6 +815,19 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     </div>
     <div class="two"><button type="button" class="btn" data-run="watchRevoke" data-confirm>Révoquer</button><button type="button" class="btn primary" data-run="watchCreate" data-confirm id="watch-create">Créer un code</button></div>
   </div>
+  <div class="card" id="widget-box">
+    <div class="t">Widget de l'écran d'accueil</div>
+    <div class="d">Batterie, autonomie, recharge, verrou et températures sur l'écran d'accueil ou l'écran verrouillé, avec l'app gratuite Scriptable :</div>
+    <ol class="d" style="margin:6px 0 0;padding-left:18px">
+      <li>Touchez « Copier le script ».</li>
+      <li>Dans Scriptable : <b>+</b>, collez, puis nommez le script « KIT Voiture ». Déjà là ? Ouvrez-le, sélectionnez tout et collez par-dessus.</li>
+      <li>Écran d'accueil : appui long › <b>+</b> › Scriptable › taille › « Ajouter ». Touchez le widget › Script : « KIT Voiture ».</li>
+    </ol>
+    <button type="button" class="btn primary wide" id="widget-copy" style="margin-top:10px">Copier le script</button>
+    <div class="d" id="widget-msg" role="status"></div>
+    <textarea id="widget-text" readonly hidden rows="6" style="width:100%;margin-top:8px;font-size:11px"></textarea>
+    <div class="d" style="margin-top:6px">Le script contient le code d'accès du widget : ne le partagez pas. Le recopier remplace l'ancien code ; la mise en page se met à jour toute seule.</div>
+  </div>
   <div class="card">
     <div class="srow" style="border-bottom:0;padding:0"><div class="s-txt"><div class="t">Écouter dès l'ouverture</div><div class="d">Après Face ID, l'appli écoute aussitôt : dites « KIT » puis votre commande</div></div><button type="button" class="switch" id="listen-switch" data-switch="listen" aria-label="Écouter dès l'ouverture"></button></div>
     <div class="t" style="margin-top:14px">Voix de KIT</div>

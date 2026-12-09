@@ -26,6 +26,9 @@ export const WATCH_PATH = "/voix";
 export const WIDGET_PATH = "/widget";
 export const APP_WATCH_PATH = "/app/watch";
 const TOKEN_KEY = "watch:token-hash";
+// The Scriptable widget's own code (/widget only), so copying the widget's
+// script never replaces the code of the Siri shortcut.
+const WIDGET_TOKEN_KEY = "widget:token-hash";
 const MAX_BODY_BYTES = 4_096;
 const WAKE_POLLS = 10;
 const WAKE_POLL_MS = 3_000;
@@ -41,7 +44,8 @@ async function sha256Hex(value: string): Promise<string> {
 // The watch code, managed from the app
 // ---------------------------------------------------------------------------
 
-/** POST {} → { exists }; {"action":"create"} → { exists, token } (shown once); {"action":"revoke"} → { exists }. */
+/** POST {} → { exists }; {"action":"create"} → { exists, token } (shown once); {"action":"revoke"} → { exists };
+ * {"action":"widget"} → { exists, widgetToken }: a new code for /widget only, put in the copied widget script. */
 export async function handleWatchCode(request: Request, env: Env): Promise<Response> {
   const body = await readBoundedBody(request, 1_024);
   if (body === null) return Response.json({ error: "too_large" }, { status: 413 });
@@ -55,6 +59,11 @@ export async function handleWatchCode(request: Request, env: Env): Promise<Respo
     const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
     await env.OAUTH_KV.put(TOKEN_KEY, await sha256Hex(token));
     return Response.json({ exists: true, token });
+  }
+  if (action === "widget") {
+    const widgetToken = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    await env.OAUTH_KV.put(WIDGET_TOKEN_KEY, await sha256Hex(widgetToken));
+    return Response.json({ exists: (await env.OAUTH_KV.get(TOKEN_KEY)) !== null, widgetToken });
   }
   if (action === "revoke") {
     await env.OAUTH_KV.delete(TOKEN_KEY);
@@ -291,18 +300,24 @@ async function playback(tools: ReturnType<typeof toolRunner>): Promise<string> {
   return typeof status === "string" ? status : "";
 }
 
-/** The watch code check shared by /voix and /widget: null when it is right,
- * else the refusal (failed attempts are counted per address). */
-async function refuseWatchCode(request: Request, env: Env): Promise<Response | null> {
+/** The watch code check shared by /voix and /widget (which also takes the
+ * widget's own code): null when it is right, else the refusal (failed
+ * attempts are counted per address). */
+async function refuseWatchCode(request: Request, env: Env, widget = false): Promise<Response | null> {
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
   const now = Math.floor(Date.now() / 1000);
   const window = await failureWindow(env, ip, now);
   if (window && window.count >= PASSPHRASE_FAILURE_LIMIT) return say("Trop d'essais. Réessaie dans 15 minutes.", 429);
   const stored = await env.OAUTH_KV.get(TOKEN_KEY);
+  const widgetStored = widget ? await env.OAUTH_KV.get(WIDGET_TOKEN_KEY) : null;
   const fromHeader = /^Bearer\s+([A-Za-z0-9_-]{20,100})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
   const fromAddress = new URL(request.url).searchParams.get("cle") ?? "";
   const presented = fromHeader ?? (/^[A-Za-z0-9_-]{20,100}$/.test(fromAddress) ? fromAddress : undefined);
-  if (!stored || !presented || !(await secretsEqual(await sha256Hex(presented), stored))) {
+  const hash = presented ? await sha256Hex(presented) : "";
+  const matches =
+    (stored !== null && (await secretsEqual(hash, stored))) ||
+    (widgetStored !== null && (await secretsEqual(hash, widgetStored)));
+  if (!presented || !matches) {
     await recordFailure(env, ip, now);
     return say("Code Apple Watch refusé. Crée un nouveau code dans l'appli, onglet Plus.", 401);
   }
@@ -313,7 +328,7 @@ async function refuseWatchCode(request: Request, env: Env): Promise<Response | n
  * /voix): the car's state as JSON. Never wakes the car: asleep, it answers
  * the last data the car reported, with stale: true. */
 export async function handleWatchWidget(request: Request, env: Env): Promise<Response> {
-  const refused = await refuseWatchCode(request, env);
+  const refused = await refuseWatchCode(request, env, true);
   if (refused) return refused;
   const tools = toolRunner(env);
   let answer = await tools.call("tesla_vehicle_data", {
