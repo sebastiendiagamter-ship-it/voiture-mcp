@@ -250,6 +250,19 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .map{position:relative;height:56vh;min-height:320px;margin:12px -16px 0;overflow:hidden;background:#15171b;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .map-tiles{position:absolute;inset:0}
 .map-tiles img{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.4)}
+.map-sites{position:absolute;inset:0;pointer-events:none}
+.site{position:absolute;left:0;top:0;padding:0;border:0;background:none;pointer-events:auto}
+.site.sc{width:26px;height:32px;margin:-32px 0 0 -13px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
+.site.dc{width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#9a9aa2;border:2px solid #fff}
+.site.closed{opacity:.45}
+.site-n{position:absolute;top:-7px;right:-8px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#fff;color:#111;font-size:10px;font-weight:700;line-height:16px;text-align:center}
+.site-card{position:absolute;left:10px;right:64px;top:40px;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(18,8,10,.94);border:1px solid var(--edge);box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.site-card[hidden]{display:none}
+.site-txt{flex:1;min-width:0}
+.site-card .t{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.site-card .d{font-size:12px;color:var(--mute)}
+.site-go{padding:9px 14px;font-size:12px;white-space:nowrap}
+.site-x{background:none;border:0;color:var(--mute);font-size:22px;padding:0 4px}
 .map-car{position:absolute;left:0;top:0;width:34px;height:34px;pointer-events:none;filter:drop-shadow(0 0 10px var(--accent))}
 .map-car[hidden],.map-empty[hidden]{display:none}
 #upd-install[hidden],#upd-cancel[hidden],#upd-note[hidden],#push-on[hidden],#push-off[hidden]{display:none}
@@ -484,12 +497,14 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 <section class="view" id="v-location">
   <div class="map" id="map">
     <div class="map-tiles" id="map-tiles"></div>
+    <div class="map-sites" id="map-sites"></div>
     <div class="map-car" id="map-car" hidden><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 21l-8-4-8 4z" fill="var(--accent)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
     <p class="map-empty" id="map-empty">Position inconnue : actualisez quand la voiture est réveillée.</p>
     <a class="map-btn" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener" ><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg><span class="vh">Ouvrir dans Plans</span></a>
     <div class="map-zoom"><button type="button" class="mz" id="map-plus" aria-label="Zoomer">+</button><button type="button" class="mz" id="map-minus" aria-label="Dézoomer">−</button></div>
     <button type="button" class="map-loc on" id="map-center" aria-label="Recentrer sur la voiture"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
     <span class="map-attr">© OpenStreetMap</span>
+    <div class="site-card" id="site-card" hidden><div class="site-txt"><div class="t" id="site-name">—</div><div class="d" id="site-desc"></div></div><button type="button" class="btn primary site-go" id="site-go" data-run="navTo">Y aller</button><button type="button" class="site-x" id="site-x" aria-label="Fermer">×</button></div>
   </div>
   <div class="loc-sheet">
     <div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div>

@@ -1344,7 +1344,7 @@
   // Tiles load only while the Localisation page is open.
   const MIN_ZOOM = 3;
   const MAX_ZOOM = 19;
-  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, tiles: new Map(), drawn: false };
+  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, tiles: new Map(), drawn: false, sites: [] };
   const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
   function toWorld(lat, lon) {
     const r = (lat * Math.PI) / 180;
@@ -1394,6 +1394,9 @@
         map.tiles.delete(key);
       }
     }
+    for (const site of map.sites) {
+      site.el.style.transform = `translate(${site.w[0] * ws - left}px,${site.w[1] * ws - top}px)`;
+    }
     const car = $("map-car");
     car.hidden = !map.car;
     if (map.car) {
@@ -1401,6 +1404,83 @@
     }
     $("map-center").classList.toggle("on", map.follow);
   }
+  // Tesla chargers on the map: Superchargers as red pins with their free
+  // stalls, destination chargers as small grey dots. Fetched when the page
+  // opens (at most every 10 minutes, never waking the car); a tap shows the
+  // site with « Y aller ».
+  let sitesAt = 0;
+  async function loadSites() {
+    if (Date.now() - sitesAt < 10 * 60_000) return;
+    const res = await callTool("tesla_vehicle_nearby_charging_sites", {}).catch(() => null);
+    if (!res || !res.ok) return;
+    const data = res.data.data || {};
+    showSites([
+      ...(data.superchargers || []).map((s) => ({ ...s, kind: "Superchargeur" })),
+      ...(data.destination_charging || []).map((s) => ({ ...s, kind: "Borne" })),
+    ]);
+  }
+  function showSites(sites, fit = false) {
+    sitesAt = Date.now();
+    const layer = $("map-sites");
+    layer.replaceChildren();
+    map.sites = [];
+    for (const site of sites) {
+      const lat = site.location && site.location.lat;
+      const lon = site.location && site.location.long;
+      if (!num(lat) || !num(lon)) continue;
+      const sc = site.kind === "Superchargeur";
+      const pin = el("button", `site ${sc ? "sc" : "dc"}${site.site_closed ? " closed" : ""}`);
+      pin.type = "button";
+      pin.setAttribute("aria-label", `${site.kind} ${site.name || ""}`);
+      if (sc) {
+        pin.innerHTML =
+          '<svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path d="M13 31s11-10.2 11-18A11 11 0 0 0 2 13c0 7.8 11 18 11 18z" fill="#e8262a" stroke="#fff" stroke-width="1.6"/><path d="M14.5 6 8.5 14.5h4l-1 6.5 6-8.5h-4z" fill="#fff"/></svg>';
+        if (num(site.available_stalls) && num(site.total_stalls)) {
+          pin.append(el("span", "site-n", String(site.available_stalls)));
+        }
+      }
+      pin.addEventListener("click", () => showSite(site, lat, lon));
+      layer.append(pin);
+      map.sites.push({ el: pin, w: toWorld(lat, lon) });
+    }
+    if (fit) fitSites();
+    paintMap();
+  }
+  $("site-x").addEventListener("click", () => {
+    $("site-card").hidden = true;
+  });
+  function showSite(site, lat, lon) {
+    const card = $("site-card");
+    const extra = [site.kind, km(site.distance_miles)];
+    if (num(site.available_stalls) && num(site.total_stalls)) extra.push(`${site.available_stalls}/${site.total_stalls} libres`);
+    if (site.site_closed) extra.push("fermé");
+    $("site-name").textContent = site.name || site.kind;
+    $("site-desc").textContent = extra.filter(Boolean).join(" · ");
+    const go = $("site-go");
+    go.dataset.lat = String(lat);
+    go.dataset.lon = String(lon);
+    go.dataset.place = site.name || "";
+    card.hidden = false;
+  }
+  /** Zoom out to show the car and its nearest Superchargers. */
+  function fitSites() {
+    const box = $("map-tiles");
+    const W = box.clientWidth || 360;
+    const H = box.clientHeight || 360;
+    const points = map.sites.slice(0, 5).map((s) => s.w);
+    if (map.car) points.push(map.car);
+    if (points.length < 2) return;
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    const spanX = Math.max(...xs) - Math.min(...xs) || 1e-6;
+    const spanY = Math.max(...ys) - Math.min(...ys) || 1e-6;
+    const z = Math.log2(Math.min((W * 0.62) / (256 * spanX), (H * 0.5) / (256 * spanY)));
+    map.z = clampZoom(Math.min(16, z));
+    map.mx = (Math.max(...xs) + Math.min(...xs)) / 2;
+    map.my = (Math.max(...ys) + Math.min(...ys)) / 2;
+    map.follow = false;
+  }
+
   function paintMap() {
     if (!mapFrame) mapFrame = requestAnimationFrame(drawMap);
   }
@@ -2874,6 +2954,7 @@
         ...(data.superchargers || []).map((s) => ({ ...s, kind: "Superchargeur" })),
         ...(data.destination_charging || []).map((s) => ({ ...s, kind: "Borne" })),
       ];
+      showSites(sites, true);
       listInto(
         "chargers",
         sites.map((s) => {
@@ -3453,6 +3534,7 @@
       loadAgenda(false);
       renderRecents();
       renderMap((d && d.drive_state) || {});
+      loadSites();
     }
     if (page === "settings") {
       loadPush();
