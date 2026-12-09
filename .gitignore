@@ -8,3 +8,4 @@ dist/
 keys/
 .env
 .env.*
+public/voix/

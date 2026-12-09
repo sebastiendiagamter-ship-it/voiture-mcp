@@ -15,6 +15,7 @@ import { APP_PUSH_PATH, handleNotify, handlePush, NOTIFY_PATH } from "./app/push
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
 import { APP_SPEAK_PATH, handleSpeak } from "./app/speak";
+import { APP_VOIX_PREFIX, handleVoix } from "./app/voix";
 import { APP_WATCH_PATH, handleWatchCode, handleWatchVoice, WATCH_PATH } from "./app/watch";
 import { handleWatcher, WATCHER_PATH } from "./app/watcher";
 import { handleWebAuthn, unlockValid, WEBAUTHN_PREFIX } from "./app/webauthn";
@@ -211,6 +212,13 @@ async function handleAppIcon(request: Request, env: Env): Promise<Response> {
   return handleIcon(request, env);
 }
 
+/** /app/voix/<file>: the built-in voice's model, behind the app's cookie. */
+async function handleAppVoix(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  return handleVoix(request);
+}
+
 async function handleAppPhoto(request: Request, env: Env): Promise<Response> {
   const auth = await appCookieAuthenticator.authenticate(request, env);
   if (!auth.ok) return auth.response;
@@ -336,6 +344,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_HOME_PATH && request.method === "POST") return handleAppHome(request, env);
   if (url.pathname === APP_WATCH_PATH && request.method === "POST") return handleAppWatch(request, env);
   if (url.pathname === APP_PHOTO_PATH && request.method === "POST") return handleAppPhoto(request, env);
+  if (url.pathname.startsWith(APP_VOIX_PREFIX) && request.method === "GET") return handleAppVoix(request, env);
   if (url.pathname === APP_LISTEN_PATH && request.method === "POST") return handleAppListen(request, env);
   if (url.pathname === APP_SPEAK_PATH && request.method === "POST") return handleAppSpeak(request, env);
   if (url.pathname === APP_CHARGES_PATH && request.method === "POST") return handleAppChargesRoute(request, env);

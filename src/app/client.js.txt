@@ -657,6 +657,8 @@
     // Listen for « KIT … » commands for as long as the app is open (Réglages
     // can turn this off). A dictation the phone refuses just stays quiet.
     setTimeout(startAlways, 350);
+    // Warm KIT's voice up from the phone's cache, so the first answer is quick.
+    if (voixInstalled()) setTimeout(() => piperReady().catch(() => {}), 2000);
   }
 
   async function unlockWithFaceId() {
@@ -3055,6 +3057,12 @@
           // keeps running
         }
         audioSession("playback");
+        let builtIn = "non installée";
+        if (voixInstalled()) builtIn = await speakBuiltIn(text);
+        if (builtIn === "ok") {
+          if (report) toast("✓ Voix jouée (voix de KIT).");
+          return;
+        }
         let server = "coupée";
         if (Date.now() >= serverVoiceOffUntil) server = await playFromServer(text);
         if (server === "ok") {
@@ -3066,7 +3074,7 @@
           if (report) toast("✓ Voix jouée (voix de l'iPhone).");
         } else if (report || (!voice.voiceWarned && !/cancel|interrupt/i.test(device))) {
           voice.voiceWarned = true;
-          toast(`Voix : aucun son. Serveur : ${server}. iPhone : ${device}.`, true);
+          toast(`Voix : aucun son. Voix de KIT : ${builtIn}. Serveur : ${server}. iPhone : ${device}.`, true);
         }
       } catch (error) {
         toast(`Voix : ${error?.message || "erreur"}.`, true);
@@ -3076,6 +3084,199 @@
       await new Promise((resolve) => setTimeout(resolve, 250));
     })();
   }
+  // ------------------------------------------------ voix intégrée (Piper)
+  // KIT's own French voice, made on the phone: the Piper model
+  // « fr_FR-tom-medium » (≈ 64 MB, downloaded once from /app/voix/, checked
+  // against its SHA-256 and kept in Cache Storage), run by onnxruntime-web,
+  // with the Piper phonemizer turning text into the model's phonemes. Both
+  // runtimes are static files of this site (/voix/). No server, no fee.
+  const PIPER = {
+    ort: "/voix/ort-1.18.0/",
+    phonemizer: "/voix/piper-1.0.0/piper_phonemize",
+    model: "/app/voix/fr_FR-tom-medium.onnx",
+    config: "/app/voix/fr_FR-tom-medium.onnx.json",
+    sha256: "bf65074ccdeeeeaa832e75edb1c0a513c01c9a972bdf085ff8a6e71ea234fd41",
+    cache: "kit-voix-tom-1",
+  };
+  const VOIX_KEY = "voiture.voix";
+  const piper = { session: null, config: null, data: null, loading: null };
+  const voixInstalled = () => store.get(VOIX_KEY) === "tom";
+  const scripts = {};
+  function loadScript(src) {
+    scripts[src] ??= new Promise((resolve, reject) => {
+      const tag = document.createElement("script");
+      tag.src = src;
+      tag.onload = resolve;
+      tag.onerror = () => {
+        delete scripts[src];
+        reject(new Error(`${src} introuvable`));
+      };
+      document.head.append(tag);
+    });
+    return scripts[src];
+  }
+  const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join("");
+  /** The model's bytes: from Cache Storage, or downloaded (with progress) and checked. */
+  async function piperModel(progress) {
+    const cache = await caches.open(PIPER.cache);
+    const kept = await cache.match(PIPER.model);
+    if (kept) return kept.arrayBuffer();
+    const response = await fetch(PIPER.model, { credentials: "same-origin" });
+    if (!response.ok || !response.body) throw new Error(`modèle indisponible (${response.status})`);
+    const total = Number(response.headers.get("Content-Length")) || 64_000_000;
+    const reader = response.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.length;
+      progress?.(Math.min(1, loaded / total));
+    }
+    const bytes = await new Blob(chunks).arrayBuffer();
+    if (hex(await crypto.subtle.digest("SHA-256", bytes)) !== PIPER.sha256) throw new Error("modèle altéré");
+    await cache.put(PIPER.model, new Response(bytes, { headers: { "Content-Type": "application/octet-stream" } }));
+    return bytes;
+  }
+  /** Loads everything once; resolves when the voice can speak. */
+  function piperReady(progress) {
+    if (piper.session) return Promise.resolve();
+    piper.loading ??= (async () => {
+      await loadScript(`${PIPER.ort}ort.wasm.min.js`);
+      await loadScript(`${PIPER.phonemizer}.js`);
+      const ort = window.ort;
+      ort.env.wasm.wasmPaths = PIPER.ort;
+      ort.env.wasm.numThreads = 1;
+      const [model, config, data] = await Promise.all([
+        piperModel(progress),
+        fetch(PIPER.config, { credentials: "same-origin" }).then((r) => {
+          if (!r.ok) throw new Error(`réglages de la voix indisponibles (${r.status})`);
+          return r.json();
+        }),
+        fetch(`${PIPER.phonemizer}.data`).then((r) => {
+          if (!r.ok) throw new Error(`données de prononciation indisponibles (${r.status})`);
+          return r.arrayBuffer();
+        }),
+      ]);
+      piper.config = config;
+      piper.data = data;
+      piper.session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
+    })().catch((error) => {
+      piper.loading = null;
+      throw error;
+    });
+    return piper.loading;
+  }
+  /** Text → the model's phoneme ids, through espeak-ng (the Piper phonemizer). */
+  function phonemeIds(text) {
+    return new Promise((resolve, reject) => {
+      const errors = [];
+      let ids = null;
+      window
+        .createPiperPhonemize({
+          print: (line) => {
+            try {
+              ids = JSON.parse(line).phoneme_ids ?? ids;
+            } catch {
+              // not the JSON line
+            }
+          },
+          printErr: (line) => errors.push(line),
+          locateFile: (file) => `${PIPER.phonemizer}${file.endsWith(".wasm") ? ".wasm" : ".data"}`,
+          getPreloadedPackage: () => piper.data,
+        })
+        .then((module) => {
+          module.callMain([
+            "-l",
+            piper.config?.espeak?.voice || "fr",
+            "--input",
+            JSON.stringify([{ text }]),
+            "--espeak_data",
+            "/espeak-ng-data",
+          ]);
+          if (Array.isArray(ids) && ids.length) resolve(ids);
+          else reject(new Error(errors.join(" ") || "prononciation impossible"));
+        }, reject);
+    });
+  }
+  function wavFrom(samples, rate) {
+    const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+    const ascii = (at, text) => {
+      for (let i = 0; i < text.length; i++) view.setUint8(at + i, text.charCodeAt(i));
+    };
+    ascii(0, "RIFF");
+    view.setUint32(4, 36 + samples.length * 2, true);
+    ascii(8, "WAVE");
+    ascii(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    ascii(36, "data");
+    view.setUint32(40, samples.length * 2, true);
+    for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
+    return new Blob([view.buffer], { type: "audio/wav" });
+  }
+  /** Says the text with KIT's own voice: "ok", or why not. */
+  async function speakBuiltIn(text) {
+    try {
+      await piperReady();
+      const ort = window.ort;
+      const ids = await phonemeIds(text);
+      const inference = piper.config.inference || {};
+      const feeds = {
+        input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
+        input_lengths: new ort.Tensor("int64", BigInt64Array.from([BigInt(ids.length)]), [1]),
+        scales: new ort.Tensor(
+          "float32",
+          Float32Array.from([inference.noise_scale ?? 0.667, inference.length_scale ?? 1, inference.noise_w ?? 0.8]),
+          [3],
+        ),
+      };
+      if (Object.keys(piper.config.speaker_id_map || {}).length) feeds.sid = new ort.Tensor("int64", BigInt64Array.from([0n]), [1]);
+      const result = await piper.session.run(feeds);
+      const samples = (result.output || Object.values(result)[0]).data;
+      const rate = piper.config.audio?.sample_rate || 22050;
+      return playSound(wavFrom(samples, rate), 4000 + (samples.length / rate) * 1000);
+    } catch (error) {
+      return String(error?.message || error).slice(0, 80);
+    }
+  }
+  async function installVoix() {
+    const button = $("voix-install");
+    const status = $("voix-status");
+    button.disabled = true;
+    try {
+      status.textContent = "Téléchargement de la voix… 0 %";
+      await piperReady((part) => {
+        status.textContent = `Téléchargement de la voix… ${Math.round(part * 100)} %`;
+      });
+      store.set(VOIX_KEY, "tom");
+      showVoix();
+      voice.quick = true;
+      speakAloud(`Bonjour ${DRIVER}, je suis KIT. Ma voix est installée.`, true);
+    } catch (error) {
+      status.textContent = `La voix n'a pas pu être installée : ${error.message}.`;
+    } finally {
+      button.disabled = false;
+    }
+  }
+  function showVoix() {
+    const installed = voixInstalled();
+    $("voix-status").textContent = installed
+      ? "Installée sur cet iPhone : KIT répond avec sa propre voix, même hors connexion."
+      : "KIT peut parler avec sa propre voix française, fabriquée sur l'iPhone, gratuitement. Téléchargement unique d'environ 64 Mo (de préférence en Wi-Fi).";
+    $("voix-install").textContent = installed ? "Réinstaller la voix" : "Installer la voix (64 Mo)";
+  }
+  $("voix-install").addEventListener("click", () => {
+    unlockSound();
+    installVoix();
+  });
+
   /** "ok", or why the server's voice did not play. */
   async function playFromServer(text) {
     const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
@@ -3096,7 +3297,10 @@
       if (response.status === 502 || response.status === 503) serverVoiceOffUntil = Date.now() + 15 * 60 * 1000;
       return `erreur ${response.status}${/credits/i.test(detail) ? " (crédits Cloudflare épuisés)" : ""}`;
     }
-    const sound = await response.blob();
+    return playSound(await response.blob(), 4000 + text.length * 120);
+  }
+  /** Plays a sound in the media element the first tap unlocked: "ok", or why not. */
+  async function playSound(sound, maxMs) {
     const url = URL.createObjectURL(sound);
     const outcome = await new Promise((resolve) => {
       const finish = (result) => {
@@ -3104,7 +3308,7 @@
         silence.onended = silence.onerror = null;
         resolve(result);
       };
-      const guard = setTimeout(() => finish("délai dépassé"), 4000 + text.length * 120);
+      const guard = setTimeout(() => finish("délai dépassé"), maxMs);
       silence.onended = () => finish("ok");
       silence.onerror = () => finish("son illisible");
       silence.loop = false;
@@ -4346,6 +4550,7 @@
     }
     if (page === "charge") loadCharges();
     if (page === "settings") {
+      showVoix();
       loadPush();
       loadWatch();
       loadIcon();

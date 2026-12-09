@@ -17,7 +17,7 @@ export const APP_PATH = "/app";
 /** Same-origin script, fonts and fetch only; inline styles for the single page; the
  * owner's car photo as a blob: URL; OpenStreetMap tiles for the Localisation map. */
 export const APP_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob: https://tile.openstreetmap.org; font-src 'self'; media-src blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' blob: https://tile.openstreetmap.org; font-src 'self'; media-src blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const MANIFEST = JSON.stringify({
   name: "Ma voiture",

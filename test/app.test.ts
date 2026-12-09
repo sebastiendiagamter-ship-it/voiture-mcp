@@ -77,6 +77,8 @@ describe("/app", () => {
     expect(APP_CSP).toContain("font-src 'self'");
     // The silent sound that keeps answers audible in silent mode is a blob.
     expect(APP_CSP).toContain("media-src blob:");
+    // KIT's built-in voice compiles WebAssembly, served from this origin only.
+    expect(APP_CSP).toContain("script-src 'self' 'wasm-unsafe-eval';");
   });
 
   it("keeps the default policy and 404 for other paths and methods", async () => {
