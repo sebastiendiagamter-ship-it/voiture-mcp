@@ -560,12 +560,24 @@
 
   let faceIdIcon = "";
   /** The lock screen: "faceid" (unlock), "enroll" (first time), "code" (no session), "retry". */
+  // The lock screen's content appears once, when its final layout is known
+  // (not while it still waits) and Montserrat has loaded, so nothing moves or
+  // is painted twice. Its black background is there from the very start.
+  function revealLock() {
+    const ready = () => $("lockscreen").classList.add("ready");
+    const timeout = new Promise((resolve) => setTimeout(resolve, 600));
+    Promise.race([document.fonts ? document.fonts.ready : null, timeout]).then(ready, ready);
+  }
+
   function showLock(mode, message) {
     lockAction = mode;
+    if (mode !== "wait") revealLock();
     $("lockscreen").classList.add("open");
     $("lock-msg").textContent = message;
     $("lock-enroll").hidden = mode !== "enroll";
     $("lock-go").hidden = mode === "enroll" || mode === "wait";
+    // Hidden while waiting, the symbol keeps its place; with the code form it gives way.
+    $("lock-go").style.display = mode === "enroll" ? "none" : "";
     // Face ID and retry show the Face ID symbol; "code" is a plain text button.
     const go = $("lock-go");
     if (!faceIdIcon) faceIdIcon = go.innerHTML;
@@ -1258,9 +1270,6 @@
   // text twice (fallback font, then the real one) on top of itself. Pinch and
   // double-tap zoom are turned off outside the map, like a native app.
   {
-    const ready = () => $("lockscreen").classList.add("ready");
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(ready, ready);
-    setTimeout(ready, 900);
     // A sideways swipe never moves the page: only vertical scrolling is let
     // through, except on the map and the sliders, which need sideways moves.
     // On a menu page, a swipe from left to right follows the finger and goes

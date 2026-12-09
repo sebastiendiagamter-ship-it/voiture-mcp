@@ -122,17 +122,18 @@ h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
 .round .tile .hint{font-size:10px;line-height:1.2}
 .ico .i-closed,.ico.to-lock .i-open{display:none}
 .ico.to-lock .i-closed{display:block}
-.lock{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px 24px calc(env(safe-area-inset-bottom) + 24px);text-align:center;z-index:5}
+.lock{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px 24px calc(env(safe-area-inset-bottom) + 24px);text-align:center;z-index:5}
 .lock.open{display:flex}
-.lock img{width:88px;height:88px;border-radius:20px;box-shadow:0 0 32px var(--glow)}
+.lock img{width:136px;height:136px;border-radius:30px;box-shadow:0 0 40px var(--glow)}
 .lock h1{margin:4px 0 0;font-size:26px;font-weight:700;letter-spacing:.32em;text-indent:.32em;text-transform:uppercase}
-.lock p{margin:0;color:var(--mute);max-width:300px;min-height:2.8em;font-size:15px;line-height:1.4;transform:translateZ(0)}
-.lock{opacity:0;transition:opacity .2s}
-.lock.ready{opacity:1}
+.lock p{margin:-4px 0 0;color:var(--mute);max-width:300px;min-height:2.8em;font-size:15px;line-height:1.4}
+.lock>*{opacity:0;transition:opacity .18s}
+.lock.ready>*{opacity:1}
 .lock form{width:100%;max-width:300px;display:flex;flex-direction:column;align-items:center;gap:10px}
-.faceid{width:84px;height:84px;margin-top:6px;border-radius:24px;display:grid;place-items:center;color:#fff;background:var(--accent-fill);box-shadow:0 0 26px var(--glow);padding:0}
+.faceid{width:68px;height:68px;margin-top:22px;border-radius:20px;display:grid;place-items:center;color:#fff;background:var(--accent-fill);box-shadow:0 0 26px var(--glow);padding:0}
 .faceid:active{transform:scale(.95)}
-.lock form[hidden],.lock button[hidden]{display:none}
+.lock form[hidden],.lock .big[hidden]{display:none}
+.lock .faceid[hidden]{visibility:hidden}
 .lock .big{text-align:center;width:auto;min-width:200px;max-width:260px;padding:11px 22px;border-radius:24px;font-weight:600;font-size:12px;letter-spacing:.1em;white-space:nowrap;text-transform:uppercase;background:var(--accent-fill);color:#fff;box-shadow:0 0 22px var(--glow)}
 .lock input{width:100%;font-family:ui-monospace,Menlo,monospace}
 .switch.confirm{box-shadow:0 0 0 3px var(--accent)}
@@ -753,8 +754,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 <div class="lock open" id="lockscreen">
   <img src="/app/icon-180.png" alt="">
   <h1>KIT</h1>
+  <button type="button" class="faceid" id="lock-go" hidden aria-label="Déverrouiller avec Face ID"><svg width="36" height="36" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15V10a6 6 0 0 1 6-6h5M33 4h5a6 6 0 0 1 6 6v5M44 33v5a6 6 0 0 1-6 6h-5M15 44h-5a6 6 0 0 1-6-6v-5"/><path d="M16 17v4M32 17v4M24 17v10h-2.5M17 33c4 3.5 10 3.5 14 0"/></svg></button>
   <p id="lock-msg">Un instant…</p>
-  <button type="button" class="faceid" id="lock-go" hidden aria-label="Déverrouiller avec Face ID"><svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15V10a6 6 0 0 1 6-6h5M33 4h5a6 6 0 0 1 6 6v5M44 33v5a6 6 0 0 1-6 6h-5M15 44h-5a6 6 0 0 1-6-6v-5"/><path d="M16 17v4M32 17v4M24 17v10h-2.5M17 33c4 3.5 10 3.5 14 0"/></svg></button>
   <form id="lock-enroll" autocomplete="off" hidden>
     <input id="lock-code" type="password" placeholder="Code d'accès (clé n° 4)" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button type="submit" class="big" id="lock-enroll-go">Vérifier le code</button>
