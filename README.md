@@ -259,6 +259,12 @@ online, or `tesla_vehicle_data_cached`) and asks for a notification with
 app. Polling an awake car often can keep it from sleeping, so a watcher should back off once the car is parked and
 quiet.
 
+The watcher can also `POST https://<your-domain>/watcher` with the same bearer token: the answer gives the
+appointments of the coming days and `departure`, the owner's « Préparer le départ » choice in the app (off by
+default), so the watcher can prepare the car before the first appointment with the MCP tools. A body
+`{"charge": {"end": "<ISO time>", "kwh": 28.4, "fast": false}}` also records a finished charging session, shown with
+the owner's price per kWh on the app's Recharge page (`/app/charges`). The server still never acts on its own.
+
 ## Voice commands on iPhone
 
 The browser's own dictation hears nothing in an app added to the iPhone Home Screen, so there the app listens

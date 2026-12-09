@@ -127,6 +127,11 @@ describe("Apple Watch", () => {
     expect(unknown.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
     expect(await unknown.text()).toBe("Je n'ai pas compris « bonjour ».");
     expect(await (await voix(created.token, JSON.stringify({ texte: "  " }))).text()).toBe("Je n'ai rien entendu.");
+    // Siri may pass the wake word along: it is dropped before parsing.
+    expect(await (await voix(created.token, JSON.stringify({ texte: "KIT, bonjour" }))).text()).toBe(
+      "Je n'ai pas compris « bonjour ».",
+    );
+    expect(await (await voix(created.token, JSON.stringify({ texte: "KIT" }))).text()).toBe("Je n'ai rien entendu.");
 
     const inAddress = await SELF.fetch(`${BASE}/voix?cle=${created.token}`, {
       method: "POST",

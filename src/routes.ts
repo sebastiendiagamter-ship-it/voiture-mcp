@@ -6,6 +6,7 @@
 
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { APP_AGENDA_PATH, fetchAgenda } from "./app/agenda";
+import { APP_CHARGES_PATH, handleAppCharges } from "./app/charges";
 import { APP_HOME_PATH, handleHome } from "./app/home";
 import { APP_ICON_PATH, customIcon, handleIcon, withIconVersion } from "./app/icon";
 import { APP_LISTEN_PATH, handleListen } from "./app/listen";
@@ -15,6 +16,7 @@ import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
 import { APP_SPEAK_PATH, handleSpeak } from "./app/speak";
 import { APP_WATCH_PATH, handleWatchCode, handleWatchVoice, WATCH_PATH } from "./app/watch";
+import { handleWatcher, WATCHER_PATH } from "./app/watcher";
 import { handleWebAuthn, unlockValid, WEBAUTHN_PREFIX } from "./app/webauthn";
 import { bearerTokenAuthenticator, type McpAuthenticator, OWNER_ID } from "./auth";
 import { readBoundedBody } from "./body";
@@ -243,6 +245,23 @@ async function handleAppPush(request: Request, env: Env): Promise<Response> {
   return handlePush(request, env);
 }
 
+/** /app/charges: the charging sessions and the electricity price, behind
+ * the same cookie and Face ID unlock as /app/mcp. */
+async function handleAppChargesRoute(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleAppCharges(request, env);
+}
+
+/** /watcher: the owner's watcher, with the same bearer token (or OAuth
+ * token) as /mcp. */
+async function handleWatcherRoute(request: Request, env: Env): Promise<Response> {
+  const auth = await bearerTokenAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  return handleWatcher(request, env);
+}
+
 /** /notify: a notification asked for by the owner's watcher, with the same
  * bearer token (or OAuth token) as /mcp. */
 async function handleNotifyRoute(request: Request, env: Env): Promise<Response> {
@@ -319,6 +338,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_PHOTO_PATH && request.method === "POST") return handleAppPhoto(request, env);
   if (url.pathname === APP_LISTEN_PATH && request.method === "POST") return handleAppListen(request, env);
   if (url.pathname === APP_SPEAK_PATH && request.method === "POST") return handleAppSpeak(request, env);
+  if (url.pathname === APP_CHARGES_PATH && request.method === "POST") return handleAppChargesRoute(request, env);
+  if (url.pathname === WATCHER_PATH && request.method === "POST") return handleWatcherRoute(request, env);
   if (url.pathname === APP_ICON_PATH && request.method === "POST") return handleAppIcon(request, env);
   if (url.pathname === APP_PUSH_PATH && request.method === "POST") return handleAppPush(request, env);
   if (url.pathname === NOTIFY_PATH && request.method === "POST") return handleNotifyRoute(request, env);
