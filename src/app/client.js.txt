@@ -2200,7 +2200,36 @@
 
   // ---------------------------------------------------------------- commande vocale
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const voice = { rec: null, listening: false, heard: "" };
+  // quick: listening from the header mic without leaving the current page;
+  // the bubble at the bottom shows what was heard and the answer.
+  const voice = { rec: null, listening: false, heard: "", quick: false };
+  let bubbleTimer = 0;
+  function bubble(heard, status, isError = false) {
+    clearTimeout(bubbleTimer);
+    $("vbubble").hidden = false;
+    if (heard !== null) $("vb-heard").textContent = heard;
+    if (status !== null) {
+      $("vb-status").textContent = status;
+      $("vb-status").classList.toggle("err", isError);
+    }
+  }
+  function closeBubble(afterMs = 0) {
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => {
+      $("vbubble").hidden = true;
+      voice.quick = false;
+      $("mic").classList.remove("on");
+    }, afterMs);
+  }
+  function quickVoice() {
+    primeSpeech();
+    if (!Recognition) return openVoice();
+    if (voice.listening) return void voice.rec.stop();
+    voice.quick = true;
+    $("mic").classList.add("on");
+    bubble("", "Je vous écoute…");
+    listen();
+  }
 
   // The app answers out loud in French. iPhone only lets a page speak after
   // it spoke once during a tap, so the first tap on the mic primes it.
@@ -2233,7 +2262,7 @@
   }
   function speak(text) {
     try {
-      if (!window.speechSynthesis || !$("voice").classList.contains("open")) return;
+      if (!window.speechSynthesis || !(voice.quick || $("voice").classList.contains("open"))) return;
       const utterance = new SpeechSynthesisUtterance(text.replace(/^✓\s*/, ""));
       utterance.lang = "fr-FR";
       if (frenchVoice) utterance.voice = frenchVoice;
@@ -2250,6 +2279,11 @@
     const box = $("voice-status");
     box.textContent = text;
     box.classList.toggle("err", isError);
+    if (voice.quick) bubble(null, text, isError);
+  }
+  function voiceHeard(text) {
+    $("voice-heard").textContent = text;
+    if (voice.quick) bubble(text, null);
   }
 
   function setListening(on) {
@@ -2260,6 +2294,7 @@
 
   function openVoice() {
     primeSpeech();
+    closeBubble();
     $("voice").classList.add("open");
     $("voice-heard").textContent = "";
     $("voice-confirm").replaceChildren();
@@ -2311,7 +2346,7 @@
       let text = "";
       for (const result of event.results) text += result[0].transcript;
       voice.heard = text.trim();
-      $("voice-heard").textContent = voice.heard ? `« ${voice.heard} »` : "";
+      voiceHeard(voice.heard ? `« ${voice.heard} »` : "");
     };
     rec.onerror = (event) => {
       setListening(false);
@@ -2325,7 +2360,12 @@
     };
     rec.onend = () => {
       setListening(false);
-      if (voice.heard) handleVoice(voice.heard);
+      if (voice.heard) {
+        const quick = voice.quick;
+        handleVoice(voice.heard).finally(() => {
+          if (quick) closeBubble(5000);
+        });
+      } else if (voice.quick) closeBubble(2500);
     };
     voice.rec = rec;
     $("voice-heard").textContent = "";
@@ -2483,7 +2523,7 @@
   }
 
   async function handleVoice(text) {
-    $("voice-heard").textContent = `« ${text} »`;
+    voiceHeard(`« ${text} »`);
     $("voice-confirm").replaceChildren();
     const intent = window.VoiceParser.parse(text);
     if (!intent) {
@@ -3408,7 +3448,13 @@
       if ($("v-trips").classList.contains("show")) loadAgenda(false);
     }
   });
-  $("mic").addEventListener("click", openVoice);
+  // The header mic listens right away on the current page; the bubble's
+  // keyboard button opens the full panel (typed commands, examples).
+  $("mic").addEventListener("click", quickVoice);
+  $("vb-panel").addEventListener("click", () => {
+    if (voice.listening && voice.rec) voice.rec.abort();
+    openVoice();
+  });
   $("watch-copy").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText($("watch-token").value);
