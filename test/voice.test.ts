@@ -20,6 +20,14 @@ describe("voice parser", () => {
     expect(voiceParser.wake("quitte, ouvre le coffre")).toBe("ouvre le coffre");
     expect(voiceParser.wake("Quite allume la clim")).toBe("allume la clim");
     expect(voiceParser.wake("quittance")).toBeNull();
+  });
+
+  it("finds the wake word inside a longer sentence", () => {
+    expect(voiceParser.findWake("euh Quitte, ouvre le coffre")).toBe("ouvre le coffre");
+    expect(voiceParser.findWake("alors KIT verrouille la voiture")).toBe("verrouille la voiture");
+    expect(voiceParser.findWake("je quitte la maison")).toBe("la maison");
+    expect(voiceParser.findWake("on achète un kitchen")).toBeNull();
+    expect(voiceParser.findWake("bonjour à tous")).toBeNull();
     expect(voiceParser.wake("verrouille la voiture")).toBeNull();
     expect(voiceParser.wake("kitchen")).toBeNull();
     expect(voiceParser.wake("ouvre le coffre kit")).toBeNull();
