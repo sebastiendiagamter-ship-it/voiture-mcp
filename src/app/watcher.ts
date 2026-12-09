@@ -15,7 +15,7 @@ import { readPrefs } from "./push";
 export const WATCHER_PATH = "/watcher";
 
 export async function handleWatcher(request: Request, env: Env): Promise<Response> {
-  const raw = await readBoundedBody(request, 1_024);
+  const raw = await readBoundedBody(request, 8_192);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
   let body: { charge?: unknown } = {};
   try {
