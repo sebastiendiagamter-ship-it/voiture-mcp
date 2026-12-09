@@ -42,7 +42,8 @@ function chargingText(s) {
 }
 
 function symbol(name, size, color) {
-  const image = SFSymbol.named(name);
+  // An icon this iOS does not know falls back to a plain dot.
+  const image = SFSymbol.named(name) || SFSymbol.named("circle.fill");
   image.applyFont(Font.systemFont(size));
   return { image: image.image, size, color };
 }
@@ -119,6 +120,46 @@ function lockScreen(widget, s, family) {
   line.font = Font.systemFont(11);
 }
 
+/** Grand format : l'état de la voiture, une ligne par élément. */
+function statusRows(widget, s) {
+  const rows = [
+    [
+      "lock.fill",
+      "Verrou",
+      s.locked === false ? "Ouverte" : s.locked === true ? "Verrouillée" : "—",
+      s.locked === false,
+    ],
+    ["eye.fill", "Sentinelle", s.sentry ? "Activée" : "Désactivée", s.sentry],
+    ["fanblades.fill", "Climatisation", s.climateOn ? "Allumée" : "Éteinte", s.climateOn],
+    ["bolt.car.fill", "Recharge", chargingText(s) || "Débranchée", s.charging === "Charging"],
+    [
+      "gauge.with.dots.needle.33percent",
+      "Compteur",
+      typeof s.odometerKm === "number" ? `${s.odometerKm.toLocaleString("fr-FR")} km` : "—",
+      false,
+    ],
+  ];
+  widget.addSpacer(14);
+  for (const [icon, label, value, lit] of rows) {
+    const row = widget.addStack();
+    row.centerAlignContent();
+    row.setPadding(7, 0, 7, 0);
+    const box = row.addStack();
+    box.size = new Size(22, 18);
+    box.centerAlignContent();
+    addSymbol(box, symbol(icon, 15, lit ? RED : MUTE));
+    row.addSpacer(10);
+    const name = row.addText(label);
+    name.font = Font.systemFont(14);
+    name.textColor = MUTE;
+    row.addSpacer();
+    const text = row.addText(value);
+    text.font = Font.semiboldSystemFont(14);
+    text.textColor = lit ? RED : WHITE;
+    text.lineLimit = 1;
+  }
+}
+
 function homeScreen(widget, s, family) {
   widget.backgroundColor = BG;
   widget.setPadding(12, 14, 12, 14);
@@ -149,7 +190,7 @@ function homeScreen(widget, s, family) {
     addSymbol(row, symbol("bolt.fill", 18, RED));
   }
   widget.addSpacer(4);
-  const width = family === "small" ? 120 : 290;
+  const width = family === "small" ? 120 : family === "large" ? 300 : 290;
   if (typeof s.level === "number") {
     const bar = widget.addImage(batteryBar(s.level, width, 6));
     bar.imageSize = new Size(width, 6);
@@ -183,6 +224,7 @@ function homeScreen(widget, s, family) {
       t.textColor = MUTE;
     }
   }
+  if (family === "large") statusRows(widget, s);
   widget.addSpacer();
   const foot = widget.addText(s.stale ? `Endormie · ${ago(s.at)}` : `À jour · ${ago(s.at) || "à l'instant"}`);
   foot.font = Font.systemFont(10);
