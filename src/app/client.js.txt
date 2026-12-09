@@ -198,6 +198,8 @@
     $("hb-bolt").toggleAttribute("hidden", !charging);
     $("hb").classList.toggle("low", num(c.battery_level) && level <= 20);
     $("hb").classList.toggle("charging", charging);
+    plugState = c.charging_state || "Disconnected";
+    showCable();
     $("climit-fill").style.width = `${level}%`;
     $("hc-fill").style.width = `${level}%`;
     const toLimit = num(c.minutes_to_full_charge) && c.minutes_to_full_charge > 0 ? c.minutes_to_full_charge : 0;
@@ -1905,7 +1907,59 @@
     shadow.style.top = `${(((bottom - shadowH * 0.62) / sceneH) * 100).toFixed(2)}%`;
     shadow.hidden = false;
     const grille = findGrille(data, width, x0, y0, x1, y1);
-    placeScanner(left + fx0 * imgW, top + fy0 * imgH, (fx1 - fx0) * imgW, (fy1 - fy0) * imgH, grille, sceneW, sceneH);
+    const car = [left + fx0 * imgW, top + fy0 * imgH, (fx1 - fx0) * imgW, (fy1 - fy0) * imgH];
+    placeScanner(...car, grille, sceneW, sceneH);
+    placeCable(...car, findPort(data, width, x0, y0, x1, y1), sceneW, sceneH);
+  }
+
+  /** The charge port of a three-quarter front view: the Model Y's port sits
+   * in the left tail light, the rear-most point of the car's upper body. */
+  function findPort(data, width, x0, y0, x1, y1) {
+    const cw = x1 - x0 + 1;
+    const ch = y1 - y0 + 1;
+    let best = null;
+    for (let y = y0 + Math.round(ch * 0.18); y <= y0 + Math.round(ch * 0.45); y++) {
+      for (let x = x1; x >= x0 + cw * 0.7; x--) {
+        if (data[(y * width + x) * 4 + 3] > 200) {
+          if (!best || x > best.x) best = { x, y };
+          break;
+        }
+      }
+    }
+    if (!best) return null;
+    return [(best.x - x0) / cw - 0.018, (best.y - y0) / ch];
+  }
+
+  // The charging cable, drawn like the Tesla app's: from the port, down past
+  // the back of the car, and away along the ground. Shown while plugged in;
+  // green and flowing while it charges.
+  let cablePlaced = false;
+  let plugState = "Disconnected";
+  function placeCable(carLeft, carTop, carW, carH, port, sceneW, sceneH) {
+    cablePlaced = Boolean(port);
+    if (port) {
+      const px = carLeft + port[0] * carW;
+      const py = carTop + port[1] * carH;
+      const ground = carTop + carH;
+      const cable = [
+        `M${px + 3} ${py + 2}`,
+        `C${px + 11} ${py + 10} ${px + 9} ${ground - 26} ${px - 6} ${ground + 3}`,
+        `C${px - 22} ${ground + 24} ${sceneW * 0.62} ${ground + 18} ${sceneW * 0.42} ${ground + 30}`,
+        `S${sceneW * 0.24} ${ground + 38} ${sceneW * 0.16} ${Math.min(sceneH - 4, ground + 40)}`,
+      ].join(" ");
+      $("cable-line").setAttribute("d", cable);
+      $("cable-flow").setAttribute("d", cable);
+      $("cable-plug").setAttribute("d", `M${px} ${py} L${px + 5} ${py + 3}`);
+    }
+    showCable();
+  }
+  function showCable() {
+    const plugged = plugState && plugState !== "Disconnected";
+    // An <svg> has no .hidden property: set the attribute itself.
+    $("cable").toggleAttribute("hidden", !plugged || !cablePlaced || $("carphoto").hidden);
+    $("cable").classList.toggle("charging", plugState === "Charging" || plugState === "Starting");
+    // The tyre warning moves up out of the cable's way.
+    document.querySelector(".scene").classList.toggle("plugged", !$("cable").hasAttribute("hidden"));
   }
 
   /** The lower front grille of a three-quarter front view (nose on the left):
@@ -2026,6 +2080,7 @@
     $("svgshadow").style.display = blob ? "none" : "";
     if (!blob) $("carshadow").hidden = true;
     if (!blob) $("scanner").hidden = true;
+    if (!blob) $("cable").toggleAttribute("hidden", true);
     $("photo-box").classList.toggle("on", Boolean(blob));
     $("photo-desc").textContent = blob
       ? "Votre photo s'affiche sur l'accueil."
