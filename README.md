@@ -259,6 +259,16 @@ online, or `tesla_vehicle_data_cached`) and asks for a notification with
 app. Polling an awake car often can keep it from sleeping, so a watcher should back off once the car is parked and
 quiet.
 
+## Voice commands on iPhone
+
+The browser's own dictation hears nothing in an app added to the iPhone Home Screen, so there the app listens
+itself while it is open and unlocked: it cuts each spoken sentence where the speaker pauses and posts it as a short
+16 kHz WAV to `/app/listen` (same cookie and Face ID unlock as `/app/mcp`), which transcribes it with Workers AI
+(`@cf/openai/whisper-large-v3-turbo`, the `AI` binding in `wrangler.jsonc`) and returns the text. Nothing is stored.
+Only sentences that start with the wake word « KIT » are acted on. Every sentence spoken near the phone while the
+app is open is transcribed, which Workers AI bills per audio minute; turn off « Écouter dès l'ouverture » in the
+app's settings to listen only after a tap on the mic.
+
 ## Scopes
 
 Browser sign-in (`/login`) asks Tesla for all nine scopes the tools use, with `prompt_missing_scopes=true` so an

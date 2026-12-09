@@ -23,6 +23,8 @@
   // approval tokens, and failed-passphrase counters. Create it with
   // `npx wrangler kv namespace create OAUTH_KV` and put its id here.
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  // Workers AI: speech to text for the app's voice commands (/app/listen).
+  "ai": { "binding": "AI" },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OwnerState", "TeslaVcpSession"] }],
   // Non-secret configuration. Secrets are listed in .dev.vars.example and set
   // with `wrangler secret put`.

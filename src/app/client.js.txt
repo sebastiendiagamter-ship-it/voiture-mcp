@@ -2371,6 +2371,19 @@
    * the tap (iPhone trusts that one more) and takes the next sentence as a
    * command, KIT or not; otherwise it listens once. */
   function quickVoice() {
+    if (EARS) {
+      wakeEars();
+      voice.armedUntil = Date.now() + 9000;
+      voice.quick = true;
+      $("mic").classList.add("on");
+      bubble("", "Je vous écoute…");
+      always.on = true;
+      primeSpeech().then(() => startEars());
+      // Without the always-on listening, the mic goes back off if nothing comes.
+      clearTimeout(ears.once);
+      if (!listenOnOpen()) ears.once = setTimeout(() => !voice.busy && Date.now() >= voice.armedUntil && stopAlways(), 10000);
+      return;
+    }
     if (!Recognition) return openVoice();
     if (listenOnOpen()) {
       stopRecognition();
@@ -2395,7 +2408,13 @@
   // followed by a real command). It pauses while the app speaks, and stops
   // when the app is hidden or locked.
   function startAlways() {
-    if (!Recognition || !listenOnOpen() || !unlock.token) return;
+    if (!listenOnOpen() || !unlock.token) return;
+    if (EARS) {
+      always.on = true;
+      $("mic").classList.add("on");
+      return void startEars();
+    }
+    if (!Recognition) return;
     always.on = true;
     $("mic").classList.add("on");
     if (!voice.listening) primeSpeech().then(() => scheduleAlways(0));
@@ -2404,6 +2423,7 @@
     always.on = false;
     clearTimeout(always.timer);
     stopRecognition();
+    stopEars();
     if (!voice.quick) $("mic").classList.remove("on");
   }
   function scheduleAlways(ms) {
@@ -2417,8 +2437,234 @@
     const inside = window.VoiceParser.findWake(heard);
     return inside && window.VoiceParser.parse(inside) ? inside : null;
   }
+  /** Runs what was heard when it is a command for the app; false otherwise.
+   * then: called once the answer has been said, to listen again. */
+  function actOnHeard(heard, then) {
+    const command = heard ? commandIn(heard) : null;
+    if (command === null) {
+      if (voice.quick && Date.now() >= voice.armedUntil) closeBubble(0);
+      return false;
+    }
+    voice.armedUntil = 0;
+    voice.busy = true;
+    voice.quick = true;
+    voice.spoken = Promise.resolve();
+    handleVoice(`KIT ${command}`, true, heard)
+      .catch(() => {})
+      .finally(() => {
+        voice.busy = false;
+        closeBubble(5000);
+        voice.spoken.then(then);
+      });
+    return true;
+  }
+
+  // ------------------------------------------------ oreilles (iPhone)
+  // On iPhone the browser's dictation hears nothing in an app added to the
+  // Home Screen, so the app listens itself: the microphone feeds a level
+  // meter, each spoken sentence (cut where the speaker pauses, with half a
+  // second before it) becomes a 16 kHz WAV, and /app/listen turns it into
+  // text. Only sentences for KIT are acted on. The microphone is released
+  // while the app answers (so the answer plays at full volume) and whenever
+  // the app is hidden or locked.
+  const EARS =
+    (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) &&
+    !!navigator.mediaDevices?.getUserMedia &&
+    !!(window.AudioContext || window.webkitAudioContext);
+  const ears = { once: 0, ctx: null, stream: null, nodes: [], starting: null, pre: [], frames: [], speaking: false, loud: 0, quiet: 0, floor: 0, threshold: 0, sending: 0 };
+  /** Must run during a tap: iPhone only lets sound processing start then. */
+  function wakeEars() {
+    if (!EARS) return;
+    try {
+      if (!ears.ctx) ears.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ears.ctx.state !== "running") ears.ctx.resume().catch(() => {});
+    } catch {
+      // no sound processing: the mic stays off
+    }
+  }
+  function startEars() {
+    if (!EARS || ears.stream || ears.starting || voice.busy || !unlock.token) return ears.starting;
+    if (document.visibilityState !== "visible") return null;
+    ears.starting = (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        if (!always.on || voice.busy || !unlock.token) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
+        wakeEars();
+        const ctx = ears.ctx;
+        const source = ctx.createMediaStreamSource(stream);
+        const meter = ctx.createScriptProcessor(4096, 1, 1);
+        const mute = ctx.createGain();
+        mute.gain.value = 0;
+        meter.onaudioprocess = (event) => hearFrame(event.inputBuffer.getChannelData(0), ctx.sampleRate);
+        source.connect(meter);
+        meter.connect(mute);
+        mute.connect(ctx.destination);
+        ears.stream = stream;
+        ears.nodes = [source, meter, mute];
+        resetSentence();
+        setListening(true);
+        // Sound processing not allowed yet (no tap since the app opened).
+        setTimeout(() => {
+          if (ears.stream === stream && ctx.state !== "running") {
+            voice.quick = true;
+            bubble("", "Touchez le micro pour activer l'écoute.");
+          }
+        }, 1200);
+      } catch {
+        always.on = false;
+        $("mic").classList.remove("on");
+        if (voice.quick) {
+          bubble(null, "Micro non autorisé : touchez le micro pour réessayer.", true);
+          closeBubble(4000);
+        }
+      } finally {
+        ears.starting = null;
+      }
+    })();
+    return ears.starting;
+  }
+  function stopEars() {
+    for (const node of ears.nodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }
+    ears.nodes = [];
+    if (ears.stream) for (const track of ears.stream.getTracks()) track.stop();
+    if (ears.stream) setListening(false);
+    ears.stream = null;
+    resetSentence();
+  }
+  function resetSentence() {
+    ears.pre = [];
+    ears.frames = [];
+    ears.speaking = false;
+    ears.loud = 0;
+    ears.quiet = 0;
+  }
+  function hearFrame(data, rate) {
+    if (voice.busy) return;
+    const frame = new Float32Array(data);
+    let sum = 0;
+    for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+    const level = Math.sqrt(sum / frame.length);
+    const seconds = frame.length / rate;
+    if (!ears.speaking) {
+      // The room's own noise: follows quiet moments fast, loud ones slowly.
+      if (!ears.floor) ears.floor = level;
+      else ears.floor = level < ears.floor ? ears.floor * 0.7 + level * 0.3 : ears.floor * 0.99 + level * 0.01;
+      ears.pre.push(frame);
+      if (ears.pre.length > Math.ceil(0.5 / seconds)) ears.pre.shift();
+      const threshold = Math.max(ears.floor * 2.5, 0.01);
+      if (level > threshold && ++ears.loud >= 2) {
+        ears.speaking = true;
+        ears.threshold = threshold;
+        ears.frames = ears.pre;
+        ears.pre = [];
+        ears.quiet = 0;
+        if (Date.now() < voice.armedUntil) bubble(null, "…");
+      } else if (level <= threshold) ears.loud = 0;
+      return;
+    }
+    ears.frames.push(frame);
+    ears.quiet = level < ears.threshold ? ears.quiet + 1 : 0;
+    const length = ears.frames.length * seconds;
+    if (ears.quiet * seconds >= 0.8 || length >= 10) {
+      const frames = ears.frames;
+      const voiced = length - ears.quiet * seconds;
+      resetSentence();
+      if (voiced >= 0.35 && ears.sending < 2) sendSentence(frames, rate);
+    }
+  }
+  async function sendSentence(frames, rate) {
+    ears.sending++;
+    let heard = "";
+    try {
+      const headers = { "Content-Type": "audio/wav", "X-Voiture-App": "1" };
+      if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+      const response = await fetch("/app/listen", {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: toWav(frames, rate),
+      });
+      if (response.ok) heard = String((await response.json()).text || "").trim();
+      else if (response.status === 503) {
+        stopAlways();
+        voice.quick = true;
+        bubble(null, "La reconnaissance vocale n'est pas disponible sur le serveur.", true);
+        closeBubble(5000);
+      }
+    } catch {
+      // no network: this sentence is lost, the next one is tried
+    } finally {
+      ears.sending--;
+    }
+    if (!heard || voice.busy) return;
+    if (Date.now() < voice.armedUntil || window.VoiceParser.findWake(heard) !== null) {
+      voice.quick = true;
+      bubble(`« ${heard} »`, "…");
+    }
+    const acted = actOnHeard(heard, () => {
+      if (always.on && listenOnOpen()) startEars();
+      else always.on = false;
+    });
+    // The microphone is released while the app answers.
+    if (acted) stopEars();
+  }
+  /** 16 kHz, 16-bit mono WAV: what Whisper expects, and small. */
+  function toWav(frames, rate) {
+    let total = 0;
+    for (const frame of frames) total += frame.length;
+    const all = new Float32Array(total);
+    let offset = 0;
+    for (const frame of frames) {
+      all.set(frame, offset);
+      offset += frame.length;
+    }
+    const ratio = rate / 16000;
+    const count = Math.floor(total / ratio);
+    const pcm = new Int16Array(count);
+    for (let i = 0; i < count; i++) {
+      const from = Math.floor(i * ratio);
+      const to = Math.min(total, Math.floor((i + 1) * ratio));
+      let value = all[from];
+      if (to > from + 1) {
+        value = 0;
+        for (let j = from; j < to; j++) value += all[j];
+        value /= to - from;
+      }
+      pcm[i] = Math.max(-1, Math.min(1, value)) * 0x7fff;
+    }
+    const header = new DataView(new ArrayBuffer(44));
+    const ascii = (at, text) => {
+      for (let i = 0; i < text.length; i++) header.setUint8(at + i, text.charCodeAt(i));
+    };
+    ascii(0, "RIFF");
+    header.setUint32(4, 36 + pcm.byteLength, true);
+    ascii(8, "WAVE");
+    ascii(12, "fmt ");
+    header.setUint32(16, 16, true);
+    header.setUint16(20, 1, true);
+    header.setUint16(22, 1, true);
+    header.setUint32(24, 16000, true);
+    header.setUint32(28, 32000, true);
+    header.setUint16(32, 2, true);
+    header.setUint16(34, 16, true);
+    ascii(36, "data");
+    header.setUint32(40, pcm.byteLength, true);
+    return new Blob([header.buffer, pcm.buffer], { type: "audio/wav" });
+  }
+
   function alwaysListen() {
-    if (!always.on || voice.listening || voice.busy || document.visibilityState !== "visible") return;
+    if (EARS || !always.on || voice.listening || voice.busy || document.visibilityState !== "visible") return;
     if ($("voice").classList.contains("open") || !unlock.token) return;
     const rec = new Recognition();
     rec.lang = "fr-FR";
@@ -2455,24 +2701,8 @@
         } else $("mic").classList.remove("on");
         return;
       }
-      const command = heard ? commandIn(heard) : null;
-      if (command === null) {
-        if (voice.quick && Date.now() >= voice.armedUntil) closeBubble(0);
-        // A session that ends at once (no network, busy mic) waits a little.
-        return scheduleAlways(Date.now() - startedAt < 1500 ? 1500 : 200);
-      }
-      voice.armedUntil = 0;
-      voice.busy = true;
-      voice.quick = true;
-      voice.spoken = Promise.resolve();
-      handleVoice(`KIT ${command}`, true, heard)
-        .catch(() => {})
-        .finally(() => {
-          voice.busy = false;
-          closeBubble(5000);
-          // Listen again once the answer has been said.
-          voice.spoken.then(() => scheduleAlways(400));
-        });
+      // A session that ends at once (no network, busy mic) waits a little.
+      if (!actOnHeard(heard, () => scheduleAlways(400))) scheduleAlways(Date.now() - startedAt < 1500 ? 1500 : 200);
     };
     voice.rec = rec;
     try {
@@ -2594,7 +2824,7 @@
   }
 
   function openVoice() {
-    stopRecognition();
+    if (!EARS) stopRecognition();
     primeSpeech();
     closeBubble();
     $("voice").classList.add("open");
@@ -2613,13 +2843,26 @@
       });
       examples.append(chip);
     }
-    if (Recognition) listen();
+    if (EARS) earsForPanel();
+    else if (Recognition) listen();
     else voiceStatus("Touchez le champ ci-dessous, puis le micro 🎙 du clavier pour dicter.");
   }
 
+  /** The panel on iPhone: the next sentence is a command, KIT or not. */
+  function earsForPanel() {
+    wakeEars();
+    voice.armedUntil = Date.now() + 9000;
+    always.on = true;
+    $("mic").classList.add("on");
+    voiceStatus("Je vous écoute : dites votre commande…");
+    primeSpeech().then(() => startEars());
+  }
+
   function closeVoice() {
-    if (voice.rec && voice.listening) voice.rec.abort();
-    setListening(false);
+    if (!EARS) {
+      if (voice.rec && voice.listening) voice.rec.abort();
+      setListening(false);
+    } else if (!listenOnOpen()) stopAlways();
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -3798,6 +4041,7 @@
     }
   });
   $("voice-mic").addEventListener("click", () => {
+    if (EARS) return earsForPanel();
     if (voice.listening) return listen();
     primeSpeech().then(() => listen());
   });
@@ -3815,8 +4059,10 @@
     handleVoice(text);
   });
   $("lock-go").addEventListener("click", () => {
-    // The Face ID tap also unlocks the voice, so the app can answer out loud.
+    // The Face ID tap also unlocks the voice, so the app can answer out loud,
+    // and the sound processing the iPhone microphone goes through.
     primeSpeech();
+    wakeEars();
     if (lockAction === "code") return openSheet();
     if (lockAction === "retry") return void lockApp(true);
     unlockWithFaceId().catch((error) => {
