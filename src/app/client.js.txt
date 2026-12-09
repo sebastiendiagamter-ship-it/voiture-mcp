@@ -1503,7 +1503,10 @@
   // Tiles load only while the Localisation page is open.
   const MIN_ZOOM = 3;
   const MAX_ZOOM = 19;
-  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, tiles: new Map(), drawn: false, sites: [] };
+  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, tiles: new Map(), drawn: false, sites: [], inset: 0 };
+  // The point (mx, my) sits in the middle of the map left visible above the
+  // sheet at rest, not under it.
+  const mapMid = (H) => (H - Math.min(map.inset, H * 0.6)) / 2;
   const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
   function toWorld(lat, lon) {
     const r = (lat * Math.PI) / 180;
@@ -1526,7 +1529,7 @@
     const ws = 256 * 2 ** map.z;
     const ts = ws / n;
     const left = map.mx * ws - W / 2;
-    const top = map.my * ws - H / 2;
+    const top = map.my * ws - mapMid(H);
     const keep = new Set();
     for (let x = Math.floor(left / ts); x <= Math.floor((left + W) / ts); x++) {
       for (let y = Math.max(0, Math.floor(top / ts)); y <= Math.min(n - 1, Math.floor((top + H) / ts)); y++) {
@@ -1633,7 +1636,7 @@
     const ys = points.map((p) => p[1]);
     const spanX = Math.max(...xs) - Math.min(...xs) || 1e-6;
     const spanY = Math.max(...ys) - Math.min(...ys) || 1e-6;
-    const z = Math.log2(Math.min((W * 0.62) / (256 * spanX), (H * 0.5) / (256 * spanY)));
+    const z = Math.log2(Math.min((W * 0.62) / (256 * spanX), ((H - Math.min(map.inset, H * 0.6)) * 0.6) / (256 * spanY)));
     map.z = clampZoom(Math.min(16, z));
     map.mx = (Math.max(...xs) + Math.min(...xs)) / 2;
     map.my = (Math.max(...ys) + Math.min(...ys)) / 2;
@@ -1660,12 +1663,12 @@
     const H = box.clientHeight;
     const ws = 256 * 2 ** map.z;
     const u = map.mx + (px - W / 2) / ws;
-    const v = map.my + (py - H / 2) / ws;
+    const v = map.my + (py - mapMid(H)) / ws;
     map.z = clampZoom(map.z + delta);
     const ws2 = 256 * 2 ** map.z;
     if (!map.follow) {
       map.mx = u - (px - W / 2) / ws2;
-      map.my = v - (py - H / 2) / ws2;
+      map.my = v - (py - mapMid(H)) / ws2;
     }
     paintMap();
   }
@@ -1703,11 +1706,11 @@
       const H = el.clientHeight;
       const ws = 256 * 2 ** map.z;
       const u = map.mx + (last.x - W / 2) / ws;
-      const v = map.my + (last.y - H / 2) / ws;
+      const v = map.my + (last.y - mapMid(H)) / ws;
       if (g.d && last.d) map.z = clampZoom(map.z + Math.log2(g.d / last.d));
       const ws2 = 256 * 2 ** map.z;
       map.mx = u - (g.x - W / 2) / ws2;
-      map.my = Math.min(1, Math.max(0, v - (g.y - H / 2) / ws2));
+      map.my = Math.min(1, Math.max(0, v - (g.y - mapMid(H)) / ws2));
       moved += Math.abs(g.x - last.x) + Math.abs(g.y - last.y) + Math.abs(g.d - last.d);
       if (moved > 6) map.follow = false;
       last = g;
@@ -1736,8 +1739,8 @@
       },
       { passive: false },
     );
-    $("map-plus").addEventListener("click", () => zoomAt(1, el.clientWidth / 2, el.clientHeight / 2));
-    $("map-minus").addEventListener("click", () => zoomAt(-1, el.clientWidth / 2, el.clientHeight / 2));
+    $("map-plus").addEventListener("click", () => zoomAt(1, el.clientWidth / 2, mapMid(el.clientHeight)));
+    $("map-minus").addEventListener("click", () => zoomAt(-1, el.clientWidth / 2, mapMid(el.clientHeight)));
     $("map-center").addEventListener("click", () => {
       map.follow = true;
       map.z = 17;
@@ -1778,7 +1781,97 @@
       $("loc-agenda").hidden = tab.dataset.loctab !== "agenda";
       $("loc-recent").hidden = tab.dataset.loctab !== "recent";
       $("loc-charge").hidden = tab.dataset.loctab !== "charge";
+      // The list just chosen is under the screen's edge: show half of it.
+      if (sheet.y >= sheet.low && sheet.snaps.length > 2) setSheet(sheet.snaps[1], true);
     });
+  }
+
+  // The sheet over the map, dragged like Tesla's: low (position, destination,
+  // tabs), half way, or up to the header. It only follows the finger while
+  // it is not all the way up; up there its lists scroll, and pulling down
+  // from the top of them brings it down again.
+  const sheet = { y: 0, low: 0, snaps: [0], shown: false, drag: null };
+  function setSheet(y, animate) {
+    const box = $("loc-sheet");
+    sheet.y = y;
+    box.classList.toggle("snap", animate);
+    box.style.transform = `translateY(${Math.round(y)}px)`;
+    box.classList.toggle("full", y <= 0);
+    if (y > 0) box.scrollTop = 0;
+  }
+  function layoutLocation(reset) {
+    if (!$("v-location").classList.contains("show")) return;
+    const top = Math.round(document.querySelector("header").getBoundingClientRect().bottom + 10);
+    document.documentElement.style.setProperty("--loc-top", `${top}px`);
+    const H = window.innerHeight - top;
+    const tabs = $("loc-sheet").querySelector(".loc-tabs");
+    // The home bar's strip, from the page's bottom padding (safe area + 28 px).
+    const safe = Math.max(0, (Number.parseFloat(getComputedStyle(document.body).paddingBottom) || 28) - 28);
+    const peek = Math.min(H * 0.6, tabs.offsetTop + tabs.offsetHeight + 12 + safe);
+    sheet.low = Math.round(H - peek);
+    const half = Math.round(H * 0.42);
+    sheet.snaps = half < sheet.low - 60 ? [0, half, sheet.low] : [0, sheet.low];
+    map.inset = peek;
+    if (reset || !sheet.shown) setSheet(sheet.low, false);
+    else setSheet(sheet.snaps.reduce((a, b) => (Math.abs(b - sheet.y) < Math.abs(a - sheet.y) ? b : a)), false);
+    sheet.shown = true;
+    paintMap();
+  }
+  window.addEventListener("resize", () => layoutLocation(false));
+  {
+    const box = $("loc-sheet");
+    box.addEventListener(
+      "touchstart",
+      (event) => {
+        const t = event.touches[0];
+        sheet.drag =
+          event.touches.length === 1 ? { x: t.clientX, y: t.clientY, from: sheet.y, mode: "", track: [[t.clientY, event.timeStamp]] } : null;
+      },
+      { passive: true },
+    );
+    box.addEventListener(
+      "touchmove",
+      (event) => {
+        const drag = sheet.drag;
+        if (!drag || event.touches.length !== 1) return;
+        const t = event.touches[0];
+        const dx = t.clientX - drag.x;
+        const dy = t.clientY - drag.y;
+        if (!drag.mode) {
+          if (!dx && !dy) return;
+          if (Math.abs(dx) > Math.abs(dy)) drag.mode = "side";
+          else drag.mode = sheet.y > 0 || (box.scrollTop <= 0 && dy > 0) ? "move" : "scroll";
+          if (drag.mode === "move") box.classList.remove("snap");
+        }
+        if (drag.mode !== "move") return;
+        event.preventDefault();
+        const y = Math.max(0, Math.min(sheet.low + 30, drag.from + dy));
+        sheet.y = y;
+        box.style.transform = `translateY(${Math.round(y)}px)`;
+        box.classList.toggle("full", false);
+        drag.track.push([t.clientY, event.timeStamp]);
+        if (drag.track.length > 5) drag.track.shift();
+      },
+      { passive: false },
+    );
+    const release = () => {
+      const drag = sheet.drag;
+      sheet.drag = null;
+      if (!drag || drag.mode !== "move") return;
+      const [a, b] = [drag.track[0], drag.track[drag.track.length - 1]];
+      const speed = b[1] > a[1] ? (b[0] - a[0]) / (b[1] - a[1]) : 0;
+      // A flick carries on: aim where it would land a fifth of a second later.
+      const aim = sheet.y + speed * 200;
+      setSheet(
+        sheet.snaps.reduce((best, y) => (Math.abs(y - aim) < Math.abs(best - aim) ? y : best)),
+        true,
+      );
+    };
+    box.addEventListener("touchend", release, { passive: true });
+    box.addEventListener("touchcancel", release, { passive: true });
+    $("loc-grab").addEventListener("click", () => setSheet(sheet.y >= sheet.low ? 0 : sheet.low, true));
+    // Typing a destination: the sheet goes up so the keyboard does not hide it.
+    $("dest").addEventListener("focus", () => setSheet(0, true));
   }
 
   // ---------------------------------------------------------------- planifier
@@ -2706,8 +2799,12 @@
     if (document.visibilityState !== "visible") return null;
     ears.starting = (async () => {
       try {
+        // The plain microphone, without the iPhone's voice processing (echo
+        // cancelling, noise and gain): starting and stopping that processing
+        // is what clicks « bip bip » when the app opens and closes. Nothing to
+        // cancel anyway, since the microphone is released while KIT speaks.
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         });
         if (!always.on || voice.busy || !unlock.token) {
           for (const track of stream.getTracks()) track.stop();
@@ -2781,7 +2878,7 @@
       else ears.floor = level < ears.floor ? ears.floor * 0.7 + level * 0.3 : ears.floor * 0.99 + level * 0.01;
       ears.pre.push(frame);
       if (ears.pre.length > Math.ceil(0.5 / seconds)) ears.pre.shift();
-      const threshold = Math.max(ears.floor * 2.5, 0.01);
+      const threshold = Math.max(ears.floor * 2.5, 0.006);
       if (level > threshold && ++ears.loud >= 2) {
         ears.speaking = true;
         ears.threshold = threshold;
@@ -2973,7 +3070,9 @@
   // always waits for this.
   let speechPrimed = Promise.resolve();
   function primeSpeech() {
-    if (speechReady || !window.speechSynthesis) return speechPrimed;
+    // iPhone listens with its own ears, not the dictation: no priming, which
+    // would only switch the sound on and off once more at opening.
+    if (speechReady || !window.speechSynthesis || EARS) return speechPrimed;
     try {
       const silent = new SpeechSynthesisUtterance(" ");
       silent.volume = 0;
@@ -4559,6 +4658,7 @@
     window.scrollTo(0, 0);
     if (page === "controls") fitControls();
     if (page === "location") {
+      layoutLocation(true);
       loadHome();
       loadAgenda(false);
       renderRecents();
