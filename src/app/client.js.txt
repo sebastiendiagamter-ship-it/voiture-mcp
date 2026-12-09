@@ -2835,34 +2835,18 @@
   }
   for (const type of ["touchend", "click"]) document.addEventListener(type, unlockSound, { capture: true, passive: true });
   let speakTurn = 0;
-  /** Plays the answer made by /app/speak; voice.spoken settles once it is
-   * over. Anything that keeps it silent is shown, so it can be fixed. */
+  // After the server says it cannot speak, answers go straight to the
+  // iPhone's own voice for a while instead of waiting on it each time.
+  let serverVoiceOffUntil = 0;
+  /** Says the answer: the server's voice (/app/speak) when it works, else
+   * the iPhone's own. voice.spoken settles once it is over. report: show the
+   * outcome even when it worked (the « Tester la voix » button). */
   function speakAloud(text, report = false) {
     const turn = ++speakTurn;
     voice.spoken = (async () => {
       try {
-        const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
-        if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
-        const response = await fetch("/app/speak", {
-          method: "POST",
-          credentials: "same-origin",
-          headers,
-          body: JSON.stringify({ text: text.slice(0, 400) }),
-        });
-        if (!response.ok) {
-          let detail = "";
-          try {
-            detail = String((await response.json()).detail || "");
-          } catch {
-            // no detail
-          }
-          toast(`Voix : le serveur a répondu ${response.status}.${detail ? ` ${detail}` : ""}`, true);
-          return;
-        }
-        if (turn !== speakTurn) return;
-        const sound = await response.blob();
-        const url = URL.createObjectURL(sound);
-        // Free the sound path the microphone held, then play.
+        // Free the sound path the microphone held, so the answer is not sent
+        // to the earpiece.
         stopEars();
         try {
           if (ears.ctx && ears.ctx.state === "running") await ears.ctx.suspend();
@@ -2870,26 +2854,20 @@
           // keeps running
         }
         audioSession("playback");
-        const outcome = await new Promise((resolve) => {
-          const finish = (result) => {
-            clearTimeout(guard);
-            silence.onended = silence.onerror = null;
-            resolve(result);
-          };
-          const guard = setTimeout(() => finish("timeout"), 4000 + text.length * 120);
-          silence.onended = () => finish("ok");
-          silence.onerror = () => finish("unreadable");
-          silence.loop = false;
-          silence.muted = false;
-          silence.volume = 1;
-          silence.src = url;
-          silence.play().catch((error) => finish(`refused:${error?.name || "?"}`));
-        });
-        URL.revokeObjectURL(url);
-        if (outcome === "unreadable") toast(`Voix : son illisible (${sound.type || "?"}, ${sound.size} o).`, true);
-        else if (outcome.startsWith("refused")) toast(`Voix : l'iPhone a refusé de jouer le son (${outcome.slice(8)}).`, true);
-        else if (outcome === "timeout") toast("Voix : le son n'a pas fini de jouer.", true);
-        else if (report) toast(`✓ Voix jouée (${Math.round(silence.duration * 10) / 10} s, ${Math.round(sound.size / 1024)} ko).`);
+        let server = "coupée";
+        if (Date.now() >= serverVoiceOffUntil) server = await playFromServer(text, turn);
+        if (turn !== speakTurn) return;
+        if (server === "ok") {
+          if (report) toast("✓ Voix jouée (serveur).");
+          return;
+        }
+        const device = await speakOnDevice(text);
+        if (device === "ok") {
+          if (report) toast("✓ Voix jouée (voix de l'iPhone).");
+        } else if (report || !voice.voiceWarned) {
+          voice.voiceWarned = true;
+          toast(`Voix : aucun son. Serveur : ${server}. iPhone : ${device}.`, true);
+        }
       } catch (error) {
         toast(`Voix : ${error?.message || "erreur"}.`, true);
       } finally {
@@ -2897,6 +2875,77 @@
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     })();
+  }
+  /** "ok", or why the server's voice did not play. */
+  async function playFromServer(text, turn) {
+    const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+    if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+    const response = await fetch("/app/speak", {
+      method: "POST",
+      credentials: "same-origin",
+      headers,
+      body: JSON.stringify({ text: text.slice(0, 400) }),
+    });
+    if (!response.ok) {
+      let detail = "";
+      try {
+        detail = String((await response.json()).detail || "");
+      } catch {
+        // no detail
+      }
+      if (response.status === 502 || response.status === 503) serverVoiceOffUntil = Date.now() + 15 * 60 * 1000;
+      return `erreur ${response.status}${/credits/i.test(detail) ? " (crédits Cloudflare épuisés)" : ""}`;
+    }
+    if (turn !== speakTurn) return "remplacée";
+    const sound = await response.blob();
+    const url = URL.createObjectURL(sound);
+    const outcome = await new Promise((resolve) => {
+      const finish = (result) => {
+        clearTimeout(guard);
+        silence.onended = silence.onerror = null;
+        resolve(result);
+      };
+      const guard = setTimeout(() => finish("délai dépassé"), 4000 + text.length * 120);
+      silence.onended = () => finish("ok");
+      silence.onerror = () => finish("son illisible");
+      silence.loop = false;
+      silence.muted = false;
+      silence.volume = 1;
+      silence.src = url;
+      silence.play().catch((error) => finish(`lecture refusée (${error?.name || "?"})`));
+    });
+    URL.revokeObjectURL(url);
+    return outcome;
+  }
+  /** The iPhone's own voice: "ok", or what went wrong. */
+  function speakOnDevice(text) {
+    return new Promise((resolve) => {
+      if (!window.speechSynthesis) return resolve("indisponible");
+      if (!frenchVoice) pickVoice();
+      let started = false;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "fr-FR";
+      if (frenchVoice) utterance.voice = frenchVoice;
+      utterance.rate = 1.05;
+      const finish = (result) => {
+        clearTimeout(noStart);
+        clearTimeout(guard);
+        resolve(result);
+      };
+      const noStart = setTimeout(() => !started && finish("ne démarre pas"), 3000);
+      const guard = setTimeout(() => finish(started ? "ok" : "délai dépassé"), 5000 + text.length * 90);
+      utterance.onstart = () => {
+        started = true;
+      };
+      utterance.onend = () => finish(started ? "ok" : "terminée sans son");
+      utterance.onerror = (event) => finish(`erreur ${event?.error || ""}`.trim());
+      try {
+        window.speechSynthesis.cancel();
+        setTimeout(() => window.speechSynthesis.speak(utterance), 120);
+      } catch (error) {
+        finish(`erreur ${error?.name || ""}`.trim());
+      }
+    });
   }
 
   function speak(text) {
