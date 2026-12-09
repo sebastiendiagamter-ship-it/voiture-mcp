@@ -268,6 +268,8 @@ itself while it is open and unlocked: it cuts each spoken sentence where the spe
 Only sentences that start with the wake word « KIT » are acted on. Every sentence spoken near the phone while the
 app is open is transcribed, which Workers AI bills per audio minute; turn off « Écouter dès l'ouverture » in the
 app's settings to listen only after a tap on the mic.
+The app's spoken answers there come from `/app/speak` (same protection), which returns an MP3 made by Workers AI's
+MeloTTS (`@cf/myshell-ai/melotts`, French), because the browser's speech synthesis stays silent in a Home Screen app.
 
 ## Scopes
 
