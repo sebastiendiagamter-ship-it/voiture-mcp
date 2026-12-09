@@ -2064,20 +2064,57 @@
 
   /** The charge port of a three-quarter front view: the Model Y's port sits
    * in the left tail light, the rear-most point of the car's upper body. */
+  /** The charge port: on a Model Y it sits in the rear light, on the side
+   * of the car. The rear light is the dark patch at the back, in the upper
+   * part of the body: the plug goes at its front edge, half way down. When
+   * no such patch shows (a dark car), the rear edge a little below the top
+   * of the back. Returns [x, y] as fractions of the car's box. */
   function findPort(data, width, x0, y0, x1, y1) {
     const cw = x1 - x0 + 1;
     const ch = y1 - y0 + 1;
-    let best = null;
-    for (let y = y0 + Math.round(ch * 0.18); y <= y0 + Math.round(ch * 0.45); y++) {
-      for (let x = x1; x >= x0 + cw * 0.7; x--) {
-        if (data[(y * width + x) * 4 + 3] > 200) {
-          if (!best || x > best.x) best = { x, y };
-          break;
+    const opaque = (x, y) => data[(y * width + x) * 4 + 3] > 200;
+    const rearEdge = (y) => {
+      for (let x = x1; x >= x0 + cw * 0.7; x--) if (opaque(x, y)) return x;
+      return null;
+    };
+    // Between the rear window and the wheel arch.
+    const top = y0 + Math.round(ch * 0.2);
+    const bottom = y0 + Math.round(ch * 0.4);
+    const rows = [];
+    for (let y = top; y <= bottom; y++) {
+      const edge = rearEdge(y);
+      const row = { y, lights: [], dark: [] };
+      if (edge !== null) {
+        for (let x = edge; x >= edge - cw * 0.07; x--) {
+          const i = (y * width + x) * 4;
+          if (data[i + 3] > 200) row.lights.push([x, 0.3 * data[i] + 0.59 * data[i + 1] + 0.11 * data[i + 2]]);
         }
       }
+      rows.push(row);
     }
-    if (!best) return null;
-    return [(best.x - x0) / cw - 0.018, (best.y - y0) / ch];
+    // How bright the paint is there, then the darker pixels: the rear light.
+    const all = rows.flatMap((row) => row.lights.map((p) => p[1])).sort((m, n) => m - n);
+    const paint = all[Math.floor(all.length / 2)] ?? 0;
+    for (const row of rows) row.dark = row.lights.filter((p) => p[1] < paint * 0.72).map((p) => p[0]);
+    // The tallest run of rows that have some of it.
+    let run = [];
+    let best = [];
+    for (const row of rows) {
+      if (row.dark.length >= 2) run.push(row);
+      else run = [];
+      if (run.length > best.length) best = run.slice();
+    }
+    const dark = best.reduce((sum, row) => sum + row.dark.length, 0);
+    // A rear light, not a dark car: a patch, not most of the band.
+    if (best.length >= ch * 0.02 && best.length < ch * 0.15 && dark < all.length * 0.4) {
+      const left = Math.min(...best.flatMap((row) => row.dark));
+      const middle = best[Math.floor(best.length / 2)].y;
+      return [(left - x0) / cw - 0.004, (middle - y0) / ch];
+    }
+    const y = y0 + Math.round(ch * 0.29);
+    const edge = rearEdge(y);
+    if (edge === null) return null;
+    return [(edge - x0) / cw - 0.035, (y - y0) / ch];
   }
 
   // The charging cable, drawn like the Tesla app's: from the port, down past
@@ -2924,7 +2961,11 @@
    * outcome even when it worked (the « Tester la voix » button). */
   function speakAloud(text, report = false) {
     const turn = ++speakTurn;
+    // One answer after the other: « Bien, Mickael… » then « C'est fait… »
+    // used to cut each other off (the iPhone voice reported "canceled").
+    const previous = voice.spoken;
     voice.spoken = (async () => {
+      await previous;
       try {
         // Free the sound path the microphone held, so the answer is not sent
         // to the earpiece.
@@ -2936,8 +2977,7 @@
         }
         audioSession("playback");
         let server = "coupée";
-        if (Date.now() >= serverVoiceOffUntil) server = await playFromServer(text, turn);
-        if (turn !== speakTurn) return;
+        if (Date.now() >= serverVoiceOffUntil) server = await playFromServer(text);
         if (server === "ok") {
           if (report) toast("✓ Voix jouée (serveur).");
           return;
@@ -2945,7 +2985,7 @@
         const device = await speakOnDevice(text);
         if (device === "ok") {
           if (report) toast("✓ Voix jouée (voix de l'iPhone).");
-        } else if (report || !voice.voiceWarned) {
+        } else if (report || (!voice.voiceWarned && !/cancel|interrupt/i.test(device))) {
           voice.voiceWarned = true;
           toast(`Voix : aucun son. Serveur : ${server}. iPhone : ${device}.`, true);
         }
@@ -2958,7 +2998,7 @@
     })();
   }
   /** "ok", or why the server's voice did not play. */
-  async function playFromServer(text, turn) {
+  async function playFromServer(text) {
     const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
     if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
     const response = await fetch("/app/speak", {
@@ -2977,7 +3017,6 @@
       if (response.status === 502 || response.status === 503) serverVoiceOffUntil = Date.now() + 15 * 60 * 1000;
       return `erreur ${response.status}${/credits/i.test(detail) ? " (crédits Cloudflare épuisés)" : ""}`;
     }
-    if (turn !== speakTurn) return "remplacée";
     const sound = await response.blob();
     const url = URL.createObjectURL(sound);
     const outcome = await new Promise((resolve) => {
