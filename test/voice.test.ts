@@ -16,6 +16,10 @@ describe("voice parser", () => {
     expect(voiceParser.wake("ok KIT emmène-moi à la maison")).toBe("emmène-moi à la maison");
     expect(voiceParser.wake("K.I.T. ferme les vitres")).toBe("ferme les vitres");
     expect(voiceParser.wake("KIT")).toBe("");
+    expect(voiceParser.wake("Quitte verrouille la voiture")).toBe("verrouille la voiture");
+    expect(voiceParser.wake("quitte, ouvre le coffre")).toBe("ouvre le coffre");
+    expect(voiceParser.wake("Quite allume la clim")).toBe("allume la clim");
+    expect(voiceParser.wake("quittance")).toBeNull();
     expect(voiceParser.wake("verrouille la voiture")).toBeNull();
     expect(voiceParser.wake("kitchen")).toBeNull();
     expect(voiceParser.wake("ouvre le coffre kit")).toBeNull();
