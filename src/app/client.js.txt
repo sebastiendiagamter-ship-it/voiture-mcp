@@ -1947,6 +1947,11 @@
       }
     }
     if (run.length > best.length) best = run;
+    // The grille tapers at its ends: keep the columns where it is at least
+    // three quarters of its usual height, so the bar never spills onto paint.
+    const usual = best.map((c) => c.h).sort((p, q) => p - q)[best.length >> 1] || 0;
+    while (best.length && best[0].h < usual * 0.75) best = best.slice(1);
+    while (best.length && best[best.length - 1].h < usual * 0.75) best = best.slice(0, -1);
     if (best.length < cw * 0.06) return null;
     // A straight line through the run's middles (least squares).
     const n = best.length;
@@ -1962,8 +1967,10 @@
     // A front grille seen from three quarters runs flat or gently down to the
     // right; anything steeper is something else (a wheel, the car's rear).
     if (slope < -0.1 || slope > 0.45) return null;
-    const ax = best[0].x;
-    const bx = best[n - 1].x;
+    // A small margin inside the grille at both ends.
+    const margin = (best[n - 1].x - best[0].x) * 0.04;
+    const ax = best[0].x + margin;
+    const bx = best[n - 1].x - margin;
     const heights = best.map((c) => c.h).sort((p, q) => p - q);
     return {
       from: [(ax - x0) / cw, (my + slope * (ax - mx) - y0) / ch],
