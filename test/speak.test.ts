@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { handleSpeak, MAX_SPEAK_CHARS, SPEAK_MODEL } from "../src/app/speak";
+import { handleSpeak, MAX_SPEAK_CHARS, SPEAK_FALLBACK_MODEL, SPEAK_MODEL } from "../src/app/speak";
 import type { Env } from "../src/env";
 
 const post = (body: string, withEnv: Env) =>
@@ -29,6 +29,24 @@ describe("spoken answers for the app", () => {
     expect(calls).toEqual([{ model: SPEAK_MODEL, input: { prompt: "C'est fait, Mickael.", lang: "fr" } }]);
   });
 
+  it("reads raw sound, and falls back to the second model when MeloTTS fails", async () => {
+    const raw = { run: async () => new TextEncoder().encode("ID3raw") };
+    expect(
+      new TextDecoder().decode(await (await post(JSON.stringify({ text: "Oui" }), { ...env, AI: raw })).arrayBuffer()),
+    ).toBe("ID3raw");
+    const used: string[] = [];
+    const fallback = {
+      async run(model: string) {
+        used.push(model);
+        if (model === SPEAK_MODEL) throw new Error("model retired");
+        return { result: { audio: btoa("ID3grok") } };
+      },
+    };
+    const answer = await post(JSON.stringify({ text: "Oui" }), { ...env, AI: fallback });
+    expect(new TextDecoder().decode(await answer.arrayBuffer())).toBe("ID3grok");
+    expect(used).toEqual([SPEAK_MODEL, SPEAK_FALLBACK_MODEL]);
+  });
+
   it("refuses empty, too long or malformed text", async () => {
     const AI = { run: async () => ({ audio: btoa("x") }) };
     expect((await post(JSON.stringify({ text: "  " }), { ...env, AI })).status).toBe(400);
@@ -43,7 +61,10 @@ describe("spoken answers for the app", () => {
         throw new Error("down");
       },
     };
-    expect((await post(JSON.stringify({ text: "Bonjour" }), { ...env, AI: failing })).status).toBe(502);
+    const failed = await post(JSON.stringify({ text: "Bonjour" }), { ...env, AI: failing });
+    expect(failed.status).toBe(502);
+    // Each model's reason is given back, for the app to show.
+    expect(((await failed.json()) as { detail: string }).detail).toContain("down");
     const empty = { run: async () => ({}) };
     expect((await post(JSON.stringify({ text: "Bonjour" }), { ...env, AI: empty })).status).toBe(502);
   });

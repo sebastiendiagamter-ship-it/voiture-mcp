@@ -2850,7 +2850,13 @@
           body: JSON.stringify({ text: text.slice(0, 400) }),
         });
         if (!response.ok) {
-          toast(`Voix : le serveur a répondu ${response.status}.`, true);
+          let detail = "";
+          try {
+            detail = String((await response.json()).detail || "");
+          } catch {
+            // no detail
+          }
+          toast(`Voix : le serveur a répondu ${response.status}.${detail ? ` ${detail}` : ""}`, true);
           return;
         }
         if (turn !== speakTurn) return;

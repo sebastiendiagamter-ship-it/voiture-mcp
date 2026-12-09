@@ -10,6 +10,8 @@ import type { Env } from "../env";
 
 export const APP_SPEAK_PATH = "/app/speak";
 export const SPEAK_MODEL = "@cf/myshell-ai/melotts";
+/** Second choice when MeloTTS (deprecated by Cloudflare) does not answer. */
+export const SPEAK_FALLBACK_MODEL = "xai/grok-tts";
 export const MAX_SPEAK_CHARS = 400;
 
 function bytesFromBase64(text: string): Uint8Array {
@@ -18,6 +20,31 @@ function bytesFromBase64(text: string): Uint8Array {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
+
+/** The sound in whatever shape the model returned it: raw bytes, a stream,
+ * base64 text, or the link to a file (partner models). */
+async function soundFrom(result: unknown, depth = 0): Promise<Uint8Array | null> {
+  if (!result || depth > 2) return null;
+  if (result instanceof Uint8Array) return result.byteLength ? result : null;
+  if (result instanceof ArrayBuffer) return result.byteLength ? new Uint8Array(result) : null;
+  if (result instanceof ReadableStream) return soundFrom(await new Response(result).arrayBuffer(), depth + 1);
+  if (result instanceof Response) return result.ok ? soundFrom(await result.arrayBuffer(), depth + 1) : null;
+  if (typeof result === "string") {
+    if (/^https:\/\//.test(result)) {
+      const file = await fetch(result);
+      return file.ok ? soundFrom(await file.arrayBuffer(), depth + 1) : null;
+    }
+    return result ? bytesFromBase64(result) : null;
+  }
+  if (typeof result === "object") {
+    const shaped = result as { audio?: unknown; result?: unknown };
+    if (shaped.audio !== undefined) return soundFrom(shaped.audio, depth + 1);
+    if (shaped.result !== undefined) return soundFrom(shaped.result, depth + 1);
+  }
+  return null;
+}
+
+const describe = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 160);
 
 export async function handleSpeak(request: Request, env: Env): Promise<Response> {
   if (!env.AI) return Response.json({ error: "no_speech" }, { status: 503 });
@@ -31,13 +58,21 @@ export async function handleSpeak(request: Request, env: Env): Promise<Response>
     return Response.json({ error: "bad_request" }, { status: 400 });
   }
   if (!text || text.length > MAX_SPEAK_CHARS) return Response.json({ error: "bad_request" }, { status: 400 });
+  const failures: string[] = [];
   let audio: Uint8Array | null = null;
-  try {
-    const result = (await env.AI.run(SPEAK_MODEL, { prompt: text, lang: "fr" })) as { audio?: unknown } | null;
-    if (typeof result?.audio === "string" && result.audio) audio = bytesFromBase64(result.audio);
-  } catch {
-    audio = null;
+  const attempts: [string, Record<string, unknown>][] = [
+    [SPEAK_MODEL, { prompt: text, lang: "fr" }],
+    [SPEAK_FALLBACK_MODEL, { text, language: "fr", voice_id: "rex" }],
+  ];
+  for (const [model, input] of attempts) {
+    try {
+      audio = await soundFrom(await env.AI.run(model, input));
+      if (audio) break;
+      failures.push(`${model}: no sound`);
+    } catch (error) {
+      failures.push(`${model}: ${describe(error)}`);
+    }
   }
-  if (!audio) return Response.json({ error: "speech_failed" }, { status: 502 });
+  if (!audio) return Response.json({ error: "speech_failed", detail: failures.join(" | ") }, { status: 502 });
   return new Response(audio, { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
 }
