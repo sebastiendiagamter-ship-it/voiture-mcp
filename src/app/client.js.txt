@@ -799,25 +799,16 @@
   const NAV_ICON = "M3 11l18-8-8 18-2-8z";
   const mapsLink = (place) => `https://maps.apple.com/?daddr=${encodeURIComponent(place)}`;
 
-  // The Trajets menu row shows the next appointment.
-  function renderHomeNext(next) {
-    $("m-trips").textContent = next
-      ? `${dayLabel(new Date(next.start))} · ${hm(new Date(next.start))} · ${next.title || next.place || "Rendez-vous"}`
-      : "Agenda et itinéraires";
-  }
-
   function renderNext(events) {
     const box = $("trip-next");
     box.replaceChildren();
     if (!events) {
-      renderHomeNext(null);
       box.append(el("p", "empty", "Le prochain rendez-vous s'affichera ici."));
       return;
     }
     const now = Date.now();
     const coming = events.filter((ev) => !ev.allDay && new Date(ev.end).getTime() > now);
     const next = coming.find((ev) => ev.place) || coming[0];
-    renderHomeNext(next);
     if (!next) {
       box.append(el("p", "empty", "Plus de rendez-vous prévu cette semaine."));
       return;
@@ -1545,6 +1536,7 @@
     tab.addEventListener("click", () => {
       for (const other of document.querySelectorAll("[data-loctab]")) other.classList.toggle("sel", other === tab);
       $("loc-route").hidden = tab.dataset.loctab !== "route";
+      $("loc-agenda").hidden = tab.dataset.loctab !== "agenda";
       $("loc-recent").hidden = tab.dataset.loctab !== "recent";
       $("loc-charge").hidden = tab.dataset.loctab !== "charge";
     });
@@ -3410,7 +3402,6 @@
     controls: "Contrôles",
     location: "Localisation",
     schedule: "Planifier",
-    trips: "Trajets",
     climate: "Climatisation",
     charge: "Recharge",
     media: "Média",
@@ -3420,6 +3411,11 @@
   };
 
   function showPage(name) {
+    // Trajets now lives in Localisation, on its Agenda tab.
+    if (name === "trips") {
+      document.querySelector('[data-loctab="agenda"]').click();
+      name = "location";
+    }
     const page = PAGE_TITLES[name] ? name : "home";
     $("tabtitle").textContent = PAGE_TITLES[page];
     $("back").hidden = page === "home";
@@ -3431,10 +3427,6 @@
     }
     disarm();
     window.scrollTo(0, 0);
-    if (page === "trips") {
-      loadHome();
-      loadAgenda(false);
-    }
     if (page === "controls") fitControls();
     if (page === "location") {
       loadHome();
@@ -3500,7 +3492,7 @@
     if (Date.now() - hiddenAt > RELOCK_AFTER_MS) lockApp(true);
     else {
       refresh(true);
-      if ($("v-trips").classList.contains("show")) loadAgenda(false);
+      if ($("v-location").classList.contains("show")) loadAgenda(false);
     }
   });
   // The header mic listens right away on the current page; the bubble's
