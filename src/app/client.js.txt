@@ -1950,8 +1950,6 @@
     // An <svg> has no .hidden property: set the attribute itself.
     $("cable").toggleAttribute("hidden", !plugged || !cablePlaced || $("carphoto").hidden);
     $("cable").classList.toggle("charging", plugState === "Charging" || plugState === "Starting");
-    // The tyre warning moves up out of the cable's way.
-    document.querySelector(".scene").classList.toggle("plugged", !$("cable").hasAttribute("hidden"));
   }
 
   /** The lower front grille of a three-quarter front view (nose on the left):
