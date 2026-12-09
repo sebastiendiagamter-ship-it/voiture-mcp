@@ -536,6 +536,8 @@
     },
   };
   const unlock = { token: null, options: null, busy: false };
+  // Always-on voice listening (see « écoute permanente »).
+  const always = { on: false, timer: 0 };
   const RELOCK_AFTER_MS = 5 * 60_000; // back from the background after 5 min = a new opening
   let enrolled = null;
   let lockAction = "faceid";
@@ -596,6 +598,7 @@
 
   function lockApp(auto) {
     unlock.token = null;
+    stopAlways();
     if (!locking) locking = openLock(auto).finally(() => (locking = null));
     return locking;
   }
@@ -651,9 +654,9 @@
     });
     loadAgenda(false);
     loadPhoto();
-    // Listen for a « KIT … » command as soon as the app opens (Réglages can
-    // turn this off). A dictation the phone refuses just stays quiet.
-    if (listenOnOpen()) setTimeout(() => quickVoice(true), 350);
+    // Listen for « KIT … » commands for as long as the app is open (Réglages
+    // can turn this off). A dictation the phone refuses just stays quiet.
+    setTimeout(startAlways, 350);
   }
 
   async function unlockWithFaceId() {
@@ -2338,12 +2341,14 @@
   $("listen-switch").addEventListener("click", () => {
     store.set(LISTEN_KEY, listenOnOpen() ? "off" : "on");
     setSwitch("listen", listenOnOpen());
+    if (listenOnOpen()) startAlways();
+    else stopAlways();
   });
   setSwitch("listen", listenOnOpen());
 
   // quick: listening from the header mic without leaving the current page;
   // the bubble at the bottom shows what was heard and the answer.
-  const voice = { rec: null, listening: false, heard: "", quick: false };
+  const voice = { rec: null, listening: false, heard: "", quick: false, armedUntil: 0, spoken: Promise.resolve() };
   let bubbleTimer = 0;
   function bubble(heard, status, isError = false) {
     clearTimeout(bubbleTimer);
@@ -2359,26 +2364,126 @@
     bubbleTimer = setTimeout(() => {
       $("vbubble").hidden = true;
       voice.quick = false;
-      $("mic").classList.remove("on");
+      if (!always.on) $("mic").classList.remove("on");
     }, afterMs);
   }
-  /** auto: started by the app itself at opening; if the phone refuses or
-   * nothing is said, it closes without a message. */
-  function quickVoice(auto = false) {
-    // Also bound to the mic's click, which passes an event: only true counts.
-    const opening = auto === true;
-    if (!Recognition) return opening ? undefined : openVoice();
-    if (voice.listening) {
-      // A tap during the listening started at opening restarts it from the
-      // tap (iPhone trusts that one more); a tap during a tapped one stops it.
-      if (!voice.auto || opening) return void voice.rec.stop();
+  /** The header mic. With the always-on listening, a tap restarts it from
+   * the tap (iPhone trusts that one more) and takes the next sentence as a
+   * command, KIT or not; otherwise it listens once. */
+  function quickVoice() {
+    if (!Recognition) return openVoice();
+    if (listenOnOpen()) {
       stopRecognition();
+      always.on = true;
+      voice.armedUntil = Date.now() + 9000;
+      voice.quick = true;
+      $("mic").classList.add("on");
+      bubble("", "Je vous écoute…");
+      primeSpeech().then(() => alwaysListen());
+      return;
     }
+    if (voice.listening) return void voice.rec.stop();
     voice.quick = true;
-    voice.auto = opening;
     $("mic").classList.add("on");
     bubble("", "Dites « KIT » puis votre commande…");
     primeSpeech().then(() => listen());
+  }
+
+  // ------------------------------------------------ écoute permanente
+  // While the app is open and unlocked, the mic listens in a loop: each
+  // sentence is dropped silently unless it starts with KIT (or holds KIT
+  // followed by a real command). It pauses while the app speaks, and stops
+  // when the app is hidden or locked.
+  function startAlways() {
+    if (!Recognition || !listenOnOpen() || !unlock.token) return;
+    always.on = true;
+    $("mic").classList.add("on");
+    if (!voice.listening) primeSpeech().then(() => scheduleAlways(0));
+  }
+  function stopAlways() {
+    always.on = false;
+    clearTimeout(always.timer);
+    stopRecognition();
+    if (!voice.quick) $("mic").classList.remove("on");
+  }
+  function scheduleAlways(ms) {
+    clearTimeout(always.timer);
+    if (always.on) always.timer = setTimeout(alwaysListen, ms);
+  }
+  function commandIn(heard) {
+    if (Date.now() < voice.armedUntil) return window.VoiceParser.wake(heard) ?? heard;
+    const start = window.VoiceParser.wake(heard);
+    if (start !== null) return start;
+    const inside = window.VoiceParser.findWake(heard);
+    return inside && window.VoiceParser.parse(inside) ? inside : null;
+  }
+  function alwaysListen() {
+    if (!always.on || voice.listening || voice.busy || document.visibilityState !== "visible") return;
+    if ($("voice").classList.contains("open") || !unlock.token) return;
+    const rec = new Recognition();
+    rec.lang = "fr-FR";
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    const startedAt = Date.now();
+    let heard = "";
+    let refused = false;
+    rec.onresult = (event) => {
+      heard = "";
+      for (const result of event.results) heard += result[0].transcript;
+      heard = heard.trim();
+      // Show the sentence only once it is meant for the app.
+      if (heard && (Date.now() < voice.armedUntil || window.VoiceParser.findWake(heard) !== null)) {
+        voice.quick = true;
+        bubble(`« ${heard} »`, "…");
+      }
+      clearTimeout(voice.watchdog);
+      voice.watchdog = setTimeout(() => voice.rec === rec && rec.stop(), 4000);
+    };
+    rec.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") refused = true;
+    };
+    rec.onend = () => {
+      clearTimeout(voice.watchdog);
+      if (voice.rec === rec) setListening(false);
+      if (refused) {
+        // The phone said no: stay quiet until the mic is tapped.
+        always.on = false;
+        if (voice.quick) {
+          bubble(null, "Micro non autorisé : touchez le micro pour réessayer.", true);
+          closeBubble(4000);
+        } else $("mic").classList.remove("on");
+        return;
+      }
+      const command = heard ? commandIn(heard) : null;
+      if (command === null) {
+        if (voice.quick && Date.now() >= voice.armedUntil) closeBubble(0);
+        // A session that ends at once (no network, busy mic) waits a little.
+        return scheduleAlways(Date.now() - startedAt < 1500 ? 1500 : 200);
+      }
+      voice.armedUntil = 0;
+      voice.busy = true;
+      voice.quick = true;
+      voice.spoken = Promise.resolve();
+      handleVoice(`KIT ${command}`, true, heard)
+        .catch(() => {})
+        .finally(() => {
+          voice.busy = false;
+          closeBubble(5000);
+          // Listen again once the answer has been said.
+          voice.spoken.then(() => scheduleAlways(400));
+        });
+    };
+    voice.rec = rec;
+    try {
+      rec.start();
+      setListening(true);
+      // A dictation that hears nothing for long is restarted fresh.
+      clearTimeout(voice.watchdog);
+      voice.watchdog = setTimeout(() => voice.rec === rec && rec.stop(), 30000);
+    } catch {
+      scheduleAlways(2000);
+    }
   }
 
   /** Drops the current dictation at once, without its end handlers. */
@@ -2386,6 +2491,7 @@
     const rec = voice.rec;
     if (!rec) return;
     rec.onresult = rec.onerror = rec.onend = null;
+    voice.rec = null;
     try {
       rec.abort();
     } catch {
@@ -2434,6 +2540,15 @@
     }
     return speechPrimed;
   }
+  /** iPhone (Safari 17+): a "playback" audio session is heard even with
+   * the ring switch on silent; listening goes back to the default one. */
+  function audioSession(type) {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = type;
+    } catch {
+      // older Safari: follows the ring switch
+    }
+  }
   function speak(text) {
     try {
       if (!window.speechSynthesis || !(voice.quick || $("voice").classList.contains("open"))) return;
@@ -2442,6 +2557,18 @@
       if (frenchVoice) utterance.voice = frenchVoice;
       utterance.rate = 1.05;
       window.speechSynthesis.cancel();
+      // voice.spoken settles when this answer is over, so listening can resume.
+      voice.spoken = new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(guard);
+          audioSession("auto");
+          setTimeout(resolve, 250);
+        };
+        const guard = setTimeout(done, 2500 + text.length * 90);
+        utterance.onend = done;
+        utterance.onerror = done;
+      });
+      audioSession("playback");
       // Right after listening, the microphone still holds the audio: wait a beat.
       setTimeout(() => window.speechSynthesis.speak(utterance), voice.listening ? 350 : 120);
     } catch {
@@ -2467,6 +2594,7 @@
   }
 
   function openVoice() {
+    stopRecognition();
     primeSpeech();
     closeBubble();
     $("voice").classList.add("open");
@@ -2498,6 +2626,7 @@
       // nothing to stop
     }
     $("voice").classList.remove("open");
+    scheduleAlways(400);
   }
 
   function listen() {
@@ -2525,10 +2654,6 @@
     };
     rec.onerror = (event) => {
       setListening(false);
-      if (voice.auto && voice.quick && event.error !== "network") {
-        voice.heard = "";
-        return closeBubble(0);
-      }
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         voiceStatus("Micro non autorisé. Autorisez le micro et la Dictée, ou dictez avec le clavier ci-dessous.", true);
       } else if (event.error === "no-speech") {
@@ -2540,7 +2665,6 @@
     rec.onend = () => {
       clearTimeout(voice.watchdog);
       setListening(false);
-      voice.auto = false;
       if (voice.heard) {
         const quick = voice.quick;
         handleVoice(voice.heard, true).finally(() => {
@@ -2713,8 +2837,8 @@
 
   /** spoken: dictated, so it must start with the wake word KIT (typed
    * commands in the panel need no wake word). */
-  async function handleVoice(text, spoken = false) {
-    voiceHeard(`« ${text} »`);
+  async function handleVoice(text, spoken = false, heard = text) {
+    voiceHeard(`« ${heard} »`);
     $("voice-confirm").replaceChildren();
     if (spoken) {
       const rest = window.VoiceParser.wake(text);
@@ -3643,6 +3767,7 @@
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       hiddenAt = Date.now();
+      stopAlways();
       return;
     }
     if (!unlock.token || $("lockscreen").classList.contains("open")) {
@@ -3652,6 +3777,7 @@
     if (Date.now() - hiddenAt > RELOCK_AFTER_MS) lockApp(true);
     else {
       refresh(true);
+      startAlways();
       if ($("v-location").classList.contains("show")) loadAgenda(false);
     }
   });

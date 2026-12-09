@@ -258,7 +258,17 @@ export function makeVoiceParser() {
     return found ? text.slice(found[0].length).trim() : null;
   }
 
-  return { parse, normalize, wake, EXAMPLES };
+  // The same word heard inside a longer sentence (« euh… KIT, ouvre le coffre »),
+  // for the always-on listening, which only acts when the rest is a command.
+  const WAKE_INSIDE =
+    /(?:^|[\s,.!?:;'’])(?:(?:ok|hey|eh|he|allo)\s+)?(?:kitt?e?s?|quitt?e?s?|kid|k\.?\s?i\.?\s?t\.?)(?=[\s,.!?:;]|$)[\s,.!?:;]*/i;
+  /** The words after the first wake word anywhere in the sentence, or null. */
+  function findWake(text: string): string | null {
+    const found = WAKE_INSIDE.exec(text || "");
+    return found ? text.slice(found.index + found[0].length).trim() : null;
+  }
+
+  return { parse, normalize, wake, findWake, EXAMPLES };
 }
 
 export const voiceParser = makeVoiceParser();
