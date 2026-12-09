@@ -13,6 +13,7 @@ import { APP_PHOTO_PATH, handlePhoto } from "./app/photo";
 import { APP_PUSH_PATH, handleNotify, handlePush, NOTIFY_PATH } from "./app/push";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
+import { APP_SPEAK_PATH, handleSpeak } from "./app/speak";
 import { APP_WATCH_PATH, handleWatchCode, handleWatchVoice, WATCH_PATH } from "./app/watch";
 import { handleWebAuthn, unlockValid, WEBAUTHN_PREFIX } from "./app/webauthn";
 import { bearerTokenAuthenticator, type McpAuthenticator, OWNER_ID } from "./auth";
@@ -224,6 +225,15 @@ async function handleAppListen(request: Request, env: Env): Promise<Response> {
   return handleListen(request, env);
 }
 
+/** /app/speak: the app's spoken answers, behind the same cookie and Face ID
+ * unlock as /app/mcp. */
+async function handleAppSpeak(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleSpeak(request, env);
+}
+
 /** /app/push: the phone's push subscription and the alert choices, behind
  * the same cookie and Face ID unlock as /app/mcp. */
 async function handleAppPush(request: Request, env: Env): Promise<Response> {
@@ -308,6 +318,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_WATCH_PATH && request.method === "POST") return handleAppWatch(request, env);
   if (url.pathname === APP_PHOTO_PATH && request.method === "POST") return handleAppPhoto(request, env);
   if (url.pathname === APP_LISTEN_PATH && request.method === "POST") return handleAppListen(request, env);
+  if (url.pathname === APP_SPEAK_PATH && request.method === "POST") return handleAppSpeak(request, env);
   if (url.pathname === APP_ICON_PATH && request.method === "POST") return handleAppIcon(request, env);
   if (url.pathname === APP_PUSH_PATH && request.method === "POST") return handleAppPush(request, env);
   if (url.pathname === NOTIFY_PATH && request.method === "POST") return handleNotifyRoute(request, env);
