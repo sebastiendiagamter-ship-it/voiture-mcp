@@ -1,4 +1,4 @@
-// Voice commands from the Apple Watch. A Shortcuts shortcut dictates a
+// Voice commands from Siri (iPhone, CarPlay, Apple Watch). A Shortcuts shortcut dictates a
 // sentence and POSTs it to /voix, as plain text or {"texte": "…"}, with the
 // watch code either in "Authorization: Bearer <code>" or in the address
 // (/voix?cle=<code>, which the app hands over ready to paste);
@@ -288,7 +288,10 @@ export async function handleWatchVoice(request: Request, env: Env): Promise<Resp
   }
   const body = await readBoundedBody(request, MAX_BODY_BYTES);
   if (body === null) return say("Phrase trop longue.", 413);
-  const text = sentence(body);
+  // Siri runs the shortcut named « KIT », so the wake word is usually not in
+  // the sentence; when it is (« KIT, ouvre le coffre »), it is dropped.
+  const said = sentence(body);
+  const text = voiceParser.wake(said) ?? said;
   if (!text) return say("Je n'ai rien entendu.");
   const intent = voiceParser.parse(text);
   if (!intent) return say(`Je n'ai pas compris « ${text} ».`);

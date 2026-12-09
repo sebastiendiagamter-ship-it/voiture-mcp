@@ -119,6 +119,11 @@ label.btn{display:block;cursor:pointer}
 .note.blue{background:var(--card);border-color:var(--line);color:var(--ink)}
 .stamp{color:var(--mute);font-size:12px;text-align:center;margin:10px 0 2px}
 .small{color:var(--mute);font-size:13px;margin:10px 2px 0}
+.cost-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 6px}
+.cost-grid small{display:block;color:var(--mute);font-size:12px}
+.cost-grid b{display:block;font-size:20px;font-weight:600;margin:2px 0}
+.cost-grid span{font-size:12px;color:var(--mute)}
+.cost-row{display:flex;gap:8px}.cost-row input{flex:1;min-width:0}
 h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin:24px 2px 8px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
@@ -621,6 +626,17 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="btn wide" data-run="nearestSc">Superchargeur le plus proche</button>
   </div>
   <p class="small">Glissez le curseur pour régler la limite ; ‹ › règlent l'intensité. Les deux s'appliquent tout seuls.</p>
+  <div class="card" id="cost-box">
+    <div class="t">Coût des recharges</div>
+    <div class="cost-grid">
+      <div><small>Cette semaine</small><b id="cost-week">—</b><span id="cost-week-k"></span></div>
+      <div><small>Ce mois-ci</small><b id="cost-month">—</b><span id="cost-month-k"></span></div>
+      <div><small>Mois dernier</small><b id="cost-prev">—</b><span id="cost-prev-k"></span></div>
+    </div>
+    <div class="d" id="cost-note">—</div>
+    <label class="f" for="cost-tariff">Prix de l'électricité à la maison (€ par kWh)</label>
+    <div class="cost-row"><input type="text" id="cost-tariff" inputmode="decimal" placeholder="ex. 0,2516" autocomplete="off"><button type="button" class="btn" id="cost-save">Enregistrer</button></div>
+  </div>
 </section>
 
 <section class="view" id="v-media">
@@ -748,13 +764,14 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <div class="srow"><div class="s-txt"><div class="t">Porte, coffre ou vitre ouverts</div></div><button type="button" class="switch" data-push="open" aria-label="Porte, coffre ou vitre ouverts"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Batterie basse le soir</div></div><button type="button" class="switch" data-push="battery_low" aria-label="Batterie basse le soir"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Pression des pneus basse</div></div><button type="button" class="switch" data-push="tires" aria-label="Pression des pneus basse"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Préparer le départ</div><div class="d">20 min avant le premier rendez-vous du jour : habitacle chauffé et adresse envoyée au GPS</div></div><button type="button" class="switch" data-push="departure" aria-label="Préparer le départ"></button></div>
     </div>
     <div class="two"><button type="button" class="btn primary" id="push-on">Activer</button><button type="button" class="btn" id="push-test" data-run="pushTest">Envoyer un test</button></div>
     <button type="button" class="btn wide" id="push-off" data-run="pushOff" hidden>Désactiver sur cet iPhone</button>
   </div>
   <div class="card" id="watch-box">
-    <div class="t">Apple Watch</div>
-    <div class="d" id="watch-desc">Commande vocale depuis la montre, avec un raccourci Siri.</div>
+    <div class="t">Siri, CarPlay et Apple Watch</div>
+    <div class="d" id="watch-desc">« Dis Siri, KIT » : Siri prend votre commande et lit la réponse, depuis l'iPhone, CarPlay ou la montre, avec un raccourci.</div>
     <div id="watch-code" hidden>
       <label class="f" for="watch-token">Adresse du raccourci (avec votre code) : copiez-la, elle ne sera plus affichée</label>
       <input type="text" id="watch-token" readonly autocomplete="off" autocapitalize="off" spellcheck="false">

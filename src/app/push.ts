@@ -21,7 +21,15 @@ const PREFS_KEY = "push:prefs";
 const MAX_SUBS = 5;
 const MAX_BODY_BYTES = 4_096;
 
-export const ALERTS = ["charge_done", "charge_stopped", "unlocked", "open", "battery_low", "tires"] as const;
+export const ALERTS = [
+  "charge_done",
+  "charge_stopped",
+  "unlocked",
+  "open",
+  "battery_low",
+  "tires",
+  "departure",
+] as const;
 export type Alert = (typeof ALERTS)[number];
 export type Prefs = Record<Alert, boolean>;
 const DEFAULT_PREFS: Prefs = {
@@ -31,6 +39,9 @@ const DEFAULT_PREFS: Prefs = {
   open: true,
   battery_low: true,
   tires: true,
+  // Not only an alert: the owner's watcher reads it (/watcher) to know whether
+  // to prepare the car before the first appointment. Off until chosen.
+  departure: false,
 };
 
 export type PushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };
