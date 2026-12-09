@@ -80,6 +80,13 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .car-light{stroke:var(--accent)}
 .car-photo{position:absolute;left:6%;width:88%;height:auto;bottom:20%;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))}
 .car-photo[hidden],.car-shadow[hidden]{display:none}
+.scanner{position:absolute;transform-origin:0 50%;overflow:hidden;border-radius:2px;background:rgba(30,0,0,.75);box-shadow:0 0 14px 2px rgba(255,20,20,.45);pointer-events:none}
+.scanner[hidden]{display:none}
+.scanner i{position:absolute;top:0;bottom:0;left:0;width:26%;border-radius:2px;background:linear-gradient(90deg,rgba(255,20,20,0),#ff2a1f 30%,#ffd2c8 50%,#ff2a1f 70%,rgba(255,20,20,0));box-shadow:0 0 6px 2px rgba(255,30,20,.85);animation:scan 1.5s cubic-bezier(.45,0,.55,1) infinite alternate}
+.scanner .sc2{opacity:.55;animation-delay:-.09s}
+.scanner .sc3{opacity:.25;animation-delay:-.18s}
+.scanner::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 5px,rgba(0,0,0,.6) 5px 6px)}
+@keyframes scan{from{transform:translateX(-8%)}to{transform:translateX(293%)}}
 .car-shadow{position:absolute;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.9),rgba(0,0,0,.6) 45%,rgba(0,0,0,0))}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 label.btn{display:block;cursor:pointer}
@@ -327,7 +334,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .voice-row input{flex:1;min-width:0}
 .voice-examples{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .voice-chip{background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:8px 12px;font-size:13px;color:var(--ink);min-height:36px}
-@media (prefers-reduced-motion:reduce){.view.show.slide,.hb.charging .hb-fill,.hb.charging .hb-cell,.hb-bolt{animation:none}.icon-btn.spin svg,.voice-mic.on{animation:none}.tile,.toast,.switch,.switch::after{transition:none}}
+@media (prefers-reduced-motion:reduce){.scanner i,.view.show.slide,.hb.charging .hb-fill,.hb.charging .hb-cell,.hb-bolt{animation:none}.icon-btn.spin svg,.voice-mic.on{animation:none}.tile,.toast,.switch,.switch::after{transition:none}}
 </style>
 </head>
 <body>
@@ -369,6 +376,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     </svg>
     <div id="carshadow" class="car-shadow" hidden></div>
     <img id="carphoto" class="car-photo" alt="" hidden>
+    <div class="scanner" id="scanner" hidden aria-hidden="true"><i class="sc1"></i><i class="sc2"></i><i class="sc3"></i></div>
     <button type="button" class="tpms" id="tpms" hidden aria-label="Pression des pneus basse : voir Véhicule"><svg width="34" height="30" viewBox="0 0 48 42" aria-hidden="true"><path fill="currentColor" d="M10 2h6v8c-8 7-11 14-10 21 1 4 3 7 6 10H8C3 35 1 29 2 23c1-7 3-11 8-15zM38 2h-6v8c8 7 11 14 10 21-1 4-3 7-6 10h4c5-6 7-12 6-18-1-7-3-11-8-15z"/><path fill="currentColor" d="M8 38h32v3h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2H8z"/><path fill="currentColor" d="M21.6 8h4.8l-1 17h-2.8zM24 28.5a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z"/></svg></button>
   </div>
   <div class="qrow">
@@ -724,6 +732,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="d" id="photo-desc">L'accueil montre un dessin. Choisissez une photo de profil ou de trois quarts ; une image au fond transparent (PNG) rend le mieux.</div>
     <input type="file" id="photo-file" class="vh" accept="image/png,image/jpeg,image/webp">
     <div class="two"><button type="button" class="btn" data-run="photoDelete" data-confirm>Retirer</button><label class="btn primary" for="photo-file">Choisir une photo</label></div>
+    <div class="srow"><div class="s-txt"><div class="t">Scanner lumineux à l'avant</div><div class="d">Un bandeau de LED rouges qui balaie l'avant de la voiture sur l'accueil</div></div><button type="button" class="switch" id="scanner-switch" data-switch="scanner" aria-label="Scanner lumineux à l'avant"></button></div>
     <div class="t" style="margin-top:16px">Vue de dessus</div>
     <div class="d" id="photo-top-desc">Contrôles et Climatisation montrent un dessin. Choisissez une photo détourée de la voiture vue de dessus, avant en haut.</div>
     <input type="file" id="photo-top-file" class="vh" accept="image/png,image/jpeg,image/webp">
