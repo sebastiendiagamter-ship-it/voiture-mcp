@@ -8,6 +8,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { APP_AGENDA_PATH, fetchAgenda } from "./app/agenda";
 import { APP_HOME_PATH, handleHome } from "./app/home";
 import { APP_ICON_PATH, customIcon, handleIcon, withIconVersion } from "./app/icon";
+import { APP_LISTEN_PATH, handleListen } from "./app/listen";
 import { APP_PHOTO_PATH, handlePhoto } from "./app/photo";
 import { APP_PUSH_PATH, handleNotify, handlePush, NOTIFY_PATH } from "./app/push";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
@@ -214,6 +215,15 @@ async function handleAppPhoto(request: Request, env: Env): Promise<Response> {
   return handlePhoto(request, env);
 }
 
+/** /app/listen: speech to text for the voice commands, behind the same
+ * cookie and Face ID unlock as /app/mcp. */
+async function handleAppListen(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleListen(request, env);
+}
+
 /** /app/push: the phone's push subscription and the alert choices, behind
  * the same cookie and Face ID unlock as /app/mcp. */
 async function handleAppPush(request: Request, env: Env): Promise<Response> {
@@ -297,6 +307,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_HOME_PATH && request.method === "POST") return handleAppHome(request, env);
   if (url.pathname === APP_WATCH_PATH && request.method === "POST") return handleAppWatch(request, env);
   if (url.pathname === APP_PHOTO_PATH && request.method === "POST") return handleAppPhoto(request, env);
+  if (url.pathname === APP_LISTEN_PATH && request.method === "POST") return handleAppListen(request, env);
   if (url.pathname === APP_ICON_PATH && request.method === "POST") return handleAppIcon(request, env);
   if (url.pathname === APP_PUSH_PATH && request.method === "POST") return handleAppPush(request, env);
   if (url.pathname === NOTIFY_PATH && request.method === "POST") return handleNotifyRoute(request, env);

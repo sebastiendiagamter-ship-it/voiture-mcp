@@ -43,4 +43,7 @@ export interface Env {
    * (scripts/agenda.gs), and the key it checks. Unset: no agenda in /app. */
   AGENDA_URL?: string;
   AGENDA_KEY?: string;
+  /** Workers AI, for /app/listen (speech to text for the iPhone app). Unset:
+   * the app's voice commands fall back to the browser's own dictation. */
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
 }

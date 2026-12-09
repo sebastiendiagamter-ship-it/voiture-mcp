@@ -22,6 +22,9 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
+      // Workers AI only runs on Cloudflare: tests pass their own fake to
+      // /app/listen and never reach the real binding.
+      remoteBindings: false,
       miniflare: {
         bindings: {
           // Unroutable hosts: a missed mock can never reach Tesla.
