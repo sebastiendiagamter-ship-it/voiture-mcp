@@ -44,6 +44,22 @@ describe("/app", () => {
     }
   });
 
+  it("answers 304 for a file the phone already has", async () => {
+    for (const path of ["/app", "/app/app.js"]) {
+      const first = await SELF.fetch(`https://tesla-mcp.example${path}`);
+      const etag = first.headers.get("ETag") as string;
+      expect(etag).toMatch(/^"[0-9a-f]{32}"$/);
+      expect(first.headers.get("Cache-Control")).toBe("no-cache");
+      await first.arrayBuffer();
+      const again = await SELF.fetch(`https://tesla-mcp.example${path}`, { headers: { "If-None-Match": etag } });
+      expect(again.status).toBe(304);
+      expect(await again.text()).toBe("");
+      const changed = await SELF.fetch(`https://tesla-mcp.example${path}`, { headers: { "If-None-Match": '"old"' } });
+      expect(changed.status).toBe(200);
+      await changed.arrayBuffer();
+    }
+  });
+
   it("serves the page's fonts itself, and only the ones it has", async () => {
     const html = await (await SELF.fetch(`${BASE}/app`)).text();
     const names = [...html.matchAll(/url\(\/app\/fonts\/([a-z0-9-]+\.woff2)\)/g)].map((match) => match[1]);

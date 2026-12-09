@@ -160,6 +160,7 @@
   }
 
   function renderState(state) {
+    carState = state;
     const pill = $("state");
     pill.textContent =
       state === "online" ? "En ligne" : state === "asleep" ? "Endormie" : state === "offline" ? "Hors ligne" : "…";
@@ -482,23 +483,33 @@
   }
 
   // ---------------------------------------------------------------- commands
-  async function wakeAndWait() {
-    toast("La voiture dort, je la réveille…");
-    const woke = await callTool("tesla_wake", { confirm: true });
-    if (!woke.ok) throw new Error(woke.data.summary || "Réveil impossible.");
-    for (let i = 0; i < 15; i++) {
-      await sleep(4000);
-      const status = await callTool("tesla_vehicle_status", {}).catch(() => null);
-      if (status && status.ok && status.data.state === "online") {
-        renderState("online");
-        return;
+  // One wake at a time: the app starts it as soon as it opens on a sleeping
+  // car, and any command tapped meanwhile waits for that same wake.
+  let wakeTask = null;
+  let carState = "unknown";
+  function wakeAndWait(quiet = false) {
+    if (wakeTask) return wakeTask;
+    if (!quiet) toast("La voiture dort, je la réveille…");
+    wakeTask = (async () => {
+      const woke = await callTool("tesla_wake", { confirm: true });
+      if (!woke.ok) throw new Error(woke.data.summary || "Réveil impossible.");
+      if (woke.data.state === "online") return void renderState("online");
+      for (let i = 0; i < 45; i++) {
+        await sleep(i < 20 ? 1000 : 2500);
+        const status = await callTool("tesla_vehicle_status", {}).catch(() => null);
+        if (status && status.ok && status.data.state === "online") return void renderState("online");
       }
-    }
-    throw new Error("La voiture ne s'est pas réveillée. Réessayez dans un instant.");
+      throw new Error("La voiture ne s'est pas réveillée. Réessayez dans un instant.");
+    })().finally(() => {
+      wakeTask = null;
+    });
+    return wakeTask;
   }
 
   /** Runs one command; wakes the car once if it is asleep. */
   async function command(name, args = {}) {
+    // A wake already under way: wait for it instead of knocking on a sleeping car.
+    if (wakeTask || carState === "asleep") await wakeAndWait();
     let { ok, data } = await callTool(name, { ...args, confirm: true });
     if (!ok && data.error === "vehicle_asleep") {
       await wakeAndWait();
@@ -620,7 +631,10 @@
   function opened(token) {
     unlock.token = token;
     $("lockscreen").classList.remove("open");
-    refresh();
+    // A sleeping car is woken right away, so the first tap acts at once.
+    refresh().then((state) => {
+      if (state === "asleep") wakeAndWait(true).then(() => refresh(true), () => {});
+    });
     loadAgenda(false);
     loadPhoto();
   }
@@ -1901,21 +1915,47 @@
       : "L'accueil montre un dessin. Choisissez une photo de profil ou de trois quarts ; une image au fond transparent (PNG) rend le mieux.";
   }
 
+  // The photos are kept on the phone (Cache Storage) and shown at once; the
+  // server only sends one again when it changed.
+  const PHOTO_CACHE = "kit-photos";
+  const photoKey = (top) => `/app/_photo/${top ? "top" : "side"}`;
+  async function keptPhoto(top) {
+    try {
+      const hit = await (await caches.open(PHOTO_CACHE)).match(photoKey(top));
+      return hit ? { blob: await hit.blob(), version: hit.headers.get("X-Photo-Version") || "" } : null;
+    } catch {
+      return null;
+    }
+  }
+  async function keepPhoto(top, blob, version = "") {
+    try {
+      const cache = await caches.open(PHOTO_CACHE);
+      if (!blob) return void (await cache.delete(photoKey(top)));
+      await cache.put(
+        photoKey(top),
+        new Response(blob, { headers: { "Content-Type": blob.type, "X-Photo-Version": version } }),
+      );
+    } catch {
+      // Without Cache Storage the photo simply loads each time.
+    }
+  }
+  async function showKeptPhotos() {
+    const [side, top] = await Promise.all([keptPhoto(false), keptPhoto(true)]);
+    if (side) showPhoto(side.blob);
+    if (top) showTopPhoto(top.blob);
+  }
+  async function syncPhoto(top) {
+    const kept = await keptPhoto(top);
+    const response = await photoRequest(JSON.stringify(kept ? { have: kept.version } : {}), "application/json", top);
+    if (response.status === 204) return;
+    const type = response.headers.get("Content-Type") || "";
+    const blob = type.startsWith("image/") ? await response.blob() : null;
+    await keepPhoto(top, blob, response.headers.get("X-Photo-Version") || "");
+    (top ? showTopPhoto : showPhoto)(blob);
+  }
   async function loadPhoto() {
-    try {
-      const response = await photoRequest("{}", "application/json");
-      const type = response.headers.get("Content-Type") || "";
-      showPhoto(type.startsWith("image/") ? await response.blob() : null);
-    } catch {
-      // The drawing stays.
-    }
-    try {
-      const response = await photoRequest("{}", "application/json", true);
-      const type = response.headers.get("Content-Type") || "";
-      showTopPhoto(type.startsWith("image/") ? await response.blob() : null);
-    } catch {
-      // The drawings stay.
-    }
+    // Both views at once; a failure keeps what is shown (photo or drawing).
+    await Promise.all([syncPhoto(false).catch(() => {}), syncPhoto(true).catch(() => {})]);
   }
 
   // The view from above replaces the drawn car on Contrôles and the cabin
@@ -1946,6 +1986,7 @@
     try {
       const blob = await shrinkPhoto(file);
       await photoRequest(blob, blob.type, true);
+      await keepPhoto(true, null);
       showTopPhoto(blob);
       toast("✓ Vue de dessus enregistrée : elle s'affiche dans Contrôles et Climatisation.");
     } catch (error) {
@@ -1974,6 +2015,7 @@
     try {
       const blob = await shrinkPhoto(file);
       await photoRequest(blob, blob.type);
+      await keepPhoto(false, null);
       showPhoto(blob);
       toast("✓ Photo enregistrée : elle s'affiche sur l'accueil.");
     } catch (error) {
@@ -2282,7 +2324,7 @@
       const message = await VOICE_ACTIONS[intent.action](intent.args || {});
       voiceStatus(`✓ ${message}`);
       speak(message);
-      setTimeout(() => refresh(true), 2500);
+      setTimeout(() => refresh(true), 1500);
     } catch (error) {
       voiceStatus(error.message, true);
       speak("La commande n'a pas abouti.");
@@ -2418,7 +2460,7 @@
       return on ? "Défense biologique activée." : "Défense biologique désactivée.";
     },
     async lock() {
-      const data = await command("tesla_lock");
+      const data = await command("tesla_lock", { read_back: false });
       return data.locked === false ? data.summary || "Verrouillage non confirmé." : "Voiture verrouillée.";
     },
     async chargeToggle() {
@@ -2618,11 +2660,13 @@
     },
     async photoTopDelete() {
       await photoRequest(JSON.stringify({ action: "delete" }), "application/json", true);
+      await keepPhoto(true, null);
       showTopPhoto(null);
       return "Vue de dessus retirée : les dessins reviennent.";
     },
     async photoDelete() {
       await photoRequest(JSON.stringify({ action: "delete" }), "application/json");
+      await keepPhoto(false, null);
       showPhoto(null);
       return "Photo retirée : l'accueil montre de nouveau le dessin.";
     },
@@ -3013,7 +3057,7 @@
       const message = await action(button);
       if (message) {
         toast(`✓ ${message}`);
-        setTimeout(() => refresh(true), 2500);
+        setTimeout(() => refresh(true), 1500);
       }
     } catch (error) {
       toast(error.message, true);
@@ -3031,7 +3075,7 @@
     button.classList.add("busy");
     try {
       toast(`✓ ${await work()}`);
-      setTimeout(() => refresh(true), 2500);
+      setTimeout(() => refresh(true), 1500);
     } catch (error) {
       toast(error.message, true);
     } finally {
@@ -3251,6 +3295,7 @@
   });
   const last = JSON.parse(store.get(LAST_KEY) || "null");
   if (last) render(last.data, `Dernières valeurs connues du ${dateTime(last.at)}`);
+  showKeptPhotos();
   const legacy = store.get(LEGACY_TOKEN_KEY);
   if (legacy) {
     store.set(LEGACY_TOKEN_KEY, null);

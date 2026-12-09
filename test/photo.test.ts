@@ -39,6 +39,14 @@ describe("car photo", () => {
     expect(stored.headers.get("Content-Type")).toBe("image/png");
     expect(stored.headers.get("Cache-Control")).toBe("no-store");
     expect(new Uint8Array(await stored.arrayBuffer())).toEqual(PNG);
+    // The phone's copy is current: nothing is sent again.
+    const version = stored.headers.get("X-Photo-Version") as string;
+    expect(version).toMatch(/^[0-9a-f]{24}$/);
+    const same = await post(JSON.stringify({ have: version }), "application/json");
+    expect(same.status).toBe(204);
+    expect(same.headers.get("X-Photo-Version")).toBe(version);
+    const other = await post(JSON.stringify({ have: "0".repeat(24) }), "application/json");
+    expect(new Uint8Array(await other.arrayBuffer())).toEqual(PNG);
     expect(await (await post(JSON.stringify({ action: "delete" }), "application/json")).json()).toEqual({
       exists: false,
     });

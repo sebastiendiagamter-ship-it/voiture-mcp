@@ -284,12 +284,27 @@ export function toolDefinitions(owner: OwnerStub): ToolDefinition[] {
       name: "tesla_lock",
       description:
         "Lock the car's doors with a signed command. Wakes the car if it is asleep, waits for it to come online, retries, and reads the lock state back; can take a few minutes when the car is asleep. Requires confirm set to true after the user asks. Locking an already locked car is fine. On failure, `reason` says why (for example pairing_required, wake_timeout, still_unlocked). Tesla scope: vehicle_cmds.",
-      inputSchema: z.object({ vehicle_id: vehicleId, confirm, dryRun }).strict(),
+      inputSchema: z
+        .object({
+          vehicle_id: vehicleId,
+          read_back: z
+            .boolean()
+            .optional()
+            .describe(
+              "Default true: after Tesla accepts the lock, read the lock state back (a few seconds more). False answers as soon as the car accepts the command; confirmed is then false.",
+            ),
+          confirm,
+          dryRun,
+        })
+        .strict(),
       annotations: COMMAND,
       scopes: COMMAND_SCOPES,
       handler: (input) =>
         commandGate(owner, "lock", input, "lock the car", async () => {
-          const locked = await owner.lock({ vehicleId: input.vehicle_id as string | undefined });
+          const locked = await owner.lock({
+            vehicleId: input.vehicle_id as string | undefined,
+            readBack: input.read_back !== false,
+          });
           if (!locked.ok) return failure(locked.error);
           const { detail, confirmed } = locked.data;
           let summary =
@@ -298,7 +313,9 @@ export function toolDefinitions(owner: OwnerStub): ToolDefinition[] {
               : detail === "locked_after_wake"
                 ? "The car woke up and is now locked."
                 : "The car is locked.";
-          if (!confirmed) summary += " Tesla accepted the command, but the car's lock state could not be read back.";
+          if (!confirmed && input.read_back !== false) {
+            summary += " Tesla accepted the command, but the car's lock state could not be read back.";
+          }
           return result({
             summary,
             locked: true,

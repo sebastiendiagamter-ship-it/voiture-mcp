@@ -40,10 +40,12 @@ export async function handlePhoto(request: Request, env: Env): Promise<Response>
   const body = await readBoundedBody(request, MAX_JSON_BYTES);
   if (body === null) return Response.json({ error: "too_large" }, { status: 413 });
   let action = "";
+  let have = "";
   if (body.byteLength > 0) {
     try {
-      const parsed = JSON.parse(new TextDecoder().decode(body)) as { action?: unknown };
+      const parsed = JSON.parse(new TextDecoder().decode(body)) as { action?: unknown; have?: unknown };
       action = typeof parsed?.action === "string" ? parsed.action : "";
+      have = typeof parsed?.have === "string" ? parsed.have : "";
     } catch {
       return Response.json({ error: "bad_request" }, { status: 400 });
     }
@@ -56,5 +58,16 @@ export async function handlePhoto(request: Request, env: Env): Promise<Response>
   const stored = await env.OAUTH_KV.getWithMetadata<{ type?: string }>(PHOTO_KEY, "arrayBuffer");
   const type = stored.value ? imageType(new Uint8Array(stored.value)) : null;
   if (!stored.value || !type) return Response.json({ exists: false });
-  return new Response(stored.value, { headers: { "Content-Type": type, "Cache-Control": "no-store" } });
+  // The app keeps the photo on the phone: when its copy is the same, answer
+  // without sending the image again.
+  const version = await photoVersion(stored.value);
+  const headers = { "Cache-Control": "no-store", "X-Photo-Version": version };
+  if (have === version) return new Response(null, { status: 204, headers });
+  return new Response(stored.value, { headers: { ...headers, "Content-Type": type } });
+}
+
+/** A short fingerprint of the photo's bytes. */
+async function photoVersion(bytes: ArrayBuffer): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...digest.slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

@@ -8,13 +8,28 @@ import {
   parseVcsecResult,
   VCSEC_INFORMATION,
 } from "../src/tesla/vcp/protocol";
-import { TeslaVcpCore, VcpError } from "../src/tesla/vcp/session";
+import { type SessionStore, type StoredSession, TeslaVcpCore, VcpError } from "../src/tesla/vcp/session";
 import { FakeTesla, FLEET } from "./helpers/fake-tesla";
 
 const TOKEN = "test-access-token-0123456789";
 
-function coreFor(tesla: FakeTesla, sleeps: number[] = []) {
+function memoryStore(): SessionStore & { kept: Map<number, StoredSession> } {
+  const kept = new Map<number, StoredSession>();
+  return {
+    kept,
+    get: async (domain) => structuredClone(kept.get(domain) ?? null),
+    put: async (domain, session) => {
+      kept.set(domain, structuredClone(session));
+    },
+    delete: async (domain) => {
+      kept.delete(domain);
+    },
+  };
+}
+
+function coreFor(tesla: FakeTesla, sleeps: number[] = [], sessionStore?: SessionStore) {
   return new TeslaVcpCore({
+    ...(sessionStore ? { sessionStore } : {}),
     fleetBaseUrl: FLEET,
     privateKeyPkcs8Base64: env.TESLA_COMMAND_PRIVATE_KEY_PKCS8_B64 as string,
     publicKeyPem: env.TESLA_PUBLIC_KEY_PEM,
@@ -47,6 +62,40 @@ describe("VCSEC session against a simulated vehicle", () => {
     expect(tesla.car.commands).toBe(2);
     // Bearer token went only to Fleet, on the signed_command path.
     expect(tesla.requests.every((request) => request.authorization === `Bearer ${TOKEN}`)).toBe(true);
+  });
+
+  it("keeps the session for the next instance, with no secret in storage", async () => {
+    const tesla = new FakeTesla();
+    const store = memoryStore();
+    await coreFor(tesla, [], store).command({ vin: tesla.vin, accessToken: TOKEN, command: "door_lock" });
+    expect(tesla.car.handshakes).toBe(1);
+    const [kept] = [...store.kept.values()];
+    expect(Object.keys(kept ?? {}).sort()).toEqual(
+      ["counter", "createdAtMs", "epoch", "timeZeroMs", "vehiclePublicKey", "vin"].sort(),
+    );
+    // A new instance (the Durable Object woke up again) signs at once.
+    const next = coreFor(tesla, [], store);
+    await next.command({ vin: tesla.vin, accessToken: TOKEN, command: "door_unlock" });
+    await next.command({ vin: tesla.vin, accessToken: TOKEN, command: "door_lock" });
+    expect(tesla.car.handshakes).toBe(1);
+    expect(tesla.car.commands).toBe(3);
+    expect(tesla.car.locked).toBe(true);
+    expect([...store.kept.values()][0]?.counter).toBe((kept?.counter ?? 0) + 2);
+  });
+
+  it("drops a kept session the car no longer accepts and makes a new one", async () => {
+    const tesla = new FakeTesla();
+    const store = memoryStore();
+    await coreFor(tesla, [], store).command({ vin: tesla.vin, accessToken: TOKEN, command: "door_lock" });
+    for (const session of store.kept.values()) session.epoch = new Array(16).fill(7);
+    await coreFor(tesla, [], store).command({ vin: tesla.vin, accessToken: TOKEN, command: "door_unlock" });
+    expect(tesla.car.handshakes).toBe(2);
+    expect(tesla.car.locked).toBe(false);
+    expect([...store.kept.values()][0]?.epoch).not.toEqual(new Array(16).fill(7));
+    // A session kept for another car is never used.
+    for (const session of store.kept.values()) session.vin = "5YJ3E1EA7KF000000";
+    await coreFor(tesla, [], store).command({ vin: tesla.vin, accessToken: TOKEN, command: "door_lock" });
+    expect(tesla.car.handshakes).toBe(3);
   });
 
   it("authenticates and decrypts an AES-GCM encrypted VCSEC reply", async () => {

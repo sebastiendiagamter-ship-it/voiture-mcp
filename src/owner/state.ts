@@ -30,6 +30,9 @@ const TOKEN_TIMEOUT_MS = 15_000;
 const MAX_TOKEN_BODY_BYTES = 32_768;
 const AUDIT_KEEP_ROWS = 1000;
 const VEHICLE_CACHE_MS = 5 * 60_000;
+// Ids and VINs do not change: a command can resolve its car from the list
+// kept in storage, so a request after the object went idle skips a Fleet call.
+const VEHICLE_IDENTITY_MS = 24 * 60 * 60_000;
 const ID_PATTERN = /^\d{1,20}$/;
 /** Anyone can open /login: pending sign-ins beyond this many drop the oldest. */
 const MAX_PENDING_SIGN_INS = 100;
@@ -479,16 +482,54 @@ export class OwnerState extends DurableObject<Env> {
     }
     const vehicles = await this.withToken((token) => this.fleet().listVehicles(token));
     this.vehicleCache = { at: this.clock(), vehicles };
+    this.kvSet(
+      "vehicle_ids",
+      JSON.stringify({
+        at: this.clock(),
+        vehicles: vehicles.map(({ id, vin, displayName }) => ({ id, vin, displayName })),
+      }),
+    );
     return vehicles;
+  }
+
+  /** The cars to resolve a command against: the live cache, else the ids kept
+   * in storage (at most a day old), else a fresh list. Only id, VIN, and name
+   * are used, never the stored online state. */
+  private async vehicleIds(): Promise<{ vehicles: VehicleSummary[]; fresh: boolean }> {
+    if (this.vehicleCache && this.clock() - this.vehicleCache.at < VEHICLE_CACHE_MS) {
+      return { vehicles: this.vehicleCache.vehicles, fresh: false };
+    }
+    const stored = this.kvGet("vehicle_ids");
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored) as { at: number; vehicles: Omit<VehicleSummary, "state">[] };
+        if (this.clock() - parsed.at < VEHICLE_IDENTITY_MS && parsed.vehicles.length) {
+          return { vehicles: parsed.vehicles.map((vehicle) => ({ ...vehicle, state: "unknown" })), fresh: false };
+        }
+      } catch {
+        this.kvDelete("vehicle_ids");
+      }
+    }
+    return { vehicles: await this.vehicles(true), fresh: true };
   }
 
   /** An explicit vehicle (id or VIN) wins; then DEFAULT_VIN (also an id or
    * VIN); then the account's only vehicle. Every choice must be on the
    * account, and an ambiguous request names the vehicles to choose from. */
   private async resolveVehicle(vehicleId: string | undefined): Promise<VehicleSummary> {
+    const known = await this.vehicleIds();
+    try {
+      return this.pickVehicle(vehicleId, known.vehicles);
+    } catch (error) {
+      // A kept list can miss a car added since: check against a fresh one.
+      if (known.fresh || !(error instanceof OwnerError)) throw error;
+      return this.pickVehicle(vehicleId, await this.vehicles(true));
+    }
+  }
+
+  private pickVehicle(vehicleId: string | undefined, vehicles: VehicleSummary[]): VehicleSummary {
     const explicit = vehicleId?.trim() || undefined;
     const configured = this.env.DEFAULT_VIN?.trim() || undefined;
-    const vehicles = await this.vehicles();
     const choices = () =>
       vehicles
         .map((vehicle) => `${vehicle.displayName ?? "unnamed"} (id ${vehicle.id}, VIN ${vehicle.vin})`)
@@ -643,11 +684,11 @@ export class OwnerState extends DurableObject<Env> {
 
   /** Lock the car: wake it if needed, poll until online, retry, and read the
    * lock state back. The same policy serves every caller. */
-  async lock(input: { vehicleId?: string }): Promise<OwnerResult<LockSuccess>> {
-    return this.inLane(() => this.lockFlow(input.vehicleId));
+  async lock(input: { vehicleId?: string; readBack?: boolean }): Promise<OwnerResult<LockSuccess>> {
+    return this.inLane(() => this.lockFlow(input.vehicleId, input.readBack !== false));
   }
 
-  private async lockFlow(vehicleId: string | undefined): Promise<OwnerResult<LockSuccess>> {
+  private async lockFlow(vehicleId: string | undefined, readBack: boolean): Promise<OwnerResult<LockSuccess>> {
     let resolvedId: string | null = auditableVehicleId(vehicleId);
     try {
       const vehicle = await this.resolveVehicle(vehicleId);
@@ -697,7 +738,7 @@ export class OwnerState extends DurableObject<Env> {
           now: () => this.clock(),
         },
         LOCK_POLICY,
-        { confirmLocked: true },
+        { confirmLocked: readBack },
       );
       const detail = `${outcome.ok ? outcome.detail : `${outcome.code} ${outcome.detail}`} attempts=${outcome.attempts}${outcome.woke ? " woke" : ""}${outcome.ok && outcome.confirmed ? " confirmed" : ""}`;
       this.audit({
@@ -1062,6 +1103,7 @@ export class OwnerState extends DurableObject<Env> {
     await this.storeTokens(issued, null);
     this.kvDelete("auth_state");
     this.vehicleCache = null;
+    this.kvDelete("vehicle_ids");
     this.siteCache = null;
     this.audit({
       source: "system",
