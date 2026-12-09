@@ -1249,12 +1249,35 @@
     setTimeout(ready, 900);
     // A sideways swipe never moves the page: only vertical scrolling is let
     // through, except on the map and the sliders, which need sideways moves.
+    // On a menu page, a swipe from left to right follows the finger and goes
+    // back to the previous screen, like the iPhone's own back gesture.
     let touchStart = null;
+    let swipe = null;
+    const swipeView = () => {
+      const view = document.querySelector(".view.show");
+      return view && view.id !== "v-home" && !$("lockscreen").classList.contains("open") ? view : null;
+    };
+    const endSwipe = (back) => {
+      if (!swipe) return;
+      const { view } = swipe;
+      swipe = null;
+      view.style.transition = "transform .18s ease-out, opacity .18s ease-out";
+      view.style.transform = back ? "translateX(100%)" : "";
+      view.style.opacity = back ? "0" : "";
+      setTimeout(() => {
+        view.style.transition = "";
+        view.style.transform = "";
+        view.style.opacity = "";
+        if (back) $("back").click();
+      }, back ? 170 : 190);
+    };
     document.addEventListener(
       "touchstart",
       (event) => {
         const t = event.touches[0];
-        touchStart = event.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+        const free = !(event.target.closest && event.target.closest('#map,input[type="range"]'));
+        touchStart = event.touches.length === 1 ? { x: t.clientX, y: t.clientY, free } : null;
+        swipe = null;
       },
       { passive: true },
     );
@@ -1263,14 +1286,34 @@
       (event) => {
         if (event.touches.length > 1) {
           if (!event.target.closest || !event.target.closest("#map")) event.preventDefault();
+          endSwipe(false);
           return;
         }
-        if (!touchStart || (event.target.closest && event.target.closest('#map,input[type="range"]'))) return;
+        if (!touchStart || !touchStart.free) return;
         const t = event.touches[0];
-        if (Math.abs(t.clientX - touchStart.x) > Math.abs(t.clientY - touchStart.y)) event.preventDefault();
+        const dx = t.clientX - touchStart.x;
+        const dy = t.clientY - touchStart.y;
+        if (!swipe && Math.abs(dx) <= Math.abs(dy)) return;
+        event.preventDefault();
+        if (!swipe && dx > 8) {
+          const view = swipeView();
+          if (view) swipe = { view, dx: 0 };
+        }
+        if (swipe) {
+          swipe.dx = Math.max(0, dx);
+          swipe.view.style.transition = "none";
+          swipe.view.style.transform = `translateX(${swipe.dx}px)`;
+          swipe.view.style.opacity = String(Math.max(0.35, 1 - swipe.dx / window.innerWidth));
+        }
       },
       { passive: false },
     );
+    const release = () => {
+      touchStart = null;
+      if (swipe) endSwipe(swipe.dx > Math.min(110, window.innerWidth * 0.28));
+    };
+    document.addEventListener("touchend", release, { passive: true });
+    document.addEventListener("touchcancel", () => endSwipe(false), { passive: true });
     for (const type of ["gesturestart", "gesturechange"]) {
       document.addEventListener(type, (event) => {
         if (!event.target.closest || !event.target.closest("#map")) event.preventDefault();
