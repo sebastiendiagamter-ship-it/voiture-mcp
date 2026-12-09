@@ -2779,6 +2779,65 @@
       // older Safari: follows the ring switch
     }
   }
+  // iPhone mutes spoken answers when the ring switch is on silent, unless a
+  // media element is playing: a silent, looping sound plays while the app
+  // speaks. It must first be started during a tap (see unlockSound).
+  const silence = (() => {
+    try {
+      const rate = 8000;
+      const bytes = new Uint8Array(44 + rate);
+      const view = new DataView(bytes.buffer);
+      const ascii = (at, text) => {
+        for (let i = 0; i < text.length; i++) bytes[at + i] = text.charCodeAt(i);
+      };
+      ascii(0, "RIFF");
+      view.setUint32(4, 36 + rate, true);
+      ascii(8, "WAVE");
+      ascii(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, rate, true);
+      view.setUint32(28, rate, true);
+      view.setUint16(32, 1, true);
+      view.setUint16(34, 8, true);
+      ascii(36, "data");
+      view.setUint32(40, rate, true);
+      bytes.fill(128, 44);
+      const audio = new Audio(URL.createObjectURL(new Blob([bytes], { type: "audio/wav" })));
+      audio.loop = true;
+      audio.playsInline = true;
+      audio.setAttribute("playsinline", "");
+      return audio;
+    } catch {
+      return null;
+    }
+  })();
+  let soundUnlocked = false;
+  /** Runs during a tap: lets the app speak and play sound later on. */
+  function unlockSound() {
+    primeSpeech();
+    wakeEars();
+    if (soundUnlocked || !silence) return;
+    soundUnlocked = true;
+    silence
+      .play()
+      .then(() => silence.pause())
+      .catch(() => {
+        soundUnlocked = false;
+      });
+  }
+  for (const type of ["touchend", "click"]) document.addEventListener(type, unlockSound, { capture: true, passive: true });
+  function soundOn(on) {
+    if (!silence || !soundUnlocked) return;
+    try {
+      if (on) silence.play().catch(() => {});
+      else silence.pause();
+    } catch {
+      // sound stays as the phone decides
+    }
+  }
+
   function speak(text) {
     try {
       if (!window.speechSynthesis || !(voice.quick || $("voice").classList.contains("open"))) return;
@@ -2791,6 +2850,7 @@
       voice.spoken = new Promise((resolve) => {
         const done = () => {
           clearTimeout(guard);
+          soundOn(false);
           audioSession("auto");
           setTimeout(resolve, 250);
         };
@@ -2799,6 +2859,7 @@
         utterance.onerror = done;
       });
       audioSession("playback");
+      soundOn(true);
       // Right after listening, the microphone still holds the audio: wait a beat.
       setTimeout(() => window.speechSynthesis.speak(utterance), voice.listening ? 350 : 120);
     } catch {

@@ -75,6 +75,8 @@ describe("/app", () => {
       expect((await SELF.fetch(`${BASE}/app/fonts/${name}`)).status).toBe(404);
     }
     expect(APP_CSP).toContain("font-src 'self'");
+    // The silent sound that keeps answers audible in silent mode is a blob.
+    expect(APP_CSP).toContain("media-src blob:");
   });
 
   it("keeps the default policy and 404 for other paths and methods", async () => {
