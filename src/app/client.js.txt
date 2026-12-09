@@ -1933,13 +1933,16 @@
       const px = carLeft + port[0] * carW;
       const py = carTop + port[1] * carH;
       const ground = carTop + carH;
+      // Down from the port to the floor just behind the rear wheel, then lying
+      // flat on the floor, a little nearer the viewer, out past the left edge.
       const cable = [
         `M${px + 3} ${py + 2}`,
-        `C${px + 11} ${py + 10} ${px + 9} ${ground - 26} ${px - 6} ${ground + 3}`,
-        `C${px - 22} ${ground + 24} ${sceneW * 0.62} ${ground + 18} ${sceneW * 0.42} ${ground + 30}`,
-        `S${sceneW * 0.24} ${ground + 38} ${sceneW * 0.16} ${Math.min(sceneH - 4, ground + 40)}`,
+        `C${px + 11} ${py + 10} ${px + 9} ${ground - 24} ${px - 4} ${ground + 3}`,
+        `C${px - 16} ${ground + 9} ${sceneW * 0.74} ${ground + 12} ${sceneW * 0.52} ${ground + 15}`,
+        `S${sceneW * 0.14} ${ground + 21} -14 ${ground + 23}`,
       ].join(" ");
       $("cable-line").setAttribute("d", cable);
+      $("cable-shadow").setAttribute("d", cable);
       $("cable-flow").setAttribute("d", cable);
       $("cable-plug").setAttribute("d", `M${px} ${py} L${px + 5} ${py + 3}`);
     }
