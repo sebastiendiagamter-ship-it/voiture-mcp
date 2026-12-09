@@ -2338,6 +2338,11 @@
   function listenOnOpen() {
     return store.get(LISTEN_KEY) !== "off";
   }
+  $("voice-test").addEventListener("click", () => {
+    if (!silence) return toast("Voix : lecteur de son indisponible.", true);
+    speakAloud(`Bonjour ${DRIVER}, je suis KIT. Vous m'entendez ?`, true);
+    voice.spoken.then(() => always.on && startEars());
+  });
   $("listen-switch").addEventListener("click", () => {
     store.set(LISTEN_KEY, listenOnOpen() ? "off" : "on");
     setSwitch("listen", listenOnOpen());
@@ -2830,8 +2835,9 @@
   }
   for (const type of ["touchend", "click"]) document.addEventListener(type, unlockSound, { capture: true, passive: true });
   let speakTurn = 0;
-  /** Plays the answer made by /app/speak; voice.spoken settles once it is over. */
-  function speakAloud(text) {
+  /** Plays the answer made by /app/speak; voice.spoken settles once it is
+   * over. Anything that keeps it silent is shown, so it can be fixed. */
+  function speakAloud(text, report = false) {
     const turn = ++speakTurn;
     voice.spoken = (async () => {
       try {
@@ -2843,25 +2849,43 @@
           headers,
           body: JSON.stringify({ text: text.slice(0, 400) }),
         });
-        if (!response.ok || turn !== speakTurn) return;
-        const url = URL.createObjectURL(await response.blob());
+        if (!response.ok) {
+          toast(`Voix : le serveur a répondu ${response.status}.`, true);
+          return;
+        }
+        if (turn !== speakTurn) return;
+        const sound = await response.blob();
+        const url = URL.createObjectURL(sound);
+        // Free the sound path the microphone held, then play.
+        stopEars();
+        try {
+          if (ears.ctx && ears.ctx.state === "running") await ears.ctx.suspend();
+        } catch {
+          // keeps running
+        }
         audioSession("playback");
-        await new Promise((resolve) => {
-          const finish = () => {
+        const outcome = await new Promise((resolve) => {
+          const finish = (result) => {
             clearTimeout(guard);
             silence.onended = silence.onerror = null;
-            resolve();
+            resolve(result);
           };
-          const guard = setTimeout(finish, 4000 + text.length * 120);
-          silence.onended = finish;
-          silence.onerror = finish;
+          const guard = setTimeout(() => finish("timeout"), 4000 + text.length * 120);
+          silence.onended = () => finish("ok");
+          silence.onerror = () => finish("unreadable");
           silence.loop = false;
+          silence.muted = false;
+          silence.volume = 1;
           silence.src = url;
-          silence.play().catch(finish);
+          silence.play().catch((error) => finish(`refused:${error?.name || "?"}`));
         });
         URL.revokeObjectURL(url);
-      } catch {
-        // The answer stays on screen.
+        if (outcome === "unreadable") toast(`Voix : son illisible (${sound.type || "?"}, ${sound.size} o).`, true);
+        else if (outcome.startsWith("refused")) toast(`Voix : l'iPhone a refusé de jouer le son (${outcome.slice(8)}).`, true);
+        else if (outcome === "timeout") toast("Voix : le son n'a pas fini de jouer.", true);
+        else if (report) toast(`✓ Voix jouée (${Math.round(silence.duration * 10) / 10} s, ${Math.round(sound.size / 1024)} ko).`);
+      } catch (error) {
+        toast(`Voix : ${error?.message || "erreur"}.`, true);
       } finally {
         if (turn === speakTurn) audioSession("auto");
       }
