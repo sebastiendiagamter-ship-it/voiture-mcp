@@ -387,22 +387,7 @@
     $("m-controls").textContent = shut.join(" · ") || "Ouvrants, verrou, klaxon";
     $("m-controls").classList.toggle("warn", v.locked === false || Boolean(v.ft || v.rt) || windowsOpen);
 
-    // Localisation
-    renderMap(g);
-    $("m-location").textContent = num(g.latitude)
-      ? num(g.speed) && g.speed > 0
-        ? `En route · ${Math.round(g.speed * 1.609344)} km/h`
-        : "En stationnement"
-      : "Carte, trajet du jour, retour maison";
-
-    // Plus
-    if (num(g.latitude) && num(g.longitude)) {
-      $("loc-desc").textContent = `${g.latitude.toFixed(5)}, ${g.longitude.toFixed(5)}`;
-      $("loc-time").textContent = num(g.gps_as_of) ? `Position du ${dateTime(g.gps_as_of * 1000)}` : "";
-      $("loc-link").href = `https://maps.apple.com/?ll=${g.latitude},${g.longitude}&q=${encodeURIComponent("Ma voiture")}`;
-    } else if ($("loc-desc").textContent === "—") {
-      $("loc-desc").textContent = "Disponible quand la voiture est réveillée";
-    }
+    renderLocation(g);
     for (const t of TIRES) {
       const pressure = v[`tpms_pressure_${t}`];
       const node = $(`tp-${t}`);
@@ -442,6 +427,74 @@
     $("upd-note").hidden = !canInstall;
     $("upd-cancel").hidden = upd.status !== "scheduled";
     $("upd-desc").style.marginBottom = canInstall ? "8px" : "0";
+  }
+
+  /** The car moving: in gear, or rolling. */
+  function driving(g) {
+    return Boolean((g.shift_state && g.shift_state !== "P") || (num(g.speed) && g.speed > 0));
+  }
+  /** Localisation: the map, the position under it and the home page line.
+   * glide: the arrow slides to the new place (live updates while driving). */
+  function renderLocation(g, glide = false) {
+    renderMap(g, glide);
+    const moving = driving(g);
+    const kmh = num(g.speed) ? Math.round(g.speed * 1.609344) : 0;
+    $("m-location").textContent = num(g.latitude)
+      ? moving
+        ? `En route · ${kmh} km/h`
+        : "En stationnement"
+      : "Carte, trajet du jour, retour maison";
+    if (num(g.latitude) && num(g.longitude)) {
+      $("loc-desc").textContent = `${g.latitude.toFixed(5)}, ${g.longitude.toFixed(5)}`;
+      const at = num(g.gps_as_of) ? new Date(g.gps_as_of * 1000) : null;
+      $("loc-time").textContent = !at
+        ? ""
+        : moving
+          ? `En route · ${kmh} km/h · ${at.toLocaleTimeString("fr-FR")}`
+          : `Position du ${dateTime(at.getTime())}`;
+      $("loc-link").href = `https://maps.apple.com/?ll=${g.latitude},${g.longitude}&q=${encodeURIComponent("Ma voiture")}`;
+    } else if ($("loc-desc").textContent === "—") {
+      $("loc-desc").textContent = "Disponible quand la voiture est réveillée";
+    }
+  }
+
+  // ------------------------------------------------ position en direct
+  // While Localisation is on screen, the car's position is read again on its
+  // own: every 5 seconds while it drives, every minute while it is parked.
+  // Never wakes the car: asleep, it is only asked again a minute later.
+  const liveLoc = { timer: 0, busy: false };
+  function liveOn() {
+    return (
+      $("v-location").classList.contains("show") &&
+      document.visibilityState === "visible" &&
+      !!unlock.token &&
+      !$("lockscreen").classList.contains("open")
+    );
+  }
+  function scheduleLive(ms) {
+    clearTimeout(liveLoc.timer);
+    if (liveOn()) liveLoc.timer = setTimeout(liveTick, ms);
+  }
+  async function liveTick() {
+    if (!liveOn() || liveLoc.busy) return;
+    liveLoc.busy = true;
+    let next = 60_000;
+    try {
+      const res = await callTool("tesla_vehicle_data", { endpoints: ["location_data"] });
+      if (res.ok) {
+        const g = (res.data.data || {}).drive_state || {};
+        if (num(g.latitude) && num(g.longitude)) {
+          if (d) d.drive_state = { ...(d.drive_state || {}), ...g };
+          renderLocation(g, true);
+          if (driving(g)) next = 5000;
+        }
+      }
+    } catch {
+      // no network: tried again later
+    } finally {
+      liveLoc.busy = false;
+    }
+    scheduleLive(next);
   }
 
   async function refresh(quiet = false) {
@@ -654,6 +707,7 @@
     });
     loadAgenda(false);
     loadPhoto();
+    if ($("v-location").classList.contains("show")) scheduleLive(3000);
     // Listen for « KIT … » commands for as long as the app is open (Réglages
     // can turn this off). A dictation the phone refuses just stays quiet.
     setTimeout(startAlways, 350);
@@ -1646,15 +1700,32 @@
   function paintMap() {
     if (!mapFrame) mapFrame = requestAnimationFrame(drawMap);
   }
-  function renderMap(g) {
+  function renderMap(g, glide = false) {
     const has = num(g.latitude) && num(g.longitude);
     $("map-empty").hidden = has;
+    cancelAnimationFrame(glideFrame);
     if (has) {
-      map.car = toWorld(g.latitude, g.longitude);
+      const to = toWorld(g.latitude, g.longitude);
       map.heading = num(g.heading) ? g.heading : 0;
+      // Live, the arrow (and the map following it) slides over the 5 seconds
+      // to the next reading instead of jumping.
+      if (glide && map.car && map.drawn) return glideCar(map.car, to, 4500);
+      map.car = to;
       if (map.follow || !map.drawn) centerOnCar();
     }
     paintMap();
+  }
+  let glideFrame = 0;
+  function glideCar(from, to, ms) {
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / ms);
+      map.car = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+      if (map.follow) centerOnCar();
+      drawMap();
+      if (t < 1) glideFrame = requestAnimationFrame(step);
+    };
+    glideFrame = requestAnimationFrame(step);
   }
   // Zoom by `delta` levels around the point (px, py) of the map box.
   function zoomAt(delta, px, py) {
@@ -4655,10 +4726,12 @@
       view.classList.toggle("slide", shown && page !== "home");
     }
     disarm();
+    if (page !== "location") clearTimeout(liveLoc.timer);
     window.scrollTo(0, 0);
     if (page === "controls") fitControls();
     if (page === "location") {
       layoutLocation(true);
+      scheduleLive(driving((d && d.drive_state) || {}) ? 0 : 3000);
       loadHome();
       loadAgenda(false);
       renderRecents();
@@ -4717,6 +4790,7 @@
     if (document.visibilityState === "hidden") {
       hiddenAt = Date.now();
       stopAlways();
+      clearTimeout(liveLoc.timer);
       return;
     }
     if (!unlock.token || $("lockscreen").classList.contains("open")) {
@@ -4727,7 +4801,10 @@
     else {
       refresh(true);
       startAlways();
-      if ($("v-location").classList.contains("show")) loadAgenda(false);
+      if ($("v-location").classList.contains("show")) {
+        loadAgenda(false);
+        scheduleLive(3000);
+      }
     }
   });
   // The header mic listens right away on the current page; the bubble's
