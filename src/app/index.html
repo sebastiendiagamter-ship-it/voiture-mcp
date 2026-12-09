@@ -99,9 +99,8 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .car-shadow{position:absolute;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.9),rgba(0,0,0,.6) 45%,rgba(0,0,0,0))}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 label.btn{display:block;cursor:pointer}
-.tpms{position:absolute;right:16px;bottom:6%;width:52px;height:48px;display:grid;place-items:center;color:var(--amber);filter:drop-shadow(0 0 8px rgba(255,176,32,.6))}
+.tpms{position:relative;margin-left:auto;width:38px;height:38px;display:grid;place-items:center;border-radius:12px;color:var(--amber);background:rgba(255,176,32,.08);border:1px solid rgba(255,176,32,.25);padding:0;filter:drop-shadow(0 0 6px rgba(255,176,32,.45))}
 .tpms[hidden]{display:none}
-.scene.plugged .tpms{bottom:auto;top:0}
 .scene-batt{position:absolute;left:20px;bottom:4%;display:flex;align-items:center;gap:8px}
 .scene-batt .bolt{width:30px;height:30px;border-radius:50%;border:1px solid var(--accent);display:grid;place-items:center;background:var(--bg)}
 .scene-batt strong{font-size:40px;font-weight:300;line-height:1}
@@ -372,7 +371,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 
 <section class="view show" id="v-home">
   <div class="hb" id="hb" aria-live="polite">
-    <div class="hb-top"><span class="hb-cell"><i class="hb-fill" id="hb-fill"></i></span><b class="hb-pct" id="home-batt">-- %</b><svg class="hb-bolt" id="hb-bolt" hidden width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></div>
+    <div class="hb-top"><span class="hb-cell"><i class="hb-fill" id="hb-fill"></i></span><b class="hb-pct" id="home-batt">-- %</b><svg class="hb-bolt" id="hb-bolt" hidden width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><button type="button" class="tpms" id="tpms" hidden aria-label="Pression des pneus basse : voir Véhicule"><svg width="26" height="23" viewBox="0 0 48 42" aria-hidden="true"><path fill="currentColor" d="M10 2h6v8c-8 7-11 14-10 21 1 4 3 7 6 10H8C3 35 1 29 2 23c1-7 3-11 8-15zM38 2h-6v8c8 7 11 14 10 21-1 4-3 7-6 10h4c5-6 7-12 6-18-1-7-3-11-8-15z"/><path fill="currentColor" d="M8 38h32v3h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2H8z"/><path fill="currentColor" d="M21.6 8h4.8l-1 17h-2.8zM24 28.5a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z"/></svg></button></div>
     <p class="hb-sub" id="hb-sub">—</p>
   </div>
   <div class="scene">
@@ -399,7 +398,6 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <img id="carphoto" class="car-photo" alt="" hidden>
     <svg class="cable" id="cable" viewBox="0 0 390 202" preserveAspectRatio="none" hidden aria-hidden="true"><path class="cable-line" id="cable-line" d=""/><path class="cable-flow" id="cable-flow" d=""/><path class="cable-plug" id="cable-plug" d=""/></svg>
     <div class="scanner" id="scanner" hidden aria-hidden="true"><i class="sc1"></i><i class="sc2"></i><i class="sc3"></i></div>
-    <button type="button" class="tpms" id="tpms" hidden aria-label="Pression des pneus basse : voir Véhicule"><svg width="34" height="30" viewBox="0 0 48 42" aria-hidden="true"><path fill="currentColor" d="M10 2h6v8c-8 7-11 14-10 21 1 4 3 7 6 10H8C3 35 1 29 2 23c1-7 3-11 8-15zM38 2h-6v8c8 7 11 14 10 21-1 4-3 7-6 10h4c5-6 7-12 6-18-1-7-3-11-8-15z"/><path fill="currentColor" d="M8 38h32v3h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2H8z"/><path fill="currentColor" d="M21.6 8h4.8l-1 17h-2.8zM24 28.5a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z"/></svg></button>
   </div>
   <div class="qrow">
     <button type="button" class="q" data-run="sentryToggle" data-tile="sentry" aria-label="Mode Sentinelle"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" fill="currentColor"/></svg></button>
