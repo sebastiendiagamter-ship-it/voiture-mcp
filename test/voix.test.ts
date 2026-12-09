@@ -42,3 +42,13 @@ describe("the built-in voice's model", () => {
     expect([401, 403]).toContain(response.status);
   });
 });
+
+describe("the app's requests for the voice", () => {
+  it("carry the app's own header, without which /app/ refuses cookie requests", async () => {
+    const script = (await import("../src/app/client.js.txt")).default as string;
+    for (const target of ["PIPER.model", "PIPER.config"]) {
+      const call = script.slice(script.indexOf(`fetch(${target},`), script.indexOf(`fetch(${target},`) + 120);
+      expect(call).toContain('"X-Voiture-App": "1"');
+    }
+  });
+});

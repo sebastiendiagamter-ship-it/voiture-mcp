@@ -3121,7 +3121,8 @@
     const cache = await caches.open(PIPER.cache);
     const kept = await cache.match(PIPER.model);
     if (kept) return kept.arrayBuffer();
-    const response = await fetch(PIPER.model, { credentials: "same-origin" });
+    // The app's own header: /app/ routes refuse cookie requests without it.
+    const response = await fetch(PIPER.model, { credentials: "same-origin", headers: { "X-Voiture-App": "1" } });
     if (!response.ok || !response.body) throw new Error(`modèle indisponible (${response.status})`);
     const total = Number(response.headers.get("Content-Length")) || 64_000_000;
     const reader = response.body.getReader();
@@ -3150,7 +3151,7 @@
       ort.env.wasm.numThreads = 1;
       const [model, config, data] = await Promise.all([
         piperModel(progress),
-        fetch(PIPER.config, { credentials: "same-origin" }).then((r) => {
+        fetch(PIPER.config, { credentials: "same-origin", headers: { "X-Voiture-App": "1" } }).then((r) => {
           if (!r.ok) throw new Error(`réglages de la voix indisponibles (${r.status})`);
           return r.json();
         }),
