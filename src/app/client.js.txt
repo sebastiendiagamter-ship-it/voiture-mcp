@@ -1904,7 +1904,41 @@
     shadow.style.left = `${(((sceneW - shadowW) / 2 / sceneW) * 100).toFixed(2)}%`;
     shadow.style.top = `${(((bottom - shadowH * 0.62) / sceneH) * 100).toFixed(2)}%`;
     shadow.hidden = false;
+    placeScanner(left, top, imgW, imgH, sceneW, sceneH);
   }
+
+  // The red LED scanner sits in the lower front grille of the photo (a
+  // three-quarter front view with the nose on the left), along its slant.
+  const SCANNER_KEY = "voiture.scanner";
+  const SCANNER_FROM = [0.016, 0.724];
+  const SCANNER_TO = [0.146, 0.772];
+  function placeScanner(left, top, imgW, imgH, sceneW, sceneH) {
+    const bar = $("scanner");
+    const x1 = left + SCANNER_FROM[0] * imgW;
+    const y1 = top + SCANNER_FROM[1] * imgH;
+    const x2 = left + SCANNER_TO[0] * imgW;
+    const y2 = top + SCANNER_TO[1] * imgH;
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    const height = Math.max(2.2, imgH * 0.026);
+    bar.style.left = `${((x1 / sceneW) * 100).toFixed(2)}%`;
+    bar.style.top = `${(((y1 - height / 2) / sceneH) * 100).toFixed(2)}%`;
+    bar.style.width = `${((length / sceneW) * 100).toFixed(2)}%`;
+    bar.style.height = `${((height / sceneH) * 100).toFixed(2)}%`;
+    bar.style.transform = `rotate(${((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI).toFixed(1)}deg)`;
+    showScanner();
+  }
+  function scannerOn() {
+    return store.get(SCANNER_KEY) !== "off";
+  }
+  function showScanner() {
+    $("scanner").hidden = !scannerOn() || $("carphoto").hidden;
+    setSwitch("scanner", scannerOn());
+  }
+  $("scanner-switch").addEventListener("click", () => {
+    store.set(SCANNER_KEY, scannerOn() ? "off" : "on");
+    showScanner();
+  });
+  setSwitch("scanner", scannerOn());
 
   $("carphoto").addEventListener("load", () => placePhoto($("carphoto")));
 
@@ -1918,6 +1952,7 @@
     $("carsvg").style.display = blob ? "none" : "";
     $("svgshadow").style.display = blob ? "none" : "";
     if (!blob) $("carshadow").hidden = true;
+    if (!blob) $("scanner").hidden = true;
     $("photo-box").classList.toggle("on", Boolean(blob));
     $("photo-desc").textContent = blob
       ? "Votre photo s'affiche sur l'accueil."
@@ -2094,13 +2129,45 @@
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const voice = { rec: null, listening: false, heard: "" };
 
+  // The app answers out loud in French. iPhone only lets a page speak after
+  // it spoke once during a tap, so the first tap on the mic primes it.
+  let frenchVoice = null;
+  function pickVoice() {
+    const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    const french = voices.filter((v) => /^fr(-|_|$)/i.test(v.lang));
+    frenchVoice =
+      french.find((v) => /fr.FR/i.test(v.lang) && /premium|enhanced|améliorée/i.test(v.name)) ||
+      french.find((v) => /fr.FR/i.test(v.lang) && /thomas|amélie|amelie|audrey|aurélie/i.test(v.name)) ||
+      french.find((v) => /fr.FR/i.test(v.lang)) ||
+      french[0] ||
+      null;
+  }
+  if (window.speechSynthesis) {
+    pickVoice();
+    window.speechSynthesis.addEventListener?.("voiceschanged", pickVoice);
+  }
+  let speechReady = false;
+  function primeSpeech() {
+    if (speechReady || !window.speechSynthesis) return;
+    try {
+      const silent = new SpeechSynthesisUtterance(" ");
+      silent.volume = 0;
+      window.speechSynthesis.speak(silent);
+      speechReady = true;
+    } catch {
+      // Speech output is a bonus; the text is on screen.
+    }
+  }
   function speak(text) {
     try {
       if (!window.speechSynthesis || !$("voice").classList.contains("open")) return;
       const utterance = new SpeechSynthesisUtterance(text.replace(/^✓\s*/, ""));
       utterance.lang = "fr-FR";
+      if (frenchVoice) utterance.voice = frenchVoice;
+      utterance.rate = 1.05;
       window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
+      // Right after listening, the microphone still holds the audio: wait a beat.
+      setTimeout(() => window.speechSynthesis.speak(utterance), voice.listening ? 350 : 120);
     } catch {
       // Speech output is a bonus; the text is on screen.
     }
@@ -2119,6 +2186,7 @@
   }
 
   function openVoice() {
+    primeSpeech();
     $("voice").classList.add("open");
     $("voice-heard").textContent = "";
     $("voice-confirm").replaceChildren();
@@ -2329,6 +2397,7 @@
   async function runVoice(intent) {
     $("voice-confirm").replaceChildren();
     voiceStatus(`${intent.label}…`);
+    speak(`${intent.label}.`);
     try {
       const message = await VOICE_ACTIONS[intent.action](intent.args || {});
       voiceStatus(`✓ ${message}`);
@@ -3276,13 +3345,17 @@
       toast("Sélectionnez l'adresse puis copiez-la.");
     }
   });
-  $("voice-mic").addEventListener("click", listen);
+  $("voice-mic").addEventListener("click", () => {
+    primeSpeech();
+    listen();
+  });
   $("voice-close").addEventListener("click", closeVoice);
   $("voice").addEventListener("click", (event) => {
     if (event.target === $("voice")) closeVoice();
   });
   $("voice-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    primeSpeech();
     const text = $("voice-text").value.trim();
     if (!text) return;
     $("voice-text").value = "";
