@@ -344,7 +344,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_HOME_PATH && request.method === "POST") return handleAppHome(request, env);
   if (url.pathname === APP_WATCH_PATH && request.method === "POST") return handleAppWatch(request, env);
   if (url.pathname === APP_PHOTO_PATH && request.method === "POST") return handleAppPhoto(request, env);
-  if (url.pathname.startsWith(APP_VOIX_PREFIX) && request.method === "GET") return handleAppVoix(request, env);
+  if (url.pathname.startsWith(APP_VOIX_PREFIX) && request.method === "POST") return handleAppVoix(request, env);
   if (url.pathname === APP_LISTEN_PATH && request.method === "POST") return handleAppListen(request, env);
   if (url.pathname === APP_SPEAK_PATH && request.method === "POST") return handleAppSpeak(request, env);
   if (url.pathname === APP_CHARGES_PATH && request.method === "POST") return handleAppChargesRoute(request, env);

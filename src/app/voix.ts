@@ -3,7 +3,8 @@
 // passed through, so the page loads it from its own origin. The page checks
 // the model's SHA-256 before using it; the static runtime that plays it is
 // under /voix/ (scripts/voice-assets.mjs). Only these two files are served.
-// The caller has already checked the session cookie.
+// The caller has already checked the session cookie (a POST with the app's
+// header, like every /app/ route the page calls).
 
 export const APP_VOIX_PREFIX = "/app/voix/";
 const BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR/tom/medium/";
