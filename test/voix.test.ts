@@ -38,8 +38,14 @@ describe("the built-in voice's model", () => {
 
   it("is behind the app's cookie", async () => {
     const { SELF } = await import("cloudflare:test");
-    const response = await SELF.fetch("https://tesla-mcp.example/app/voix/fr_FR-tom-medium.onnx");
+    const response = await SELF.fetch("https://tesla-mcp.example/app/voix/fr_FR-tom-medium.onnx", { method: "POST" });
     expect([401, 403]).toContain(response.status);
+    // The page's own request gets past the origin check, then needs the cookie.
+    const fromPage = await SELF.fetch("https://tesla-mcp.example/app/voix/fr_FR-tom-medium.onnx", {
+      method: "POST",
+      headers: { Origin: "https://tesla-mcp.example", "X-Voiture-App": "1" },
+    });
+    expect(fromPage.status).toBe(401);
   });
 });
 
@@ -47,8 +53,10 @@ describe("the app's requests for the voice", () => {
   it("carry the app's own header, without which /app/ refuses cookie requests", async () => {
     const script = (await import("../src/app/client.js.txt")).default as string;
     for (const target of ["PIPER.model", "PIPER.config"]) {
-      const call = script.slice(script.indexOf(`fetch(${target},`), script.indexOf(`fetch(${target},`) + 120);
+      const call = script.slice(script.indexOf(`fetch(${target},`), script.indexOf(`fetch(${target},`) + 160);
       expect(call).toContain('"X-Voiture-App": "1"');
+      // A same-origin GET carries no Origin header, which /app/ checks.
+      expect(call).toContain('method: "POST"');
     }
   });
 });
