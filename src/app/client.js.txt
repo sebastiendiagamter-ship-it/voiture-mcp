@@ -2340,7 +2340,16 @@
   }
   $("voice-test").addEventListener("click", () => {
     if (!silence) return toast("Voix : lecteur de son indisponible.", true);
-    speakAloud(`Bonjour ${DRIVER}, je suis KIT. Vous m'entendez ?`, true);
+    const sentence = `Bonjour ${DRIVER}, je suis KIT. Vous m'entendez ?`;
+    if (Date.now() < serverVoiceOffUntil) {
+      // Server voice known to be off: the iPhone's voice, started during the
+      // tap itself, which iPhone allows most readily.
+      stopEars();
+      ++speakTurn;
+      voice.spoken = speakOnDevice(sentence, true).then((result) =>
+        toast(result === "ok" ? "✓ Voix jouée (voix de l'iPhone)." : `Voix de l'iPhone : ${result}.`, result !== "ok"),
+      );
+    } else speakAloud(sentence, true);
     voice.spoken.then(() => always.on && startEars());
   });
   $("listen-switch").addEventListener("click", () => {
@@ -2918,7 +2927,7 @@
     return outcome;
   }
   /** The iPhone's own voice: "ok", or what went wrong. */
-  function speakOnDevice(text) {
+  function speakOnDevice(text, now = false) {
     return new Promise((resolve) => {
       if (!window.speechSynthesis) return resolve("indisponible");
       if (!frenchVoice) pickVoice();
@@ -2940,8 +2949,21 @@
       utterance.onend = () => finish(started ? "ok" : "terminée sans son");
       utterance.onerror = (event) => finish(`erreur ${event?.error || ""}`.trim());
       try {
-        window.speechSynthesis.cancel();
-        setTimeout(() => window.speechSynthesis.speak(utterance), 120);
+        // iPhone leaves its voice paused after the microphone held the sound,
+        // and drops a sentence sent right after cancel(): resume, then wait.
+        const synth = window.speechSynthesis;
+        synth.resume();
+        const busy = synth.speaking || synth.pending;
+        if (busy) synth.cancel();
+        if (now) synth.speak(utterance);
+        else
+          setTimeout(
+            () => {
+              synth.resume();
+              synth.speak(utterance);
+            },
+            busy ? 300 : 60,
+          );
       } catch (error) {
         finish(`erreur ${error?.name || ""}`.trim());
       }
