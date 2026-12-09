@@ -280,8 +280,16 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .map-loc{position:absolute;right:12px;top:170px;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--card2);border:1px solid var(--edge);color:var(--ink);padding:0}
 .map-loc.on{color:var(--accent-ink);border-color:var(--accent)}
 .map-attr{position:absolute;left:6px;top:6px;font-size:10px;color:#9a9497;background:rgba(0,0,0,.5);padding:1px 4px;border-radius:4px;pointer-events:none}
-.loc-sheet{position:relative;margin:-18px -16px 0;padding:18px 16px 8px;background:var(--card);border-top:1px solid var(--line);border-radius:18px 18px 0 0}
-.loc-sheet::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:-8px auto 12px}
+/* Localisation, like Tesla's app: the map fills the page under the header and
+   the sheet lies over it; dragged up it covers the map, its lists then scroll
+   inside it. */
+#v-location.show{position:fixed;left:0;right:0;top:var(--loc-top,120px);bottom:0;max-width:560px;margin:0 auto;overflow:hidden;z-index:1}
+#v-location .map{position:absolute;inset:0;height:auto;min-height:0;margin:0}
+.loc-sheet{position:absolute;left:0;right:0;top:0;bottom:0;z-index:2;padding:0 16px calc(env(safe-area-inset-bottom) + 28px);background:var(--card);border-top:1px solid var(--line);border-radius:18px 18px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.45);overflow:hidden;overscroll-behavior:contain;transform:translateY(100%)}
+.loc-sheet.full{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.loc-sheet.snap{transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.loc-grab{display:block;width:100%;height:26px;padding:0;margin:0 0 4px;border:0;background:none;touch-action:none}
+.loc-grab::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:11px auto}
 .search{display:flex;gap:8px;margin:12px 0}
 .search input{flex:1}
 .loc-tabs{margin-bottom:10px}
@@ -511,7 +519,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <span class="map-attr">© OpenStreetMap</span>
     <div class="site-card" id="site-card" hidden><div class="site-txt"><div class="t" id="site-name">—</div><div class="d" id="site-desc"></div></div><button type="button" class="btn primary site-go" id="site-go" data-run="navTo">Y aller</button><button type="button" class="site-x" id="site-x" aria-label="Fermer">×</button></div>
   </div>
-  <div class="loc-sheet">
+  <div class="loc-sheet" id="loc-sheet">
+    <button type="button" class="loc-grab" id="loc-grab" aria-label="Agrandir ou réduire le panneau"></button>
     <div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div>
     <div class="search"><input type="text" id="dest" placeholder="Naviguer" autocomplete="off" aria-label="Destination"><button type="button" class="btn primary" data-run="sendDest">Envoyer</button></div>
     <div class="seg loc-tabs"><button type="button" class="sel" data-loctab="route">Trajet</button><button type="button" data-loctab="agenda">Agenda</button><button type="button" data-loctab="recent">Récents</button><button type="button" data-loctab="charge">Recharge</button></div>
