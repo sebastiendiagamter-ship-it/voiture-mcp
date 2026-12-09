@@ -651,6 +651,9 @@
     });
     loadAgenda(false);
     loadPhoto();
+    // Listen for a « KIT … » command as soon as the app opens (Réglages can
+    // turn this off). A dictation the phone refuses just stays quiet.
+    if (listenOnOpen()) setTimeout(() => quickVoice(true), 350);
   }
 
   async function unlockWithFaceId() {
@@ -2328,6 +2331,16 @@
 
   // ---------------------------------------------------------------- commande vocale
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const LISTEN_KEY = "voiture.listenOnOpen";
+  function listenOnOpen() {
+    return store.get(LISTEN_KEY) !== "off";
+  }
+  $("listen-switch").addEventListener("click", () => {
+    store.set(LISTEN_KEY, listenOnOpen() ? "off" : "on");
+    setSwitch("listen", listenOnOpen());
+  });
+  setSwitch("listen", listenOnOpen());
+
   // quick: listening from the header mic without leaving the current page;
   // the bubble at the bottom shows what was heard and the answer.
   const voice = { rec: null, listening: false, heard: "", quick: false };
@@ -2349,11 +2362,16 @@
       $("mic").classList.remove("on");
     }, afterMs);
   }
-  function quickVoice() {
+  /** auto: started by the app itself at opening; if the phone refuses or
+   * nothing is said, it closes without a message. */
+  function quickVoice(auto = false) {
+    // Also bound to the mic's click, which passes an event: only true counts.
+    const opening = auto === true;
     primeSpeech();
-    if (!Recognition) return openVoice();
+    if (!Recognition) return opening ? undefined : openVoice();
     if (voice.listening) return void voice.rec.stop();
     voice.quick = true;
+    voice.auto = opening;
     $("mic").classList.add("on");
     bubble("", "Dites « KIT » puis votre commande…");
     listen();
@@ -2478,6 +2496,10 @@
     };
     rec.onerror = (event) => {
       setListening(false);
+      if (voice.auto && voice.quick && event.error !== "network") {
+        voice.heard = "";
+        return closeBubble(0);
+      }
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         voiceStatus("Micro non autorisé. Autorisez le micro et la Dictée, ou dictez avec le clavier ci-dessous.", true);
       } else if (event.error === "no-speech") {
@@ -2488,6 +2510,7 @@
     };
     rec.onend = () => {
       setListening(false);
+      voice.auto = false;
       if (voice.heard) {
         const quick = voice.quick;
         handleVoice(voice.heard, true).finally(() => {
@@ -3631,6 +3654,8 @@
     handleVoice(text);
   });
   $("lock-go").addEventListener("click", () => {
+    // The Face ID tap also unlocks the voice, so the app can answer out loud.
+    primeSpeech();
     if (lockAction === "code") return openSheet();
     if (lockAction === "retry") return void lockApp(true);
     unlockWithFaceId().catch((error) => {
