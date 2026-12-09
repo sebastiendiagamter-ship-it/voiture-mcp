@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { handleSpeak, MAX_SPEAK_CHARS, SPEAK_FALLBACK_MODEL, SPEAK_MODEL } from "../src/app/speak";
+import { handleSpeak, MAX_SPEAK_CHARS, SPEAK_MODEL } from "../src/app/speak";
 import type { Env } from "../src/env";
 
 const post = (body: string, withEnv: Env) =>
@@ -14,7 +14,7 @@ const post = (body: string, withEnv: Env) =>
   );
 
 describe("spoken answers for the app", () => {
-  it("asks MeloTTS for French speech and returns the MP3", async () => {
+  it("asks Grok TTS for French speech and returns the MP3", async () => {
     const calls: { model: string; input: Record<string, unknown> }[] = [];
     const AI = {
       async run(model: string, input: Record<string, unknown>) {
@@ -26,25 +26,18 @@ describe("spoken answers for the app", () => {
     expect(answer.status).toBe(200);
     expect(answer.headers.get("Content-Type")).toBe("audio/mpeg");
     expect(new TextDecoder().decode(await answer.arrayBuffer())).toBe("ID3fake-mp3");
-    expect(calls).toEqual([{ model: SPEAK_MODEL, input: { prompt: "C'est fait, Mickael.", lang: "fr" } }]);
+    expect(calls).toEqual([
+      { model: SPEAK_MODEL, input: { text: "C'est fait, Mickael.", language: "fr", voice_id: "rex" } },
+    ]);
   });
 
-  it("reads raw sound, and falls back to the second model when MeloTTS fails", async () => {
+  it("reads the sound in any shape the model returns", async () => {
     const raw = { run: async () => new TextEncoder().encode("ID3raw") };
-    expect(
-      new TextDecoder().decode(await (await post(JSON.stringify({ text: "Oui" }), { ...env, AI: raw })).arrayBuffer()),
-    ).toBe("ID3raw");
-    const used: string[] = [];
-    const fallback = {
-      async run(model: string) {
-        used.push(model);
-        if (model === SPEAK_MODEL) throw new Error("model retired");
-        return { result: { audio: btoa("ID3grok") } };
-      },
-    };
-    const answer = await post(JSON.stringify({ text: "Oui" }), { ...env, AI: fallback });
+    const bytes = await (await post(JSON.stringify({ text: "Oui" }), { ...env, AI: raw })).arrayBuffer();
+    expect(new TextDecoder().decode(bytes)).toBe("ID3raw");
+    const wrapped = { run: async () => ({ state: "Completed", result: { audio: btoa("ID3grok") } }) };
+    const answer = await post(JSON.stringify({ text: "Oui" }), { ...env, AI: wrapped });
     expect(new TextDecoder().decode(await answer.arrayBuffer())).toBe("ID3grok");
-    expect(used).toEqual([SPEAK_MODEL, SPEAK_FALLBACK_MODEL]);
   });
 
   it("refuses empty, too long or malformed text", async () => {

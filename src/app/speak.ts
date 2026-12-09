@@ -1,5 +1,7 @@
-// /app/speak: the app's spoken answers as an MP3, made by Workers AI's MeloTTS
-// in French. On iPhone, an app added to the Home Screen plays this sound
+// /app/speak: the app's spoken answers as an MP3, made in French by xAI's
+// Grok TTS through Workers AI (a partner model: it needs Unified Billing
+// credits on the Cloudflare account; without them the app uses the iPhone's
+// own voice). On iPhone, an app added to the Home Screen plays this sound
 // reliably where the browser's own speech synthesis stays silent. The text is
 // the app's own short answer ("C'est fait, Mickael. …"); nothing is stored.
 // The caller has already checked the session cookie and the Face ID unlock
@@ -9,9 +11,8 @@ import { readBoundedBody } from "../body";
 import type { Env } from "../env";
 
 export const APP_SPEAK_PATH = "/app/speak";
-export const SPEAK_MODEL = "@cf/myshell-ai/melotts";
-/** Second choice when MeloTTS (deprecated by Cloudflare) does not answer. */
-export const SPEAK_FALLBACK_MODEL = "xai/grok-tts";
+/** MeloTTS, Workers AI's own French voice, was retired on 2026-11-20. */
+export const SPEAK_MODEL = "xai/grok-tts";
 export const MAX_SPEAK_CHARS = 400;
 
 function bytesFromBase64(text: string): Uint8Array {
@@ -60,10 +61,7 @@ export async function handleSpeak(request: Request, env: Env): Promise<Response>
   if (!text || text.length > MAX_SPEAK_CHARS) return Response.json({ error: "bad_request" }, { status: 400 });
   const failures: string[] = [];
   let audio: Uint8Array | null = null;
-  const attempts: [string, Record<string, unknown>][] = [
-    [SPEAK_MODEL, { prompt: text, lang: "fr" }],
-    [SPEAK_FALLBACK_MODEL, { text, language: "fr", voice_id: "rex" }],
-  ];
+  const attempts: [string, Record<string, unknown>][] = [[SPEAK_MODEL, { text, language: "fr", voice_id: "rex" }]];
   for (const [model, input] of attempts) {
     try {
       audio = await soundFrom(await env.AI.run(model, input));
