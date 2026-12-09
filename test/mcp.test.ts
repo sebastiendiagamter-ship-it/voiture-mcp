@@ -34,9 +34,12 @@ describe("MCP over the real /mcp handler", () => {
       const properties = (tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!("confirm" in properties));
     }
-    for (const name of ["tesla_lock", "tesla_wake"]) {
+    for (const [name, extra] of [
+      ["tesla_lock", ["read_back"]],
+      ["tesla_wake", []],
+    ] as const) {
       const schema = tools.find((tool) => tool.name === name)?.inputSchema as { properties: Record<string, unknown> };
-      expect(Object.keys(schema.properties).sort()).toEqual(["confirm", "dryRun", "vehicle_id"]);
+      expect(Object.keys(schema.properties).sort()).toEqual(["confirm", "dryRun", ...extra, "vehicle_id"].sort());
     }
 
     const listed = (await client.callTool({ name: "tesla_vehicles_list", arguments: {} })) as ToolResult;
@@ -115,6 +118,20 @@ describe("MCP over the real /mcp handler", () => {
     expect(audit.structuredContent?.entries).toEqual(
       expect.arrayContaining([expect.objectContaining({ action: "lock" })]),
     );
+    await client.close();
+  });
+
+  it("can answer as soon as the car accepts the lock, without reading it back", async () => {
+    const tesla = new FakeTesla();
+    tesla.install();
+    const { client } = await connect();
+    const result = (await client.callTool({
+      name: "tesla_lock",
+      arguments: { confirm: true, read_back: false },
+    })) as ToolResult;
+    expect(result.structuredContent).toMatchObject({ summary: "The car is locked.", locked: true, confirmed: false });
+    expect(tesla.car.locked).toBe(true);
+    expect(tesla.requests.some((request) => request.path.endsWith("/vehicle_data"))).toBe(false);
     await client.close();
   });
 

@@ -44,7 +44,11 @@ import {
   validVIN,
 } from "./protocol";
 
-const SESSION_TTL_MS = 5 * 60_000;
+// A session stays valid until the car changes its epoch (a restart) or its
+// clock drifts past a command's lifetime; either way the car answers with a
+// stale-session fault and the core makes a new one. Keeping it for hours
+// spares a round trip to the car on most commands.
+const SESSION_TTL_MS = 4 * 60 * 60_000;
 const COMMAND_TTL_SECONDS = 15;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 const MAX_UPSTREAM_BODY_BYTES = 65_536;
@@ -128,10 +132,30 @@ export type SignedCommandResult =
 type Session = {
   responseEncryptionKey: Uint8Array;
   signingKey: Uint8Array;
+  /** The car's session public key; the shared keys are derived from it. */
+  vehiclePublicKey: Uint8Array;
   epoch: Uint8Array;
   counter: number;
   timeZeroMs: number;
   createdAtMs: number;
+};
+
+/** What survives the Durable Object going idle: only public values. The
+ * shared keys are derived again from the car's public key and our private
+ * key, so no secret is ever written to storage. */
+export type StoredSession = {
+  vin: string;
+  vehiclePublicKey: number[];
+  epoch: number[];
+  counter: number;
+  timeZeroMs: number;
+  createdAtMs: number;
+};
+
+export type SessionStore = {
+  get(domain: VcpDomain): Promise<StoredSession | null>;
+  put(domain: VcpDomain, session: StoredSession): Promise<void>;
+  delete(domain: VcpDomain): Promise<void>;
 };
 
 export type VcpCoreOptions = {
@@ -142,6 +166,7 @@ export type VcpCoreOptions = {
   sleep?: (milliseconds: number) => Promise<void>;
   now?: () => number;
   randomBytes16?: () => Uint8Array;
+  sessionStore?: SessionStore;
 };
 
 function delay(milliseconds: number): Promise<void> {
@@ -184,6 +209,7 @@ export class TeslaVcpCore {
   private readonly publicKeyPem: string;
   private keyMaterialPromise: Promise<VcpKeyMaterial> | null = null;
   private readonly sessions = new Map<VcpDomain, Session>();
+  private readonly sessionStore: SessionStore | null;
   private vin: string | null = null;
   private readonly routingAddress: Uint8Array;
 
@@ -193,6 +219,7 @@ export class TeslaVcpCore {
     this.sleep = options.sleep ?? delay;
     this.now = options.now ?? Date.now;
     this.randomBytes16 = options.randomBytes16 ?? random16;
+    this.sessionStore = options.sessionStore ?? null;
     this.privateKeyPkcs8Base64 = options.privateKeyPkcs8Base64;
     this.publicKeyPem = options.publicKeyPem;
     this.routingAddress = this.checkedRandom16();
@@ -258,15 +285,17 @@ export class TeslaVcpCore {
     const domain = spec.domain;
     const session = await this.getSession(vin, accessToken, domain);
     if (session.counter >= 0xffff_ffff) {
-      this.sessions.delete(domain);
+      await this.dropSession(domain);
       if (sessionRetryUsed) throw new VcpError("session_unavailable", false, "counter_exhausted");
       return this.sendSigned(accessToken, command, payload, true, attempt);
     }
 
     session.counter += 1;
+    // Kept before the command leaves, so a counter is never used twice.
+    await this.saveSession(vin, domain, session);
     const expiresAt = Math.floor((this.now() + COMMAND_TTL_SECONDS * 1_000 - session.timeZeroMs) / 1_000);
     if (expiresAt < 0 || expiresAt > 0xffff_ffff) {
-      this.sessions.delete(domain);
+      await this.dropSession(domain);
       throw new VcpError("session_unavailable", false, "expiry_range");
     }
     const metadata = encodeCommandMetadata({
@@ -403,11 +432,11 @@ export class TeslaVcpCore {
         throw new VcpError("status_unknown", false, "vcsec_response_decode");
       }
       if (result.information === VCSEC_INFORMATION.FAULT_NOT_ON_WHITELIST) {
-        this.sessions.delete(domain);
+        await this.dropSession(domain);
         throw new VcpError("pairing_required", false, "vcsec_not_on_whitelist");
       }
       if (VCSEC_STALE_INFORMATION.has(result.information)) {
-        this.sessions.delete(domain);
+        await this.dropSession(domain);
         if (sessionRetryUsed) {
           throw new VcpError("session_unavailable", false, `vcsec_information_${result.information}`);
         }
@@ -425,11 +454,11 @@ export class TeslaVcpCore {
       throw new VcpError("status_unknown", false, stage);
     }
     if (KEY_FAULTS.has(response.fault)) {
-      this.sessions.delete(domain);
+      await this.dropSession(domain);
       throw new VcpError("pairing_required", false, stage);
     }
     if (STALE_SESSION_FAULTS.has(response.fault)) {
-      this.sessions.delete(domain);
+      await this.dropSession(domain);
       if (sessionRetryUsed) throw new VcpError("session_unavailable", false, stage);
       return this.sendSigned(accessToken, command, payload, true, attempt);
     }
@@ -484,7 +513,55 @@ export class TeslaVcpCore {
     const cached = this.sessions.get(domain);
     if (cached && this.now() - cached.createdAtMs <= SESSION_TTL_MS) return cached;
     this.sessions.delete(domain);
+    const restored = await this.restoreSession(vin, domain);
+    if (restored) return restored;
     return this.handshake(vin, accessToken, domain);
+  }
+
+  /** A session kept in storage for this VIN and still young enough. */
+  private async restoreSession(vin: string, domain: VcpDomain): Promise<Session | null> {
+    if (!this.sessionStore) return null;
+    const stored = await this.sessionStore.get(domain).catch(() => null);
+    if (!stored || stored.vin !== vin || this.now() - stored.createdAtMs > SESSION_TTL_MS) {
+      if (stored) await this.sessionStore.delete(domain).catch(() => undefined);
+      return null;
+    }
+    try {
+      const key = await this.keyMaterial();
+      const vehiclePublicKey = new Uint8Array(stored.vehiclePublicKey);
+      const sessionKey = await deriveSessionKey(key.privateKey, vehiclePublicKey);
+      const session: Session = {
+        responseEncryptionKey: sessionKey.slice(),
+        signingKey: await deriveSigningKey(sessionKey),
+        vehiclePublicKey,
+        epoch: new Uint8Array(stored.epoch),
+        counter: stored.counter,
+        timeZeroMs: stored.timeZeroMs,
+        createdAtMs: stored.createdAtMs,
+      };
+      this.sessions.set(domain, session);
+      return session;
+    } catch {
+      await this.sessionStore.delete(domain).catch(() => undefined);
+      return null;
+    }
+  }
+
+  private async saveSession(vin: string, domain: VcpDomain, session: Session): Promise<void> {
+    if (!this.sessionStore) return;
+    await this.sessionStore.put(domain, {
+      vin,
+      vehiclePublicKey: [...session.vehiclePublicKey],
+      epoch: [...session.epoch],
+      counter: session.counter,
+      timeZeroMs: session.timeZeroMs,
+      createdAtMs: session.createdAtMs,
+    });
+  }
+
+  private async dropSession(domain: VcpDomain): Promise<void> {
+    this.sessions.delete(domain);
+    if (this.sessionStore) await this.sessionStore.delete(domain).catch(() => undefined);
   }
 
   private async handshake(vin: string, accessToken: string, domain: VcpDomain): Promise<Session> {
@@ -540,12 +617,14 @@ export class TeslaVcpCore {
         const session: Session = {
           responseEncryptionKey: sessionKey.slice(),
           signingKey: await deriveSigningKey(sessionKey),
+          vehiclePublicKey: info.publicKey.slice(),
           epoch: info.epoch.slice(),
           counter: info.counter,
           timeZeroMs: now - info.clockTime * 1_000,
           createdAtMs: now,
         };
         this.sessions.set(domain, session);
+        await this.saveSession(vin, domain, session);
         return session;
       } catch (error) {
         const typed =
@@ -636,6 +715,13 @@ export class TeslaVcpSession extends DurableObject<Env> {
           privateKeyPkcs8Base64: privateKey,
           publicKeyPem: this.env.TESLA_PUBLIC_KEY_PEM,
           sleep: (milliseconds) => this.sleep(milliseconds),
+          sessionStore: {
+            get: async (domain) => (await this.ctx.storage.get<StoredSession>(`session:${domain}`)) ?? null,
+            put: (domain, session) => this.ctx.storage.put(`session:${domain}`, session),
+            delete: async (domain) => {
+              await this.ctx.storage.delete(`session:${domain}`);
+            },
+          },
         });
       }
       await this.core.command(request);

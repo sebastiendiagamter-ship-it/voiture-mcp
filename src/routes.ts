@@ -255,6 +255,22 @@ export type RouteOptions = {
   signInOwnerId?: string;
 };
 
+/** The app's files are checked on every launch ("no-cache"); an ETag lets the
+ * phone get a tiny 304 instead of the whole file when nothing changed. */
+async function withEtag(request: Request, response: Response): Promise<Response> {
+  const body = await response.arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+  const etag = `"${[...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}"`;
+  const headers = new Headers(response.headers);
+  headers.set("ETag", etag);
+  const wanted = request.headers.get("If-None-Match") ?? "";
+  if (wanted.split(",").some((tag) => tag.trim().replace(/^W\//, "") === etag)) {
+    headers.delete("Content-Type");
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(request.method === "HEAD" ? null : body, { status: response.status, headers });
+}
+
 async function route(request: Request, env: Env, ctx: ExecutionContext, options: RouteOptions): Promise<Response> {
   const url = new URL(request.url);
   const read = request.method === "GET" || request.method === "HEAD";
@@ -297,8 +313,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (read && isAppPath(url.pathname)) {
     const app = appResponse(url.pathname);
     const named = url.pathname === "/app" || url.pathname === "/app/" || url.pathname === "/app/manifest.webmanifest";
-    if (app && named) return withIconVersion(app, env);
-    if (app) return app;
+    if (app) return withEtag(request, named ? await withIconVersion(app, env) : app);
   }
 
   const oauthPath =
