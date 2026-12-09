@@ -222,6 +222,14 @@ export function makeVoiceParser() {
       return { action: "flash", label: "Appel de phares" };
     if (has(n, /reveill/)) return { action: "wake", label: "Réveiller la voiture" };
 
+    // Party mode: the music through the external speaker (Boombox), with
+    // Camp Mode keeping the car on.
+    if (has(n, /\b(fete|boombox)\b|musique (dehors|exterieur|a l exterieur)/)) {
+      return has(n, OFF) || has(n, /\b(fin|finie|termine|terminer)\b/)
+        ? { action: "partyOff", label: "Terminer le mode fête" }
+        : { action: "partyOn", label: "Lancer le mode fête" };
+    }
+
     // Media.
     if (has(n, /\bvolume\b|\bson\b|plus fort|moins fort/)) {
       if (has(n, /\b(baisse|baisser|moins fort|diminue)\b/)) return { action: "volDown", label: "Baisser le volume" };
@@ -246,6 +254,7 @@ export function makeVoiceParser() {
     "Lance la recharge",
     "Limite de charge à 80",
     "Quelle est mon autonomie ?",
+    "Mode fête",
   ];
 
   // The wake word: on the phone, a spoken command only counts when it starts

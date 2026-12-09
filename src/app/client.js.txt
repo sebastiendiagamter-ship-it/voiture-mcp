@@ -562,6 +562,12 @@
   }
 
   /** Runs one command; wakes the car once if it is asleep. */
+  /** The car's player right now: "Playing", "Paused", "Stopped" or "". */
+  async function playbackStatus() {
+    const read = await callTool("tesla_vehicle_data", { endpoints: ["vehicle_state"] }).catch(() => null);
+    const media = (read && read.ok && ((read.data.data || {}).vehicle_state || {}).media_info) || {};
+    return typeof media.media_playback_status === "string" ? media.media_playback_status : "";
+  }
   async function command(name, args = {}) {
     // A wake already under way: wait for it instead of knocking on a sleeping car.
     if (wakeTask || carState === "asleep") await wakeAndWait();
@@ -3830,6 +3836,8 @@
     "nextTrack",
     "prevTrack",
     "playPause",
+    "partyOn",
+    "partyOff",
   ]) {
     VOICE_ACTIONS[name] = () => ACTIONS[name]();
   }
@@ -4270,6 +4278,19 @@
     async volUp() {
       await command("tesla_media_volume_up");
       return "Volume monté.";
+    },
+    // Mode fête: Camp Mode keeps the car on with nobody inside, then the
+    // music starts; Boombox (« Lire le média en cours ») sends it outside.
+    async partyOn() {
+      await command("tesla_climate_set_keeper_mode", { mode: "camp" });
+      if ((await playbackStatus()) !== "Playing") await command("tesla_media_toggle_playback");
+      return "Mode fête lancé : mode Camping et musique. Sur l'écran : Boombox › Lire le média en cours.";
+    },
+    async partyOff() {
+      if ((await playbackStatus()) === "Playing") await command("tesla_media_toggle_playback");
+      await command("tesla_climate_set_keeper_mode", { mode: "off" });
+      await command("tesla_climate_stop");
+      return "Fin de la fête : musique en pause, mode Camping et clim coupés.";
     },
     async volApply() {
       const volume = Number($("vol-in").value);

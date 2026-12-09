@@ -66,6 +66,12 @@ describe("voice parser", () => {
     ["réveille la voiture", "wake", undefined],
     ["baisse le volume", "volDown", undefined],
     ["chanson suivante", "nextTrack", undefined],
+    ["mode fête", "partyOn", undefined],
+    ["lance la musique dehors", "partyOn", undefined],
+    ["active la boombox", "partyOn", undefined],
+    ["arrête la fête", "partyOff", undefined],
+    ["fin de la fête", "partyOff", undefined],
+    ["mets la musique", "playPause", undefined],
   ])("understands « %s »", (text, action, args) => {
     const intent = parse(text);
     expect(intent?.action).toBe(action);
