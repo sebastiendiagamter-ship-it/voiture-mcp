@@ -1746,10 +1746,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     if (b.co2Kg === null || !b.km) {
       $("bilan-img").hidden = true;
       $("bilan-share").hidden = true;
+      $("bilan-demo").hidden = false;
       $("bilan-note").textContent =
         "Pas encore assez de relevés pour ce mois : le veilleur les prend chaque heure quand la voiture est réveillée.";
       return;
     }
+    $("bilan-demo").hidden = true;
     $("bilan-note").textContent = b.month === bilan.current ? "Mois en cours : les chiffres s'arrêtent à aujourd'hui." : "";
     await bilanFonts().catch(() => {});
     const canvas = drawBilan(b, bilan.brand, await bilanBand());
@@ -1878,6 +1880,35 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     }
     return canvas;
   }
+  // With too few readings: the same picture with made-up figures, marked
+  // EXEMPLE and not offered for sharing, to see how it looks.
+  $("bilan-demo").addEventListener("click", async () => {
+    const b = bilan.data;
+    if (!b) return;
+    await bilanFonts().catch(() => {});
+    const sample = { ...b, km: 1284, kwh: 231, cost: 31.4, petrol: 150.23, co2Kg: 178, offpeakPct: 84 };
+    const canvas = drawBilan(sample, bilan.brand, await bilanBand());
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.translate(880, 600);
+    ctx.rotate(-0.12);
+    ctx.font = '800 46px "KIT Display", sans-serif';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "rgba(255,255,255,.85)";
+    ctx.strokeRect(-130, -46, 260, 70);
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.textAlign = "center";
+    ctx.fillText("EXEMPLE", 0, 8);
+    ctx.restore();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    if (!blob) return;
+    if (bilan.url) URL.revokeObjectURL(bilan.url);
+    bilan.blob = null;
+    bilan.url = URL.createObjectURL(blob);
+    $("bilan-img").src = bilan.url;
+    $("bilan-img").hidden = false;
+    $("bilan-note").textContent = "Exemple avec des chiffres inventés, pour voir le rendu : il ne se partage pas.";
+  });
   const shiftMonth = (month, by) => {
     const [y, m] = month.split("-").map(Number);
     const d = new Date(Date.UTC(y, m - 1 + by, 1));
