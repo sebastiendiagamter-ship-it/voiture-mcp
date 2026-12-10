@@ -157,5 +157,12 @@ describe("widget extras", () => {
         { battery_level: 15, charging_state: "Charging" },
       ),
     ).toEqual([]);
+    const allFour = Object.fromEntries(
+      ["fl", "fr", "rl", "rr"].flatMap((wheel) => [
+        [`tpms_pressure_${wheel}`, wheel === "rl" ? 2.625 : 2.75],
+        [`tpms_soft_warning_${wheel}`, true],
+      ]),
+    );
+    expect(widgetAlerts({ ...allFour, locked: true }, {})).toEqual(["Les 4 pneus à regonfler : 2,6 à 2,8 bar"]);
   });
 });
