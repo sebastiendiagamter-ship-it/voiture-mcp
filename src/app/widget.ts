@@ -12,7 +12,9 @@
 //   next appointment when it is cold or hot outside;
 // - the parking: where the car stands (home, or the town, from
 //   OpenStreetMap, kept 90 days), since when (from the watcher's readings),
-//   and whether Sentry Mode is on.
+//   and whether Sentry Mode is on. Asleep, the car gives no position: the
+//   last one seen (by /widget or in the watcher's readings) stands in, with
+//   when it was seen.
 // Never wakes the car: it reads the data /widget already got.
 
 import type { Env } from "../env";
@@ -37,6 +39,8 @@ export type WidgetParking = {
   speedKmh: number | null;
   place: string | null;
   since: string | null;
+  /** When the position shown was seen, if it is an older one. */
+  seen: string | null;
   sentry: boolean;
 };
 export type WidgetMonth = {
@@ -179,16 +183,48 @@ const DATE = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "
 
 /** When the car stopped where it is: the first of the watcher's readings
  * with today's odometer (null when the readings do not reach that far). */
-export function parkedSince(samples: Sample[], odometerKm: number | null, now = Date.now()): string | null {
+export function parkedAt(samples: Sample[], odometerKm: number | null): number | null {
   const last = samples[samples.length - 1];
   if (odometerKm === null || !last || Math.abs(last[3] - odometerKm) > 1) return null;
   let first = samples.length - 1;
   while (first > 0 && Math.abs((samples[first - 1] as Sample)[3] - odometerKm) <= 0.5) first -= 1;
-  if (first === 0) return null;
-  const at = (samples[first] as Sample)[0] * 60_000;
+  return first === 0 ? null : (samples[first] as Sample)[0] * 60_000;
+}
+
+/** « 18:12 », « hier 18:12 » or « le 8 déc. ». */
+function when(at: number, now: number): string {
   if (parisDay(at) === parisDay(now)) return HOUR.format(new Date(at));
   if (parisDay(at) === parisDay(now - 86_400_000)) return `hier ${HOUR.format(new Date(at))}`;
   return `le ${DATE.format(new Date(at))}`;
+}
+
+export function parkedSince(samples: Sample[], odometerKm: number | null, now = Date.now()): string | null {
+  const at = parkedAt(samples, odometerKm);
+  return at === null ? null : when(at, now);
+}
+
+const POSITION_KEY = "car:position";
+type Position = { lat: number; lng: number; at: number };
+
+/** A position as the watcher sends it ({lat, lng}), or null. */
+export function validPosition(value: unknown): { lat: number; lng: number } | null {
+  if (!value || typeof value !== "object") return null;
+  const p = value as Record<string, unknown>;
+  return finite(p.lat) && finite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180
+    ? { lat: p.lat, lng: p.lng }
+    : null;
+}
+
+export async function readPosition(env: Env): Promise<Position | null> {
+  return (await env.OAUTH_KV.get(POSITION_KEY, "json")) as Position | null;
+}
+
+/** Keeps the last position seen (a newer one only; one write a few minutes at most when it has not moved). */
+export async function savePosition(env: Env, point: { lat: number; lng: number }, at: number): Promise<void> {
+  const kept = await readPosition(env);
+  if (kept && kept.at >= at) return;
+  if (kept && kmBetween(kept, point) < 0.05 && at - kept.at < 10 * 60_000) return;
+  await env.OAUTH_KV.put(POSITION_KEY, JSON.stringify({ lat: point.lat, lng: point.lng, at }));
 }
 
 const HOME_KM = 0.25;
@@ -248,12 +284,26 @@ export async function widgetParking(
   const shift = drive.shift_state;
   if (shift === "D" || shift === "R" || shift === "N") {
     const speedKmh = finite(drive.speed) ? Math.round(drive.speed * 1.609344) : null;
-    return { moving: true, speedKmh, place: null, since: null, sentry };
+    if (finite(drive.latitude) && finite(drive.longitude))
+      await savePosition(env, { lat: drive.latitude, lng: drive.longitude }, now);
+    return { moving: true, speedKmh, place: null, since: null, seen: null, sentry };
   }
-  const since = parkedSince(await readSamples(env), odometerKm, now);
-  let place: string | null = null;
+  const parked = parkedAt(await readSamples(env), odometerKm);
+  let point: { lat: number; lng: number } | null = null;
+  let seenAt: number | null = null;
   if (finite(drive.latitude) && finite(drive.longitude)) {
-    const point = { lat: drive.latitude, lng: drive.longitude };
+    point = { lat: drive.latitude, lng: drive.longitude };
+    await savePosition(env, point, now);
+  } else {
+    const kept = await readPosition(env);
+    if (kept) {
+      point = { lat: kept.lat, lng: kept.lng };
+      // Seen since the car stopped there: as good as a fresh one.
+      if (parked === null || kept.at < parked) seenAt = kept.at;
+    }
+  }
+  let place: string | null = null;
+  if (point) {
     const home = (await readHome(env)).address;
     const homePoint = home ? await locate(env, home, fetcher, () => wait(1100)).catch(() => null) : null;
     place =
@@ -261,7 +311,14 @@ export async function widgetParking(
         ? "À la maison"
         : await townAt(env, point, fetcher, wait).catch(() => null);
   }
-  return { moving: false, speedKmh: null, place, since, sentry };
+  return {
+    moving: false,
+    speedKmh: null,
+    place,
+    since: parked === null || seenAt !== null ? null : when(parked, now),
+    seen: seenAt === null ? null : when(seenAt, now),
+    sentry,
+  };
 }
 
 export async function widgetMonth(env: Env, now = Date.now()): Promise<WidgetMonth> {

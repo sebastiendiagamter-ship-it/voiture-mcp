@@ -312,12 +312,14 @@ function climateBlock(stack, c, size) {
   else line(stack, "Pas besoin de préchauffer", size - 1, MUTE, false);
 }
 
-/** Stationnement : où et depuis quand, et la Sentinelle. */
+/** Stationnement : où et depuis quand (ou la dernière position vue, et quand), et la Sentinelle. */
 function parkingBlock(stack, p, size) {
   label(stack, p.moving ? "En route" : "Stationnement");
   stack.addSpacer(2);
   if (p.moving)
     line(stack, typeof p.speedKmh === "number" ? `${p.speedKmh} km/h` : "En train de rouler", size, WHITE, false);
+  else if (p.place && p.seen)
+    line(stack, `${p.place} · vue ${/^\d/.test(p.seen) ? "à " : ""}${p.seen}`, size, WHITE, false);
   else line(stack, `${p.place || "Position inconnue"}${p.since ? ` depuis ${p.since}` : ""}`, size, WHITE, false);
   line(stack, p.sentry ? "Sentinelle activée" : "Sentinelle désactivée", size - 1, p.sentry ? GREEN : MUTE, false);
 }

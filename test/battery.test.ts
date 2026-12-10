@@ -135,6 +135,17 @@ describe("battery readings", () => {
     expect(answer.recap).toBeUndefined();
     expect((await readSamples(env)).length).toBe(1);
     expect((await watcher({ sample: { ...sample, level: 300 } })).status).toBe(400);
+    // With the car's position: kept as the last one seen, not in the readings.
+    await watcher({
+      sample: { ...sample, at: new Date(now + 60_000).toISOString(), position: { lat: 44.73, lng: -0.6 } },
+    });
+    expect(await env.OAUTH_KV.get("car:position", "json")).toEqual({
+      lat: 44.73,
+      lng: -0.6,
+      at: Math.round((now + 60_000) / 60_000) * 60_000,
+    });
+    expect(JSON.stringify(await readSamples(env))).not.toContain("44.73");
+    await env.OAUTH_KV.delete("car:position");
 
     const to = mondayMidnight(now);
     const from = to - 7 * 86_400_000;

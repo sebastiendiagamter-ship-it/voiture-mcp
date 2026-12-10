@@ -5,7 +5,8 @@
 // and the appointments of the coming days; {"charge": {end, kwh, fast}}
 // also records a finished charging session for the app's cost card;
 // {"sample": {at, level, rangeKm, odometerKm, charging, sentry}} records a
-// battery reading; {"recap": true} also answers the last week's recap. This
+// battery reading (with "position": {lat, lng}, also kept as the car's last
+// position seen, for the widget); {"recap": true} also answers the last week's recap. This
 // server still never acts on its own: the watcher decides and calls the tools.
 
 import { readBoundedBody } from "../body";
@@ -15,6 +16,7 @@ import { logSample, validSample } from "./battery";
 import { logCharge, validSession } from "./charges";
 import { readPrefs } from "./push";
 import { weekRecap } from "./recap";
+import { savePosition, validPosition } from "./widget";
 
 export const WATCHER_PATH = "/watcher";
 
@@ -38,6 +40,8 @@ export async function handleWatcher(request: Request, env: Env): Promise<Respons
     const sample = validSample(body.sample);
     if (!sample) return Response.json({ error: "bad_sample" }, { status: 400 });
     await logSample(env, sample);
+    const position = validPosition((body.sample as { position?: unknown }).position);
+    if (position) await savePosition(env, position, sample[0] * 60_000);
   }
   const prefs = await readPrefs(env);
   const agenda = (await (await fetchAgenda(env)).json()) as { events?: unknown[] };
