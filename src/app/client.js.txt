@@ -1654,6 +1654,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     $("cost-offpeak").value = decimal(twoRates ? tariff.offpeak : null);
     $("cost-hours").value = twoRates ? tariff.offpeakHours.map(([f, t]) => `${f}-${t}`).join(", ") : "";
     $("cost-fast").value = decimal(fastPrice);
+    const fuel = data.fuel || {};
+    $("fuel-price").value = decimal(typeof fuel.price === "number" ? fuel.price : null);
+    $("fuel-per100").value = decimal(typeof fuel.per100 === "number" ? fuel.per100 : null);
     $("cost-note").textContent = !sessions.length
       ? "Aucune recharge enregistrée pour l'instant : la veille KIT note chaque recharge quand elle se termine."
       : `${tariff ? "" : "Entrez vos prix du kWh pour voir les montants. "}Énergie ajoutée à la batterie, comptée au prix de l'heure où elle est entrée ; la prise en consomme environ 10 % de plus. ${fastPrice === null ? "Superchargeurs : entrez leur prix moyen pour les compter." : "Superchargeurs : comptés au prix moyen entré."}`;
@@ -1748,6 +1751,13 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const fastPrice = number("cost-fast");
     if (fastPrice !== null && !(fastPrice > 0 && fastPrice < 2))
       return toast("Superchargeur : entrez un prix par kWh, ex. 0,45.", true);
+    const fuelPrice = number("fuel-price");
+    const fuelPer100 = number("fuel-per100");
+    if ((fuelPrice === null) !== (fuelPer100 === null))
+      return toast("Essence : entrez le prix et la consommation, ou aucun des deux.", true);
+    if (fuelPrice !== null && !(fuelPrice > 0 && fuelPrice < 5 && fuelPer100 > 0 && fuelPer100 < 30))
+      return toast("Essence : entrez un prix (ex. 1,80) et une conso (ex. 6,5).", true);
+    const fuel = fuelPrice === null ? null : { price: fuelPrice, per100: fuelPer100 };
     const okPrice = (value) => value > 0 && value < 2;
     let tariff = null;
     if (peak !== null || offpeak !== null || hoursText) {
@@ -1761,7 +1771,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       }
     }
     try {
-      renderCharges(await chargesRequest({ tariff, fastPrice }));
+      renderCharges(await chargesRequest({ tariff, fastPrice, fuel }));
       toast(tariff === null && fastPrice === null ? "✓ Prix effacés." : "✓ Prix enregistrés.");
     } catch (error) {
       toast(error.message, true);

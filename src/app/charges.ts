@@ -16,6 +16,10 @@ export const APP_CHARGES_PATH = "/app/charges";
 const LOG_KEY = "charges:log";
 const TARIFF_KEY = "charges:tariff";
 const FAST_PRICE_KEY = "charges:fast-price";
+const FUEL_KEY = "charges:fuel";
+/** The petrol car the electricity is compared with, until the owner sets his. */
+export const DEFAULT_FUEL = { price: 1.8, per100: 6.5 } as const;
+export type Fuel = { price: number; per100: number };
 export const MAX_SESSIONS = 600;
 const MAX_KWH = 150;
 
@@ -111,7 +115,7 @@ export async function logCharge(env: Env, session: ChargeSession): Promise<void>
 export async function handleAppCharges(request: Request, env: Env): Promise<Response> {
   const raw = await readBoundedBody(request, 1_024);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
-  let body: { tariff?: unknown; fastPrice?: unknown } = {};
+  let body: { tariff?: unknown; fastPrice?: unknown; fuel?: unknown } = {};
   try {
     if (raw.byteLength) body = JSON.parse(new TextDecoder().decode(raw));
   } catch {
@@ -132,11 +136,39 @@ export async function handleAppCharges(request: Request, env: Env): Promise<Resp
       await env.OAUTH_KV.put(FAST_PRICE_KEY, String(round4(body.fastPrice as number)));
     }
   }
+  if ("fuel" in body) {
+    if (body.fuel === null) await env.OAUTH_KV.delete(FUEL_KEY);
+    else {
+      const fuel = body.fuel as Partial<Fuel> | undefined;
+      const ok =
+        fuel &&
+        typeof fuel.price === "number" &&
+        fuel.price > 0 &&
+        fuel.price < 5 &&
+        typeof fuel.per100 === "number" &&
+        fuel.per100 > 0 &&
+        fuel.per100 < 30;
+      if (!ok) return Response.json({ error: "bad_fuel" }, { status: 400 });
+      await env.OAUTH_KV.put(
+        FUEL_KEY,
+        JSON.stringify({ price: round4(fuel.price as number), per100: round4(fuel.per100 as number) }),
+      );
+    }
+  }
   return Response.json({
     sessions: await readSessions(env),
     tariff: await readTariff(env),
     fastPrice: await readFastPrice(env),
+    fuel: await readFuel(env),
   });
+}
+
+/** The petrol price (€/L) and consumption (L/100 km) to compare with. */
+export async function readFuel(env: Env): Promise<Fuel> {
+  const stored = (await env.OAUTH_KV.get(FUEL_KEY, "json")) as Partial<Fuel> | null;
+  return stored && typeof stored.price === "number" && typeof stored.per100 === "number"
+    ? { price: stored.price, per100: stored.per100 }
+    : { ...DEFAULT_FUEL };
 }
 
 export async function readFastPrice(env: Env): Promise<number | null> {

@@ -17,7 +17,7 @@ const post = (handler: typeof handleAppCharges, body: unknown) =>
 
 describe("charging sessions", () => {
   beforeEach(async () => {
-    for (const key of ["charges:log", "charges:tariff", "charges:fast-price", "push:prefs"])
+    for (const key of ["charges:log", "charges:tariff", "charges:fast-price", "charges:fuel", "push:prefs"])
       await env.OAUTH_KV.delete(key);
   });
 
@@ -89,6 +89,15 @@ describe("charging sessions", () => {
       sessions: [{ end: "2026-12-09T06:30:00.000Z", kwh: 20, fast: false }],
       tariff: null,
       fastPrice: null,
+      fuel: { price: 1.8, per100: 6.5 },
+    });
+    expect(
+      ((await (await post(handleAppCharges, { fuel: { price: 1.75, per100: 6 } })).json()) as { fuel: unknown }).fuel,
+    ).toEqual({ price: 1.75, per100: 6 });
+    expect((await post(handleAppCharges, { fuel: { price: 9, per100: 6 } })).status).toBe(400);
+    expect(((await (await post(handleAppCharges, { fuel: null })).json()) as { fuel: unknown }).fuel).toEqual({
+      price: 1.8,
+      per100: 6.5,
     });
     expect(
       ((await (await post(handleAppCharges, { fastPrice: 0.45 })).json()) as { fastPrice: unknown }).fastPrice,

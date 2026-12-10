@@ -130,6 +130,18 @@ export async function handleAppRoute(
     const legs = await trafficLegs(env, raw, asked, depart, fetcher);
     if (legs) return Response.json({ legs, traffic: true });
   }
+  const { legs, located } = await freeLegs(env, asked, fetcher, wait);
+  return Response.json({ legs, located, traffic: false });
+}
+
+/** The legs without traffic: addresses located (cache or Nominatim, one new
+ * lookup a second), then one OSRM route through the points found. */
+export async function freeLegs(
+  env: Env,
+  asked: ReturnType<typeof readPoint>[],
+  fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
+): Promise<{ legs: Leg[]; located: boolean[] }> {
   let first = true;
   const pause = async () => {
     if (!first) await wait(1100);
@@ -158,5 +170,5 @@ export async function handleAppRoute(
       legs[to.index - 1] = { minutes: Math.round(leg.duration / 60), km: Math.round(leg.distance / 100) / 10 };
     });
   }
-  return Response.json({ legs, located: coords.map((point) => point !== null), traffic: false });
+  return { legs, located: coords.map((point) => point !== null) };
 }
