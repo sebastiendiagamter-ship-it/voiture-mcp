@@ -1654,6 +1654,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     $("cost-offpeak").value = decimal(twoRates ? tariff.offpeak : null);
     $("cost-hours").value = twoRates ? tariff.offpeakHours.map(([f, t]) => `${f}-${t}`).join(", ") : "";
     $("cost-fast").value = decimal(fastPrice);
+    const fuel = data.fuel || {};
+    $("fuel-price").value = decimal(typeof fuel.price === "number" ? fuel.price : null);
+    $("fuel-per100").value = decimal(typeof fuel.per100 === "number" ? fuel.per100 : null);
     $("cost-note").textContent = !sessions.length
       ? "Aucune recharge enregistrée pour l'instant : la veille KIT note chaque recharge quand elle se termine."
       : `${tariff ? "" : "Entrez vos prix du kWh pour voir les montants. "}Énergie ajoutée à la batterie, comptée au prix de l'heure où elle est entrée ; la prise en consomme environ 10 % de plus. ${fastPrice === null ? "Superchargeurs : entrez leur prix moyen pour les compter." : "Superchargeurs : comptés au prix moyen entré."}`;
@@ -1748,6 +1751,13 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const fastPrice = number("cost-fast");
     if (fastPrice !== null && !(fastPrice > 0 && fastPrice < 2))
       return toast("Superchargeur : entrez un prix par kWh, ex. 0,45.", true);
+    const fuelPrice = number("fuel-price");
+    const fuelPer100 = number("fuel-per100");
+    if ((fuelPrice === null) !== (fuelPer100 === null))
+      return toast("Essence : entrez le prix et la consommation, ou aucun des deux.", true);
+    if (fuelPrice !== null && !(fuelPrice > 0 && fuelPrice < 5 && fuelPer100 > 0 && fuelPer100 < 30))
+      return toast("Essence : entrez un prix (ex. 1,80) et une conso (ex. 6,5).", true);
+    const fuel = fuelPrice === null ? null : { price: fuelPrice, per100: fuelPer100 };
     const okPrice = (value) => value > 0 && value < 2;
     let tariff = null;
     if (peak !== null || offpeak !== null || hoursText) {
@@ -1761,7 +1771,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       }
     }
     try {
-      renderCharges(await chargesRequest({ tariff, fastPrice }));
+      renderCharges(await chargesRequest({ tariff, fastPrice, fuel }));
       toast(tariff === null && fastPrice === null ? "✓ Prix effacés." : "✓ Prix enregistrés.");
     } catch (error) {
       toast(error.message, true);
@@ -2696,8 +2706,51 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // and sends the pictures to the server once per photo; the widget picks
   // the one that matches the car.
   const WIDGET_ART_KEY = "voiture.widget-art";
-  const WIDGET_ART_STYLE = "1";
-  const widgetScene = { photo: null, shadow: null, cable: "", plug: "", sent: "" };
+  const WIDGET_ART_STYLE = "2";
+  const widgetScene = { photo: null, shadow: null, cable: "", plug: "", scanner: null, sent: "" };
+  /** KIT's red LED bar across the front, frozen mid-sweep. */
+  function drawScanner(ctx, scale) {
+    const { x1, y1, x2, y2, height } = widgetScene.scanner;
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    ctx.save();
+    ctx.translate(x1, y1);
+    ctx.rotate(Math.atan2(y2 - y1, x2 - x1));
+    ctx.shadowColor = "rgba(255,20,20,.55)";
+    ctx.shadowBlur = 7 * scale;
+    ctx.fillStyle = "rgba(30,0,0,.8)";
+    ctx.beginPath();
+    ctx.roundRect(0, -height / 2, length, height, 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(0, -height / 2, length, height, 2);
+    ctx.clip();
+    // The light and its fading trail, as the bar shows it on the home page.
+    const spot = (at, alpha) => {
+      const w = length * 0.26;
+      const left = length * at - w / 2;
+      const glow = ctx.createLinearGradient(left, 0, left + w, 0);
+      glow.addColorStop(0, "rgba(255,20,20,0)");
+      glow.addColorStop(0.3, `rgba(255,42,31,${alpha})`);
+      glow.addColorStop(0.5, `rgba(255,210,200,${alpha})`);
+      glow.addColorStop(0.7, `rgba(255,42,31,${alpha})`);
+      glow.addColorStop(1, "rgba(255,20,20,0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(left, -height / 2, w, height);
+    };
+    spot(0.47, 0.25);
+    spot(0.53, 0.55);
+    spot(0.6, 1);
+    ctx.fillStyle = "rgba(0,0,0,.6)";
+    for (let x = 5; x < length; x += 6) ctx.fillRect(x, -height / 2, 1, height);
+    ctx.restore();
+    ctx.shadowColor = "rgba(255,30,20,.85)";
+    ctx.shadowBlur = 5 * scale;
+    ctx.fillStyle = "rgba(255,60,40,.35)";
+    ctx.fillRect(length * 0.6 - length * 0.05, -height / 2, length * 0.1, height);
+    ctx.restore();
+  }
   function widgetPicture(state) {
     const { img, left, top, imgW, imgH } = widgetScene.photo;
     const scale = 2.4;
@@ -2720,6 +2773,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     ctx.fill();
     ctx.restore();
     ctx.drawImage(img, left, top, imgW, imgH);
+    if (widgetScene.scanner && scannerOn()) drawScanner(ctx, scale);
     if (state !== "libre" && widgetScene.cable) {
       const path = new Path2D(widgetScene.cable);
       ctx.lineCap = "round";
@@ -2763,7 +2817,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const img = widgetScene.photo && widgetScene.photo.img;
     if (!img || !img.naturalWidth || !widgetScene.cable || !unlock.token) return;
     // One drawing per photo (and per look of the drawing).
-    const mark = `${WIDGET_ART_STYLE}:${img.naturalWidth}x${img.naturalHeight}:${widgetScene.cable.length}:${widgetScene.cable.slice(0, 40)}`;
+    const mark = `${WIDGET_ART_STYLE}:${scannerOn() && widgetScene.scanner ? "kit" : "-"}:${img.naturalWidth}x${img.naturalHeight}:${widgetScene.cable.length}:${widgetScene.cable.slice(0, 40)}`;
     let sent = "";
     try {
       sent = localStorage.getItem(WIDGET_ART_KEY) || "";
@@ -2968,6 +3022,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   function placeScanner(carLeft, carTop, carW, carH, grille, sceneW, sceneH) {
     const bar = $("scanner");
     scannerFits = Boolean(grille);
+    widgetScene.scanner = null;
     if (!grille) return showScanner();
     const x1 = carLeft + grille.from[0] * carW;
     const y1 = carTop + grille.from[1] * carH;
@@ -2980,6 +3035,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     bar.style.width = `${((length / sceneW) * 100).toFixed(2)}%`;
     bar.style.height = `${((height / sceneH) * 100).toFixed(2)}%`;
     bar.style.transform = `rotate(${((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI).toFixed(1)}deg)`;
+    widgetScene.scanner = { x1, y1, x2, y2, height };
     showScanner();
   }
   function scannerOn() {
@@ -2992,6 +3048,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   $("scanner-switch").addEventListener("click", () => {
     store.set(SCANNER_KEY, scannerOn() ? "off" : "on");
     showScanner();
+    // The widget's pictures follow the bar on or off.
+    drawWidgetArt();
   });
   setSwitch("scanner", scannerOn());
 

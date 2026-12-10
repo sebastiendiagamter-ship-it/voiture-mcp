@@ -22,6 +22,7 @@ import { readHome } from "./home";
 import { imageType, photoVersion, WIDGET_ART, widgetArtKey } from "./photo";
 import { type VoiceIntent, voiceParser } from "./voice-parser";
 import { base64url } from "./webauthn";
+import { widgetAlerts, widgetDay, widgetMonth } from "./widget";
 
 export const WATCH_PATH = "/voix";
 export const WIDGET_PATH = "/widget";
@@ -330,7 +331,12 @@ async function refuseWatchCode(request: Request, env: Env, widget = false): Prom
  * the last data the car reported, with stale: true. art is the version of
  * the widget's car pictures (null when the app has not drawn them);
  * ?image=libre|branchee|charge answers one of those pictures. */
-export async function handleWatchWidget(request: Request, env: Env): Promise<Response> {
+export async function handleWatchWidget(
+  request: Request,
+  env: Env,
+  fetcher: typeof fetch = fetch,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<Response> {
   const refused = await refuseWatchCode(request, env, true);
   if (refused) return refused;
   const image = new URL(request.url).searchParams.get("image");
@@ -360,14 +366,20 @@ export async function handleWatchWidget(request: Request, env: Env): Promise<Res
   const miles = n(c.battery_range);
   const odometer = n(v.odometer);
   const stamp = n(c.timestamp) ?? n(v.timestamp);
+  const level = n(c.battery_level);
+  const rangeKm = miles === null ? null : Math.round(miles * 1.609344);
+  const [day, month] = await Promise.all([
+    widgetDay(env, { level, rangeKm }, fetcher, wait).catch(() => null),
+    widgetMonth(env).catch(() => null),
+  ]);
   return Response.json(
     {
       ok: true,
       stale,
       name: typeof v.vehicle_name === "string" ? v.vehicle_name : null,
       at: stamp === null ? null : new Date(stamp).toISOString(),
-      level: n(c.battery_level),
-      rangeKm: miles === null ? null : Math.round(miles * 1.609344),
+      level,
+      rangeKm,
       limit: n(c.charge_limit_soc),
       charging: typeof c.charging_state === "string" ? c.charging_state : null,
       minutesToFull: n(c.minutes_to_full_charge),
@@ -378,6 +390,9 @@ export async function handleWatchWidget(request: Request, env: Env): Promise<Res
       outsideC: n(k.outside_temp),
       odometerKm: odometer === null ? null : Math.round(odometer * 1.609344),
       art: art ? await photoVersion(art) : null,
+      day,
+      month,
+      alerts: widgetAlerts(v, c),
     },
     { headers },
   );

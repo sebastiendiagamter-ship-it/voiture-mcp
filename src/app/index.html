@@ -671,6 +671,11 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="d" style="margin-top:6px">Un seul prix ? Remplissez seulement « Heures pleines ».</div>
     <label class="f" for="cost-fast">Superchargeur, prix moyen (€/kWh)</label>
     <input type="text" id="cost-fast" inputmode="decimal" placeholder="ex. 0,45" autocomplete="off" style="width:100%">
+    <div class="d" style="margin-top:8px">Comparaison avec une voiture essence (widget) :</div>
+    <div class="cost-row">
+      <div style="flex:1"><label class="f" for="fuel-price">Essence (€/L)</label><input type="text" id="fuel-price" inputmode="decimal" placeholder="1,80" autocomplete="off" style="width:100%"></div>
+      <div style="flex:1"><label class="f" for="fuel-per100">Conso (L/100 km)</label><input type="text" id="fuel-per100" inputmode="decimal" placeholder="6,5" autocomplete="off" style="width:100%"></div>
+    </div>
     <button type="button" class="btn wide" id="cost-save" style="margin-top:10px">Enregistrer les prix</button>
   </div>
   <div class="card" id="bat-box">

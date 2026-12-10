@@ -116,48 +116,14 @@ function lockScreen(widget, s, family) {
   const big = widget.addText(`${level}${range ? ` · ${range}` : ""}`);
   big.font = Font.boldSystemFont(16);
   big.minimumScaleFactor = 0.7;
-  const line = widget.addText(chargingText(s) || (s.stale ? `Endormie · ${ago(s.at)}` : "À jour"));
-  line.font = Font.systemFont(11);
-}
-
-/** Grand format : l'état de la voiture, une ligne par élément. */
-function statusRows(widget, s, pad, gap) {
-  const rows = [
-    [
-      "lock.fill",
-      "Verrou",
-      s.locked === false ? "Ouverte" : s.locked === true ? "Verrouillée" : "—",
-      s.locked === false,
-    ],
-    ["eye.fill", "Sentinelle", s.sentry ? "Activée" : "Désactivée", s.sentry],
-    ["fanblades.fill", "Climatisation", s.climateOn ? "Allumée" : "Éteinte", s.climateOn],
-    ["bolt.car.fill", "Recharge", chargingText(s) || "Débranchée", s.charging === "Charging"],
-    [
-      "gauge.with.dots.needle.33percent",
-      "Compteur",
-      typeof s.odometerKm === "number" ? `${s.odometerKm.toLocaleString("fr-FR")} km` : "—",
-      false,
-    ],
-  ];
-  widget.addSpacer(gap);
-  for (const [icon, label, value, lit] of rows) {
-    const row = widget.addStack();
-    row.centerAlignContent();
-    row.setPadding(pad, 0, pad, 0);
-    const box = row.addStack();
-    box.size = new Size(22, 18);
-    box.centerAlignContent();
-    addSymbol(box, symbol(icon, 15, lit ? RED : MUTE));
-    row.addSpacer(10);
-    const name = row.addText(label);
-    name.font = Font.systemFont(14);
-    name.textColor = MUTE;
-    row.addSpacer();
-    const text = row.addText(value);
-    text.font = Font.semiboldSystemFont(14);
-    text.textColor = lit ? RED : WHITE;
-    text.lineLimit = 1;
-  }
+  const alerts = Array.isArray(s.alerts) ? s.alerts : [];
+  const day =
+    s.day && s.day.count ? `${s.day.count} RDV${typeof s.day.km === "number" ? ` · ${s.day.km} km` : ""}` : "";
+  const second = widget.addText(
+    alerts[0] || chargingText(s) || day || (s.stale ? `Endormie · ${ago(s.at)}` : "À jour"),
+  );
+  second.font = Font.systemFont(11);
+  second.lineLimit = 1;
 }
 
 /** La photo de la voiture telle que l'appli la dessine : débranchée,
@@ -206,10 +172,14 @@ function header(widget, s) {
     head.addSpacer(6);
     addSymbol(head, symbol("eye.fill", 13, RED));
   }
+  if (Array.isArray(s.alerts) && s.alerts.length) {
+    head.addSpacer(6);
+    addSymbol(head, symbol("exclamationmark.triangle.fill", 13, RED));
+  }
 }
 
 /** Le pourcentage, la barre, l'autonomie et la recharge. */
-function batteryBlock(stack, s, barWidth, size) {
+function batteryBlock(stack, s, barWidth, size, compact) {
   const row = stack.addStack();
   row.bottomAlignContent();
   const level = row.addText(typeof s.level === "number" ? `${s.level}` : "—");
@@ -231,7 +201,7 @@ function batteryBlock(stack, s, barWidth, size) {
   const range = stack.addText(
     [
       typeof s.rangeKm === "number" ? `${s.rangeKm} km` : null,
-      typeof s.limit === "number" ? `limite ${s.limit} %` : null,
+      typeof s.limit === "number" && !compact ? `limite ${s.limit} %` : null,
     ]
       .filter(Boolean)
       .join(" · "),
@@ -249,68 +219,173 @@ function batteryBlock(stack, s, barWidth, size) {
   }
 }
 
-function temperatures(stack, s) {
-  const temps = [
-    typeof s.insideC === "number" ? `${Math.round(s.insideC)}° dedans` : null,
-    typeof s.outsideC === "number" ? `${Math.round(s.outsideC)}° dehors` : null,
-    s.climateOn ? "clim allumée" : null,
-  ].filter(Boolean);
-  if (!temps.length) return;
-  const t = stack.addText(temps.join(" · "));
-  t.font = Font.systemFont(12);
-  t.textColor = MUTE;
-  t.lineLimit = 1;
-  t.minimumScaleFactor = 0.8;
-}
-
 function footer(widget, s) {
   const foot = widget.addText(s.stale ? `Endormie · ${ago(s.at)}` : `À jour · ${ago(s.at) || "à l'instant"}`);
   foot.font = Font.systemFont(10);
   foot.textColor = MUTE;
 }
 
+const GREEN = new Color("#3fbf73");
+const euros = (value) => value.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+const alertsOf = (s) => (Array.isArray(s.alerts) ? s.alerts : []);
+
+function line(stack, text, size, color, bold) {
+  const t = stack.addText(text);
+  t.font = bold ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+  t.textColor = color;
+  t.lineLimit = 1;
+  t.minimumScaleFactor = 0.75;
+  return t;
+}
+
+/** Petite étiquette de section, en capitales grises. */
+function label(stack, text) {
+  const t = line(stack, text.toUpperCase(), 10, MUTE, true);
+  return t;
+}
+
+/** « 2 RDV · 232 km » pour la journée. */
+function dayHead(day) {
+  if (!day) return "Agenda indisponible";
+  if (!day.count) return `${day.label} : aucun rendez-vous`;
+  return `${day.count} RDV${typeof day.km === "number" ? ` · ${day.km} km` : ""}`;
+}
+
+/** La batterie au retour, en vert si elle suffit, en rouge sinon. */
+function returnLine(stack, day, size) {
+  if (!day || !day.count || typeof day.returnLevel !== "number") return;
+  const enough = day.returnLevel >= 15;
+  line(
+    stack,
+    enough ? `${day.returnLevel} % au retour` : `Recharger : ${Math.max(0, day.returnLevel)} % au retour`,
+    size,
+    enough ? GREEN : RED,
+    false,
+  );
+}
+
+function monthLines(stack, month, size) {
+  if (!month) return;
+  const first = [
+    month.cost !== null && month.cost !== undefined ? euros(month.cost) : null,
+    `${month.kwh.toLocaleString("fr-FR")} kWh`,
+    typeof month.offpeakPct === "number" ? `${month.offpeakPct} % creuses` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  line(stack, first, size, WHITE, true);
+  if (typeof month.km === "number" && typeof month.petrol === "number") {
+    const saved = month.cost !== null && month.cost !== undefined ? month.petrol - month.cost : null;
+    line(
+      stack,
+      saved !== null && saved > 0
+        ? `${month.km.toLocaleString("fr-FR")} km · ${euros(saved)} économisés vs essence`
+        : `${month.km.toLocaleString("fr-FR")} km · ${euros(month.petrol)} en essence`,
+      size - 1,
+      saved !== null && saved > 0 ? GREEN : MUTE,
+      false,
+    );
+  }
+}
+
+function alertLines(stack, s, max, size) {
+  const alerts = alertsOf(s);
+  if (!alerts.length) {
+    line(stack, "Rien à signaler", size, GREEN, false);
+    return;
+  }
+  for (const alert of alerts.slice(0, max)) line(stack, alert, size, RED, false);
+  if (alerts.length > max)
+    line(stack, `+ ${alerts.length - max} autre${alerts.length - max > 1 ? "s" : ""}`, size - 1, MUTE, false);
+}
+
 async function homeScreen(widget, s, family) {
   widget.backgroundColor = BG;
   widget.setPadding(12, 14, 12, 14);
   header(widget, s);
-  const art = family === "small" ? null : await carArt(s);
-  if (art && family === "medium") {
-    // La batterie à gauche, la voiture à droite.
-    widget.addSpacer(2);
-    const row = widget.addStack();
-    row.centerAlignContent();
-    const left = row.addStack();
-    left.layoutVertically();
-    batteryBlock(left, s, 120, 34);
-    row.addSpacer();
-    const car = row.addImage(art);
-    car.imageSize = new Size(170, 88);
+  const day = s.day;
+  const alerts = alertsOf(s);
+
+  if (family === "small") {
+    widget.addSpacer(4);
+    batteryBlock(widget, s, 120, 32, true);
+    widget.addSpacer(4);
+    line(widget, dayHead(day), 12, WHITE, true);
+    if (alerts.length) line(widget, alerts[0], 11, RED, false);
+    else returnLine(widget, day, 11);
     widget.addSpacer();
-    footer(widget, s);
     return;
   }
-  if (art && family === "large") {
-    // La voiture en grand, la batterie à côté, puis l'état ligne par ligne.
+
+  if (family === "medium") {
     widget.addSpacer(4);
     const row = widget.addStack();
-    row.centerAlignContent();
-    const car = row.addImage(art);
-    car.imageSize = new Size(196, 102);
-    row.addSpacer(8);
+    row.topAlignContent();
+    const left = row.addStack();
+    left.layoutVertically();
+    batteryBlock(left, s, 112, 32, true);
+    row.addSpacer(14);
     const right = row.addStack();
     right.layoutVertically();
-    batteryBlock(right, s, 96, 34);
-    widget.addSpacer(2);
-    temperatures(widget, s);
-    statusRows(widget, s, 4, 6);
+    label(right, day ? day.label : "Journée");
+    line(right, dayHead(day), 15, WHITE, true);
+    returnLine(right, day, 12);
+    if (day && day.stops && day.stops.length)
+      line(right, day.stops.map((stop) => `${stop.time} ${stop.place}`).join(" · "), 11, MUTE, false);
     widget.addSpacer();
-    footer(widget, s);
+    if (alerts.length)
+      line(widget, `${alerts[0]}${alerts.length > 1 ? ` (+${alerts.length - 1})` : ""}`, 12, RED, false);
+    else if (s.month) {
+      const m = s.month;
+      line(
+        widget,
+        `${m.label} : ${m.cost !== null && m.cost !== undefined ? euros(m.cost) : `${m.kwh.toLocaleString("fr-FR")} kWh`}${typeof m.km === "number" ? ` · ${m.km.toLocaleString("fr-FR")} km` : ""}`,
+        12,
+        MUTE,
+        false,
+      );
+    }
     return;
   }
-  widget.addSpacer(6);
-  batteryBlock(widget, s, family === "small" ? 120 : family === "large" ? 300 : 290, family === "small" ? 34 : 38);
-  if (family !== "small") temperatures(widget, s);
-  if (family === "large") statusRows(widget, s, 7, 14);
+
+  // Grand : la voiture et la batterie, puis la journée, le mois et les alertes.
+  const art = await carArt(s);
+  widget.addSpacer(2);
+  const row = widget.addStack();
+  row.centerAlignContent();
+  if (art) {
+    const car = row.addImage(art);
+    car.imageSize = new Size(176, 91);
+    row.addSpacer(8);
+  }
+  const right = row.addStack();
+  right.layoutVertically();
+  batteryBlock(right, s, art ? 100 : 280, 32, false);
+  widget.addSpacer(8);
+
+  label(widget, `${day ? day.label : "Journée"} · ${dayHead(day)}`);
+  widget.addSpacer(2);
+  if (day && day.stops) {
+    for (const stop of day.stops.slice(0, 3)) {
+      const r = widget.addStack();
+      line(r, stop.time, 13, MUTE, false);
+      r.addSpacer(8);
+      line(r, stop.place, 13, WHITE, false);
+    }
+  }
+  returnLine(widget, day, 12);
+  widget.addSpacer(8);
+
+  if (s.month) {
+    label(widget, s.month.label);
+    widget.addSpacer(2);
+    monthLines(widget, s.month, 13);
+    widget.addSpacer(8);
+  }
+
+  label(widget, "À vérifier");
+  widget.addSpacer(2);
+  alertLines(widget, s, 2, 12);
   widget.addSpacer();
   footer(widget, s);
 }
