@@ -159,12 +159,25 @@ const TYRES: [string, string, string][] = [
 /** What needs a look, from the car's last data. */
 export function widgetAlerts(vehicle: Record<string, unknown>, charge: Record<string, unknown>): string[] {
   const alerts: string[] = [];
+  const low: { name: string; pressure: number; advised: unknown }[] = [];
   for (const [wheel, name, axle] of TYRES) {
     const pressure = vehicle[`tpms_pressure_${wheel}`];
     const advised = vehicle[`tpms_rcp_${axle}_value`];
     const warned = vehicle[`tpms_soft_warning_${wheel}`] === true || vehicle[`tpms_hard_warning_${wheel}`] === true;
     if (finite(pressure) && pressure > 0 && (warned || (finite(advised) && pressure < advised * 0.9)))
-      alerts.push(`Pneu ${name} bas : ${BAR(pressure)} bar${finite(advised) ? ` (conseillé ${BAR(advised)})` : ""}`);
+      low.push({ name, pressure, advised });
+  }
+  // One line for the tyres, however many the car flags.
+  const [one] = low;
+  if (low.length === 1 && one)
+    alerts.push(
+      `Pneu ${one.name} bas : ${BAR(one.pressure)} bar${finite(one.advised) ? ` (conseillé ${BAR(one.advised)})` : ""}`,
+    );
+  else if (low.length > 1) {
+    const pressures = low.map((tyre) => tyre.pressure);
+    const [min, max] = [Math.min(...pressures), Math.max(...pressures)];
+    const range = BAR(min) === BAR(max) ? `${BAR(min)} bar` : `${BAR(min)} à ${BAR(max)} bar`;
+    alerts.push(`${low.length === 4 ? "Les 4 pneus" : `${low.length} pneus`} à regonfler : ${range}`);
   }
   const update = (vehicle.software_update ?? {}) as Record<string, unknown>;
   if (typeof update.status === "string" && update.status && update.status !== "none") {

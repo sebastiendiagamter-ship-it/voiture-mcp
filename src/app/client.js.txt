@@ -712,7 +712,7 @@
       if (state === "asleep") wakeAndWait(true).then(() => refresh(true), () => {});
     });
     loadAgenda(false);
-    loadPhoto().then(drawWidgetArt);
+    loadPhoto().then(() => drawWidgetArt());
     if ($("v-location").classList.contains("show")) scheduleLive(3000);
     // Listen for « KIT … » commands for as long as the app is open (Réglages
     // can turn this off). A dictation the phone refuses just stays quiet.
@@ -2712,6 +2712,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   function drawScanner(ctx, scale) {
     const { x1, y1, x2, y2, height } = widgetScene.scanner;
     const length = Math.hypot(x2 - x1, y2 - y1);
+    // Older Safari has no roundRect: a plain bar then.
+    const bar = () =>
+      ctx.roundRect ? ctx.roundRect(0, -height / 2, length, height, 2) : ctx.rect(0, -height / 2, length, height);
     ctx.save();
     ctx.translate(x1, y1);
     ctx.rotate(Math.atan2(y2 - y1, x2 - x1));
@@ -2719,12 +2722,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     ctx.shadowBlur = 7 * scale;
     ctx.fillStyle = "rgba(30,0,0,.8)";
     ctx.beginPath();
-    ctx.roundRect(0, -height / 2, length, height, 2);
+    bar();
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(0, -height / 2, length, height, 2);
+    bar();
     ctx.clip();
     // The light and its fading trail, as the bar shows it on the home page.
     const spot = (at, alpha) => {
@@ -2813,7 +2816,23 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       localStorage.removeItem(WIDGET_ART_KEY);
     } catch {}
   }
-  async function drawWidgetArt() {
+  const WIDGET_ART_AT = "voiture.widget-art-at";
+  function showWidgetArt(text) {
+    let at = null;
+    try {
+      at = localStorage.getItem(WIDGET_ART_AT);
+    } catch {}
+    $("widget-art-status").textContent =
+      text || (at ? `Images de la voiture envoyées au widget le ${dateTime(Number(at))}.` : "Images de la voiture pas encore envoyées au widget.");
+  }
+  showWidgetArt();
+  $("widget-art-redraw").addEventListener("click", () => {
+    forgetWidgetArt();
+    if (!widgetScene.photo) return showWidgetArt("Ajoutez d'abord la photo de la voiture (Réglages › Photo).");
+    showWidgetArt("Dessin en cours…");
+    drawWidgetArt(true);
+  });
+  async function drawWidgetArt(asked = false) {
     const img = widgetScene.photo && widgetScene.photo.img;
     if (!img || !img.naturalWidth || !widgetScene.cable || !unlock.token) return;
     // One drawing per photo (and per look of the drawing).
@@ -2832,10 +2851,14 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       }
       try {
         localStorage.setItem(WIDGET_ART_KEY, mark);
+        localStorage.setItem(WIDGET_ART_AT, String(Date.now()));
       } catch {}
+      showWidgetArt();
+      if (asked) toast("✓ Images du widget redessinées : touchez ▶ dans Scriptable pour les voir.");
     } catch {
       // Tried again next time the photo shows.
       widgetScene.sent = "";
+      showWidgetArt("L'envoi des images au widget a échoué : réessayez.");
     }
   }
 
