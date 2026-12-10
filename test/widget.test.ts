@@ -1,7 +1,17 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AgendaEvent } from "../src/app/agenda";
-import { dayEvents, monthStart, town, widgetAlerts, widgetDay, widgetMonth } from "../src/app/widget";
+import {
+  dayEvents,
+  monthStart,
+  parkedSince,
+  town,
+  widgetAlerts,
+  widgetClimate,
+  widgetDay,
+  widgetMonth,
+  widgetParking,
+} from "../src/app/widget";
 
 const event = (start: string, end: string, place: string, extra: Partial<AgendaEvent> = {}): AgendaEvent => ({
   title: "RDV",
@@ -17,7 +27,7 @@ const event = (start: string, end: string, place: string, extra: Partial<AgendaE
 
 describe("widget extras", () => {
   beforeEach(async () => {
-    for (const prefix of ["widget:", "geo:", "charges:", "battery:", "app:home-address"])
+    for (const prefix of ["widget:", "geo:", "rev:", "charges:", "battery:", "app:home-address"])
       for (const key of (await env.OAUTH_KV.list({ prefix })).keys) await env.OAUTH_KV.delete(key.name);
   });
 
@@ -92,6 +102,7 @@ describe("widget extras", () => {
       ],
       km: 232,
       returnLevel: 28,
+      next: { at: "2026-12-10T08:00:00.000Z", minutes: 25 },
     });
     // Kept for six hours: the router is not asked again.
     await widgetDay(withScript, { level: 80, rangeKm: 360 }, fetcher, async () => {}, now);
@@ -164,5 +175,69 @@ describe("widget extras", () => {
       ]),
     );
     expect(widgetAlerts({ ...allFour, locked: true }, {})).toEqual(["Les 4 pneus à regonfler : 2,6 à 2,8 bar"]);
+  });
+
+  it("says when to start the climate before the next appointment", () => {
+    const now = Date.parse("2026-12-10T16:00:00Z"); // 17:00 in Paris
+    const next = { at: "2026-12-10T18:00:00Z", minutes: 25 };
+    expect(widgetClimate({ outside_temp: 5.6, inside_temp: 9.2 }, next, now)).toEqual({
+      outsideC: 6,
+      insideC: 9,
+      on: false,
+      advice: "Préchauffer à 18:20",
+    });
+    expect(widgetClimate({ outside_temp: 14 }, next, now).advice).toBeNull();
+    expect(widgetClimate({ outside_temp: 30 }, next, now).advice).toBe("Rafraîchir à 18:20");
+    expect(widgetClimate({ outside_temp: 2, is_climate_on: true }, next, now)).toMatchObject({
+      on: true,
+      advice: null,
+    });
+    expect(widgetClimate({ outside_temp: 2 }, next, Date.parse("2026-12-10T17:25:00Z")).advice).toBe(
+      "Préchauffer maintenant",
+    );
+    const tomorrow = { at: "2026-12-11T07:30:00Z", minutes: 20 };
+    expect(widgetClimate({ outside_temp: 2 }, tomorrow, Date.parse("2026-12-10T20:00:00Z")).advice).toBe(
+      "Préchauffer demain à 07:55",
+    );
+    expect(widgetClimate({ outside_temp: 2 }, null, now).advice).toBeNull();
+  });
+
+  it("finds since when the car is parked", () => {
+    const now = Date.parse("2026-12-10T08:00:00Z");
+    const min = (iso: string) => Math.round(Date.parse(iso) / 60_000);
+    const samples: [number, number, number, number, number][] = [
+      [min("2026-12-09T15:00:00Z"), 90, 400, 1000, 0],
+      [min("2026-12-09T17:12:00Z"), 80, 360, 1042.3, 0],
+      [min("2026-12-09T22:00:00Z"), 80, 360, 1042.3, 1],
+    ];
+    expect(parkedSince(samples, 1042.4, now)).toBe("hier 18:12");
+    expect(parkedSince(samples, 1060, now)).toBeNull();
+    expect(parkedSince(samples.slice(1), 1042.3, now)).toBeNull();
+  });
+
+  it("names where the car is parked: home, or the town", async () => {
+    await env.OAUTH_KV.put("app:home-address", JSON.stringify({ address: "Léognan", placeId: "" }));
+    let reverse = 0;
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/search") return Response.json([{ lat: "44.7290", lon: "-0.6010" }]);
+      reverse += 1;
+      return Response.json({ address: { town: "Talence", postcode: "33400" } });
+    }) as typeof fetch;
+    const wait = async () => {};
+    expect(
+      await widgetParking(env, { latitude: 44.7301, longitude: -0.6003 }, { sentry_mode: false }, null, fetcher, wait),
+    ).toEqual({ moving: false, speedKmh: null, place: "À la maison", since: null, sentry: false });
+    const away = { latitude: 44.8077, longitude: -0.5886 };
+    expect(await widgetParking(env, away, { sentry_mode: true }, null, fetcher, wait)).toMatchObject({
+      place: "Talence",
+      sentry: true,
+    });
+    await widgetParking(env, away, {}, null, fetcher, wait);
+    expect(reverse).toBe(1);
+    expect(await widgetParking(env, { shift_state: "D", speed: 50 }, {}, null, fetcher, wait)).toMatchObject({
+      moving: true,
+      speedKmh: 80,
+    });
   });
 });

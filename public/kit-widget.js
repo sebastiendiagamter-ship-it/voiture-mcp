@@ -299,6 +299,29 @@ function alertLines(stack, s, max, size) {
     line(stack, `+ ${alerts.length - max} autre${alerts.length - max > 1 ? "s" : ""}`, size - 1, MUTE, false);
 }
 
+const BLUE = new Color("#6fb1ff");
+const degrees = (value) => (typeof value === "number" ? `${value}°` : "–");
+
+/** Climat : les températures, puis quand préchauffer avant le prochain RDV. */
+function climateBlock(stack, c, size) {
+  label(stack, "Climat");
+  stack.addSpacer(2);
+  line(stack, `${degrees(c.outsideC)} dehors · ${degrees(c.insideC)} dedans`, size, WHITE, false);
+  if (c.on) line(stack, "Clim en marche", size - 1, GREEN, false);
+  else if (c.advice) line(stack, c.advice, size - 1, BLUE, false);
+  else line(stack, "Pas besoin de préchauffer", size - 1, MUTE, false);
+}
+
+/** Stationnement : où et depuis quand, et la Sentinelle. */
+function parkingBlock(stack, p, size) {
+  label(stack, p.moving ? "En route" : "Stationnement");
+  stack.addSpacer(2);
+  if (p.moving)
+    line(stack, typeof p.speedKmh === "number" ? `${p.speedKmh} km/h` : "En train de rouler", size, WHITE, false);
+  else line(stack, `${p.place || "Position inconnue"}${p.since ? ` depuis ${p.since}` : ""}`, size, WHITE, false);
+  line(stack, p.sentry ? "Sentinelle activée" : "Sentinelle désactivée", size - 1, p.sentry ? GREEN : MUTE, false);
+}
+
 async function homeScreen(widget, s, family) {
   widget.backgroundColor = BG;
   widget.setPadding(12, 14, 12, 14);
@@ -366,7 +389,8 @@ async function homeScreen(widget, s, family) {
   label(widget, `${day ? day.label : "Journée"} · ${dayHead(day)}`);
   widget.addSpacer(2);
   if (day && day.stops) {
-    for (const stop of day.stops.slice(0, 3)) {
+    // Avec deux alertes, deux rendez-vous seulement, pour garder la place du bas.
+    for (const stop of day.stops.slice(0, alerts.length > 1 ? 2 : 3)) {
       const r = widget.addStack();
       line(r, stop.time, 13, MUTE, false);
       r.addSpacer(8);
@@ -386,6 +410,25 @@ async function homeScreen(widget, s, family) {
   label(widget, "À vérifier");
   widget.addSpacer(2);
   alertLines(widget, s, 2, 12);
+
+  if (s.climate || s.parking) {
+    widget.addSpacer(8);
+    const cols = widget.addStack();
+    cols.topAlignContent();
+    if (s.climate) {
+      const left = cols.addStack();
+      left.layoutVertically();
+      left.size = new Size(s.parking ? 148 : 0, 0);
+      climateBlock(left, s.climate, 12);
+    }
+    if (s.climate && s.parking) cols.addSpacer(10);
+    if (s.parking) {
+      const right = cols.addStack();
+      right.layoutVertically();
+      parkingBlock(right, s.parking, 12);
+    }
+    cols.addSpacer();
+  }
   widget.addSpacer();
   footer(widget, s);
 }

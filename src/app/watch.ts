@@ -22,7 +22,7 @@ import { readHome } from "./home";
 import { imageType, photoVersion, WIDGET_ART, widgetArtKey } from "./photo";
 import { type VoiceIntent, voiceParser } from "./voice-parser";
 import { base64url } from "./webauthn";
-import { widgetAlerts, widgetDay, widgetMonth } from "./widget";
+import { widgetAlerts, widgetClimate, widgetDay, widgetMonth, widgetParking } from "./widget";
 
 export const WATCH_PATH = "/voix";
 export const WIDGET_PATH = "/widget";
@@ -350,7 +350,7 @@ export async function handleWatchWidget(
   const art = await env.OAUTH_KV.get(widgetArtKey("charge"), "arrayBuffer");
   const tools = toolRunner(env);
   let answer = await tools.call("tesla_vehicle_data", {
-    endpoints: ["charge_state", "climate_state", "vehicle_state"],
+    endpoints: ["charge_state", "climate_state", "vehicle_state", "location_data"],
   });
   const stale = !answer.ok;
   if (stale) answer = await tools.call("tesla_vehicle_data_cached", {});
@@ -362,16 +362,21 @@ export async function handleWatchWidget(
   const c = data.charge_state ?? {};
   const k = data.climate_state ?? {};
   const v = data.vehicle_state ?? {};
+  const g = data.drive_state ?? {};
   const n = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
   const miles = n(c.battery_range);
   const odometer = n(v.odometer);
   const stamp = n(c.timestamp) ?? n(v.timestamp);
   const level = n(c.battery_level);
   const rangeKm = miles === null ? null : Math.round(miles * 1.609344);
+  const exactKm = odometer === null ? null : odometer * 1.609344;
+  const odometerKm = exactKm === null ? null : Math.round(exactKm);
   const [day, month] = await Promise.all([
     widgetDay(env, { level, rangeKm }, fetcher, wait).catch(() => null),
     widgetMonth(env).catch(() => null),
   ]);
+  // After the day plan: both may ask OpenStreetMap, one lookup at a time.
+  const parking = await widgetParking(env, g, v, exactKm, fetcher, wait).catch(() => null);
   return Response.json(
     {
       ok: true,
@@ -388,11 +393,13 @@ export async function handleWatchWidget(
       climateOn: k.is_climate_on === true,
       insideC: n(k.inside_temp),
       outsideC: n(k.outside_temp),
-      odometerKm: odometer === null ? null : Math.round(odometer * 1.609344),
+      odometerKm,
       art: art ? await photoVersion(art) : null,
       day,
       month,
       alerts: widgetAlerts(v, c),
+      climate: widgetClimate(k, day?.next ?? null),
+      parking,
     },
     { headers },
   );

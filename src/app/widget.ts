@@ -7,15 +7,20 @@
 //   Superchargers at his average price), the kilometres driven, and what the
 //   same kilometres would have cost in petrol;
 // - the alerts: tyre pressure, a software update, an opening left open, a
-//   low battery.
+//   low battery;
+// - the climate: the temperatures, and when to start the climate before the
+//   next appointment when it is cold or hot outside;
+// - the parking: where the car stands (home, or the town, from
+//   OpenStreetMap, kept 90 days), since when (from the watcher's readings),
+//   and whether Sentry Mode is on.
 // Never wakes the car: it reads the data /widget already got.
 
 import type { Env } from "../env";
 import { type AgendaEvent, fetchAgenda } from "./agenda";
-import { distance, readSamples } from "./battery";
+import { distance, readSamples, type Sample } from "./battery";
 import { chargeTotals, readFastPrice, readFuel, readSessions, readTariff } from "./charges";
 import { readHome } from "./home";
-import { freeLegs, readPoint } from "./route";
+import { freeLegs, locate, readPoint, USER_AGENT } from "./route";
 
 export type WidgetDay = {
   label: string;
@@ -23,6 +28,16 @@ export type WidgetDay = {
   stops: { time: string; place: string }[];
   km: number | null;
   returnLevel: number | null;
+  /** The next appointment's start and the drive to it, for the climate advice. */
+  next: { at: string; minutes: number | null } | null;
+};
+export type WidgetClimate = { outsideC: number | null; insideC: number | null; on: boolean; advice: string | null };
+export type WidgetParking = {
+  moving: boolean;
+  speedKmh: number | null;
+  place: string | null;
+  since: string | null;
+  sentry: boolean;
 };
 export type WidgetMonth = {
   label: string;
@@ -93,15 +108,15 @@ export async function widgetDay(
 ): Promise<WidgetDay | null> {
   const agenda = (await (await fetchAgenda(env, fetcher)).json()) as { events?: AgendaEvent[] };
   const { label, events } = dayEvents(agenda.events ?? [], now);
-  if (!events.length) return { label, count: 0, stops: [], km: 0, returnLevel: car.level };
+  if (!events.length) return { label, count: 0, stops: [], km: 0, returnLevel: car.level, next: null };
   const chosen = events.slice(0, 8);
   const home = (await readHome(env)).address;
   const places = [...(home ? [home] : []), ...chosen.map((event) => event.place), ...(home ? [home] : [])];
   // The same plan is worked out once every six hours at most.
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(places.join("|"))));
-  const key = `widget:day:${[...digest.slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-  let km = (await env.OAUTH_KV.get(key, "json")) as number | null;
-  if (km === null) {
+  const key = `widget:day2:${[...digest.slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  let plan = (await env.OAUTH_KV.get(key, "json")) as { km: number; minutes: (number | null)[] } | null;
+  if (plan === null) {
     const { legs } = await freeLegs(
       env,
       places.map((address) => readPoint({ address })),
@@ -109,10 +124,16 @@ export async function widgetDay(
       wait,
     );
     const found = legs.filter((leg) => leg !== null);
-    km = found.length ? Math.round(found.reduce((total, leg) => total + (leg?.km ?? 0), 0)) : -1;
-    await env.OAUTH_KV.put(key, JSON.stringify(km), { expirationTtl: 6 * 3600 });
+    plan = {
+      km: found.length ? Math.round(found.reduce((total, leg) => total + (leg?.km ?? 0), 0)) : -1,
+      // The drive to each appointment (from home, then from the one before).
+      minutes: chosen.map((_, i) => legs[home ? i : i - 1]?.minutes ?? null),
+    };
+    await env.OAUTH_KV.put(key, JSON.stringify(plan), { expirationTtl: 6 * 3600 });
   }
-  const driven = km < 0 ? null : km;
+  const driven = plan.km < 0 ? null : plan.km;
+  const nextIndex = chosen.findIndex((event) => Date.parse(event.start) > now);
+  const next = chosen[nextIndex];
   const perPercent = finite(car.level) && finite(car.rangeKm) && car.level > 0 ? car.rangeKm / car.level : null;
   return {
     label,
@@ -121,7 +142,126 @@ export async function widgetDay(
     km: driven,
     returnLevel:
       driven !== null && perPercent && finite(car.level) ? Math.round(car.level - driven / perPercent) : null,
+    next: next ? { at: next.start, minutes: plan.minutes[nextIndex] ?? null } : null,
   };
+}
+
+const COLD_C = 7;
+const HOT_C = 27;
+const PREHEAT_MIN = 15;
+
+/** The temperatures, and when to start the climate: 15 minutes before
+ * leaving for the next appointment (today's, or tomorrow's first) when it is
+ * 7° or less, or 27° or more, outside. */
+export function widgetClimate(
+  climate: Record<string, unknown>,
+  next: WidgetDay["next"],
+  now = Date.now(),
+): WidgetClimate {
+  const outsideC = finite(climate.outside_temp) ? Math.round(climate.outside_temp) : null;
+  const insideC = finite(climate.inside_temp) ? Math.round(climate.inside_temp) : null;
+  const on = climate.is_climate_on === true;
+  let advice: string | null = null;
+  const start = next ? Date.parse(next.at) : Number.NaN;
+  if (!on && outsideC !== null && (outsideC <= COLD_C || outsideC >= HOT_C) && next && start > now) {
+    const leave = start - (next.minutes ?? 20) * 60_000;
+    const at = leave - PREHEAT_MIN * 60_000;
+    const verb = outsideC <= COLD_C ? "Préchauffer" : "Rafraîchir";
+    if (leave <= now) advice = null;
+    else if (at <= now) advice = `${verb} maintenant`;
+    else if (start - now <= 18 * 3_600_000)
+      advice = `${verb} ${parisDay(at) === parisDay(now) ? "à" : "demain à"} ${HOUR.format(new Date(at))}`;
+  }
+  return { outsideC, insideC, on, advice };
+}
+
+const DATE = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "short" });
+
+/** When the car stopped where it is: the first of the watcher's readings
+ * with today's odometer (null when the readings do not reach that far). */
+export function parkedSince(samples: Sample[], odometerKm: number | null, now = Date.now()): string | null {
+  const last = samples[samples.length - 1];
+  if (odometerKm === null || !last || Math.abs(last[3] - odometerKm) > 1) return null;
+  let first = samples.length - 1;
+  while (first > 0 && Math.abs((samples[first - 1] as Sample)[3] - odometerKm) <= 0.5) first -= 1;
+  if (first === 0) return null;
+  const at = (samples[first] as Sample)[0] * 60_000;
+  if (parisDay(at) === parisDay(now)) return HOUR.format(new Date(at));
+  if (parisDay(at) === parisDay(now - 86_400_000)) return `hier ${HOUR.format(new Date(at))}`;
+  return `le ${DATE.format(new Date(at))}`;
+}
+
+const HOME_KM = 0.25;
+const REVERSE_TTL = 90 * 86_400;
+
+/** Kilometres between two points (haversine). */
+function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 12_742 * Math.asin(Math.sqrt(h));
+}
+
+/** The town at a point, from OpenStreetMap (kept 90 days for each 100 m square). */
+async function townAt(
+  env: Env,
+  point: { lat: number; lng: number },
+  fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
+): Promise<string | null> {
+  const key = `rev:v1:${point.lat.toFixed(3)},${point.lng.toFixed(3)}`;
+  const kept = await env.OAUTH_KV.get(key);
+  if (kept !== null) return kept || null;
+  // One Nominatim lookup a second, as its usage policy asks.
+  await wait(1100);
+  const url = new URL("https://nominatim.openstreetmap.org/reverse");
+  url.search = new URLSearchParams({
+    format: "jsonv2",
+    zoom: "14",
+    lat: point.lat.toFixed(5),
+    lon: point.lng.toFixed(5),
+  }).toString();
+  const response = await fetcher(url, { headers: { "User-Agent": USER_AGENT, "Accept-Language": "fr" } }).catch(
+    () => null,
+  );
+  if (!response?.ok) return null;
+  const address = ((await response.json()) as { address?: Record<string, unknown> }).address ?? {};
+  const name = ["city", "town", "village", "municipality", "suburb"]
+    .map((field) => address[field])
+    .find((value): value is string => typeof value === "string" && value.length > 0);
+  const found = name ? name.slice(0, 40) : "";
+  await env.OAUTH_KV.put(key, found, { expirationTtl: REVERSE_TTL });
+  return found || null;
+}
+
+export async function widgetParking(
+  env: Env,
+  drive: Record<string, unknown>,
+  vehicle: Record<string, unknown>,
+  odometerKm: number | null,
+  fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
+  now = Date.now(),
+): Promise<WidgetParking> {
+  const sentry = vehicle.sentry_mode === true;
+  const shift = drive.shift_state;
+  if (shift === "D" || shift === "R" || shift === "N") {
+    const speedKmh = finite(drive.speed) ? Math.round(drive.speed * 1.609344) : null;
+    return { moving: true, speedKmh, place: null, since: null, sentry };
+  }
+  const since = parkedSince(await readSamples(env), odometerKm, now);
+  let place: string | null = null;
+  if (finite(drive.latitude) && finite(drive.longitude)) {
+    const point = { lat: drive.latitude, lng: drive.longitude };
+    const home = (await readHome(env)).address;
+    const homePoint = home ? await locate(env, home, fetcher, () => wait(1100)).catch(() => null) : null;
+    place =
+      homePoint && kmBetween(point, homePoint) <= HOME_KM
+        ? "À la maison"
+        : await townAt(env, point, fetcher, wait).catch(() => null);
+  }
+  return { moving: false, speedKmh: null, place, since, sentry };
 }
 
 export async function widgetMonth(env: Env, now = Date.now()): Promise<WidgetMonth> {
