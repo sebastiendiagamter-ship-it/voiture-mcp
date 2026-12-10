@@ -2,9 +2,11 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AgendaEvent } from "../src/app/agenda";
 import {
+  carAtHome,
   dayEvents,
   monthStart,
   parkedSince,
+  tomorrowPlan,
   town,
   widgetAlerts,
   widgetClimate,
@@ -107,6 +109,17 @@ describe("widget extras", () => {
     // Kept for six hours: the router is not asked again.
     await widgetDay(withScript, { level: 80, rangeKm: 360 }, fetcher, async () => {}, now);
     expect(routed).toBe(1);
+    // The evening before: tomorrow's appointments, the same plan kept.
+    const eve = Date.parse("2026-12-09T19:00:00Z");
+    expect(await tomorrowPlan(withScript, fetcher, async () => {}, eve)).toEqual({ count: 2, km: 232 });
+    expect(routed).toBe(1);
+    expect(await tomorrowPlan(withScript, fetcher, async () => {}, now)).toBeNull();
+    // At home when the last position seen is within 250 m of the address.
+    expect(await carAtHome(withScript, fetcher, async () => {})).toBeNull();
+    await env.OAUTH_KV.put("car:position", JSON.stringify({ lat: 44.801, lng: -0.6, at: now }));
+    expect(await carAtHome(withScript, fetcher, async () => {})).toBe(true);
+    await env.OAUTH_KV.put("car:position", JSON.stringify({ lat: 44.83, lng: -0.6, at: now }));
+    expect(await carAtHome(withScript, fetcher, async () => {})).toBe(false);
   });
 
   it("adds up the month: charging cost, kilometres and the petrol equivalent", async () => {

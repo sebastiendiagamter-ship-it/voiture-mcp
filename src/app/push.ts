@@ -30,6 +30,7 @@ export const ALERTS = [
   "tires",
   "departure",
   "recap",
+  "bilan",
 ] as const;
 export type Alert = (typeof ALERTS)[number];
 export type Prefs = Record<Alert, boolean>;
@@ -44,6 +45,7 @@ const DEFAULT_PREFS: Prefs = {
   // to prepare the car before the first appointment. Off until chosen.
   departure: false,
   recap: true,
+  bilan: true,
 };
 
 export type PushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };

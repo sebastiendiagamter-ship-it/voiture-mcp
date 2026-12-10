@@ -195,6 +195,11 @@ input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
 label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
 .inline{display:flex;gap:8px}
+.bilan-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bilan-head .btn{padding:6px 14px}
+#bilan-img{display:block;width:100%;border-radius:12px;margin-top:10px}
+.bilan-set{margin-top:12px}
+.bilan-set summary{cursor:pointer;color:var(--mute);font-size:14px}
 .three .btn,.route-buttons .btn{font-size:11px;letter-spacing:0;padding:12px 4px}
 .list .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .list .item:first-child{border-top:0;padding-top:0}
@@ -688,6 +693,29 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <svg class="bat-chart" id="bat-chart" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="d" id="bat-note">—</div>
   </div>
+  <div class="card" id="bilan-box">
+    <div class="bilan-head">
+      <button type="button" class="btn" id="bilan-prev" aria-label="Mois précédent">‹</button>
+      <div class="t" id="bilan-title">Bilan du mois</div>
+      <button type="button" class="btn" id="bilan-next" aria-label="Mois suivant">›</button>
+    </div>
+    <img id="bilan-img" alt="Bilan du mois à partager" hidden>
+    <div class="d" id="bilan-note">—</div>
+    <button type="button" class="btn primary wide" id="bilan-share" style="margin-top:10px" hidden>Partager l'image</button>
+    <details class="bilan-set">
+      <summary>Réglages de l'image</summary>
+      <label class="f" for="bilan-line1">Première ligne en bas</label>
+      <input type="text" id="bilan-line1" maxlength="40" placeholder="ex. Agence Bordeaux-Nord" autocomplete="off" style="width:100%">
+      <label class="f" for="bilan-line2">Deuxième ligne en bas</label>
+      <input type="text" id="bilan-line2" maxlength="40" placeholder="ex. 05.35.54.13.95" autocomplete="off" style="width:100%">
+      <label class="f" for="bilan-zone">Zone des missions (facultatif)</label>
+      <input type="text" id="bilan-zone" maxlength="40" placeholder="ex. en Gironde" autocomplete="off" style="width:100%">
+      <button type="button" class="btn wide" id="bilan-save" style="margin-top:10px">Enregistrer</button>
+      <div class="d" style="margin-top:12px" id="bilan-band-note">Bandeau du bas : une image PNG de 1080 px de large, posée en bas de l'image.</div>
+      <div class="two"><label class="btn" for="bilan-band-file">Choisir le bandeau</label><button type="button" class="btn" id="bilan-band-del">Retirer le bandeau</button></div>
+      <input type="file" id="bilan-band-file" accept="image/png,image/jpeg,image/webp" hidden>
+    </details>
+  </div>
 </section>
 
 <section class="view" id="v-media">
@@ -818,10 +846,11 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <div class="srow"><div class="s-txt"><div class="t">Recharge interrompue</div></div><button type="button" class="switch" data-push="charge_stopped" aria-label="Recharge interrompue"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Restée déverrouillée</div></div><button type="button" class="switch" data-push="unlocked" aria-label="Restée déverrouillée"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Porte, coffre ou vitre ouverts</div></div><button type="button" class="switch" data-push="open" aria-label="Porte, coffre ou vitre ouverts"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Batterie basse le soir</div></div><button type="button" class="switch" data-push="battery_low" aria-label="Batterie basse le soir"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Brancher la voiture le soir</div><div class="d">Entre 19 h et 22 h, à la maison : si les RDV de demain laisseraient moins de 15 % au retour, ou sous 25 %</div></div><button type="button" class="switch" data-push="battery_low" aria-label="Brancher la voiture le soir"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Pression des pneus basse</div></div><button type="button" class="switch" data-push="tires" aria-label="Pression des pneus basse"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Préparer le départ</div><div class="d">20 min avant le premier rendez-vous du jour : habitacle chauffé et adresse envoyée au GPS</div></div><button type="button" class="switch" data-push="departure" aria-label="Préparer le départ"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Récap du lundi matin</div><div class="d">Km, recharges et leur coût, perte au repos de la semaine passée</div></div><button type="button" class="switch" data-push="recap" aria-label="Récap du lundi matin"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Bilan du mois</div><div class="d">Le 1er à 9 h : km, CO₂ évité et coût du mois passé, image à partager dans Recharge</div></div><button type="button" class="switch" data-push="bilan" aria-label="Bilan du mois"></button></div>
     </div>
     <div class="two"><button type="button" class="btn primary" id="push-on">Activer</button><button type="button" class="btn" id="push-test" data-run="pushTest">Envoyer un test</button></div>
     <button type="button" class="btn wide" id="push-off" data-run="pushOff" hidden>Désactiver sur cet iPhone</button>

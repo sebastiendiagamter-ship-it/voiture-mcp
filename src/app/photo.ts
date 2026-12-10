@@ -8,6 +8,7 @@
 // ?vue=widget-libre, widget-branchee and widget-charge hold the Home Screen
 // widget's three pictures (the car unplugged, plugged in, charging), drawn by
 // the app from the main photo; replacing or deleting that photo drops them.
+// ?vue=bandeau is the bottom band of the month's summary picture (/app/bilan).
 // The caller has already checked the session cookie and the Face ID unlock
 // token.
 
@@ -21,6 +22,7 @@ const PHOTO_KEYS = {
   "widget-libre": "app:widget-libre",
   "widget-branchee": "app:widget-branchee",
   "widget-charge": "app:widget-charge",
+  bandeau: "app:bilan-band",
 } as const;
 export const WIDGET_ART = ["libre", "branchee", "charge"] as const;
 export const widgetArtKey = (state: (typeof WIDGET_ART)[number]) => PHOTO_KEYS[`widget-${state}`];
