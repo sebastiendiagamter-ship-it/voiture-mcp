@@ -70,7 +70,7 @@ export function cleanEvents(answer: unknown): AgendaEvent[] {
   return events.sort((a, b) => a.start.localeCompare(b.start));
 }
 
-type ScriptAnswer = { ok?: unknown; erreur?: unknown; events?: unknown; placeId?: unknown };
+type ScriptAnswer = { ok?: unknown; erreur?: unknown; events?: unknown; placeId?: unknown; legs?: unknown };
 
 /** One call to the owner's script, or the error code to report. */
 export async function callScript(

@@ -2,7 +2,8 @@
 // Donne à l'appli « Ma voiture » tes rendez-vous des prochains jours : titre,
 // heure, adresse (avec son identifiant Google Maps, pour envoyer un trajet à
 // plusieurs étapes à la voiture) et nom de l'agenda. Rien d'autre n'est lu ni
-// envoyé.
+// envoyé. Calcule aussi, sur demande, les temps de trajet avec le trafic
+// prévu (Google Maps), pour l'onglet Trajet.
 //
 // Installation (une seule fois) :
 //  1. Colle ce code dans un nouveau projet sur script.google.com, puis enregistre.
@@ -32,6 +33,8 @@ function doGet(e) {
   if (!cle || p.k !== cle) return reponse({ ok: false, erreur: "cle" });
   // ?adresse=… : seulement l'identifiant Google Maps de cette adresse.
   if (p.adresse) return reponse({ ok: true, placeId: identifiantLieu(String(p.adresse).slice(0, 300)) });
+  // ?trajet={depart, points} : temps de trajet étape par étape, avec le trafic.
+  if (p.trajet) return reponse(trajet(String(p.trajet).slice(0, 8000)));
   const jours = Math.min(14, Math.max(1, Number(p.jours) || 7));
   const debut = new Date();
   debut.setHours(0, 0, 0, 0);
@@ -101,6 +104,81 @@ function identifiantLieu(adresse) {
   }
   cache.put(cleCache, id, 21600);
   return id;
+}
+
+// ---------------------------------------------------------------------------
+// Temps de trajet avec le trafic (Google Maps)
+// ---------------------------------------------------------------------------
+
+// demande : { depart: date ISO ou rien (maintenant), points: [{lat, lng} ou
+// {address, start, end}] }. Chaque étape part à l'heure où l'on quitte la
+// précédente : arrivée, ou fin du rendez-vous s'il commence plus tard.
+function trajet(texte) {
+  let demande;
+  try {
+    demande = JSON.parse(texte);
+  } catch (_erreur) {
+    return { ok: false, erreur: "trajet" };
+  }
+  const points = Array.isArray(demande.points) ? demande.points.slice(0, 12) : [];
+  const depart = demande.depart ? Date.parse(demande.depart) : Date.now();
+  let t = Math.max(Date.now(), Number.isFinite(depart) ? depart : Date.now());
+  const legs = [];
+  for (let i = 1; i < points.length; i++) {
+    const de = lieuTrajet(points[i - 1]);
+    const vers = lieuTrajet(points[i]);
+    const leg = de && vers ? etape(de, vers, new Date(t)) : null;
+    legs.push(leg);
+    if (!leg) continue;
+    t += leg.minutes * 60000;
+    const debut = Date.parse(points[i].start || "");
+    const fin = Date.parse(points[i].end || points[i].start || "");
+    if (Number.isFinite(debut) && Number.isFinite(fin)) t = Math.max(t, debut) + Math.max(0, fin - debut);
+  }
+  return { ok: true, legs };
+}
+
+function lieuTrajet(point) {
+  if (!point) return "";
+  if (typeof point.lat === "number" && typeof point.lng === "number") return `${point.lat},${point.lng}`;
+  return typeof point.address === "string" ? point.address.slice(0, 300) : "";
+}
+
+// Une étape, gardée 15 minutes en cache pour la même heure de départ (au
+// quart d'heure près). null si Google ne trouve pas le trajet.
+function etape(de, vers, depart) {
+  const cache = CacheService.getScriptCache();
+  const quart = Math.round(depart.getTime() / 900000);
+  const empreinte = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.MD5,
+    `${de}|${vers}|${quart}`,
+    Utilities.Charset.UTF_8,
+  );
+  const cleCache = `trajet:${Utilities.base64EncodeWebSafe(empreinte)}`;
+  const enCache = cache.get(cleCache);
+  if (enCache) return JSON.parse(enCache);
+  try {
+    const resultat = Maps.newDirectionFinder()
+      .setOrigin(de)
+      .setDestination(vers)
+      .setMode(Maps.DirectionFinder.Mode.DRIVING)
+      .setRegion("fr")
+      .setLanguage("fr")
+      .setDepart(depart)
+      .getDirections();
+    const leg = resultat.routes && resultat.routes[0] && resultat.routes[0].legs[0];
+    if (!leg) return null;
+    const avecTrafic = leg.duration_in_traffic;
+    const etapeTrouvee = {
+      minutes: Math.round((avecTrafic || leg.duration).value / 60),
+      km: Math.round(leg.distance.value / 100) / 10,
+      traffic: Boolean(avecTrafic),
+    };
+    cache.put(cleCache, JSON.stringify(etapeTrouvee), 900);
+    return etapeTrouvee;
+  } catch (_erreur) {
+    return null;
+  }
 }
 
 function reponse(objet) {

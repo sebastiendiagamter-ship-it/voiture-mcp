@@ -243,6 +243,18 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .route-title{font-weight:600;font-size:15px;line-height:1.25}
 .route-place{color:var(--mute);font-size:13px;line-height:1.3}
 .route-buttons{grid-template-columns:2fr 1fr}
+.route-depart{display:flex;flex-direction:column;gap:8px;padding:10px 2px 12px;border-top:1px solid var(--line)}
+.route-label{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.route-depart .seg button{white-space:nowrap;padding:10px 8px}
+.route-depart input{width:100%}
+.route-when{display:flex;gap:8px;align-items:center}
+.route-when .seg{flex:1}
+.route-when input[type="time"]{width:auto;flex:none;min-width:110px}
+.route-eta{font-size:13px;line-height:1.3;color:var(--mute)}
+.route-eta.ok{color:#3fae6a}
+.route-eta.late{color:#ffb020}
+.route-sum{font-size:13px;line-height:1.4;color:var(--mute);margin:2px 2px 8px}
+.route-sum b{color:var(--ink)}
 .rdv-go{width:44px;height:44px;border-radius:10px;background:var(--card2);border:1px solid var(--edge);display:grid;place-items:center;color:var(--accent-ink);flex:none}
 .topcar{position:relative;width:min(70%,260px);margin:8px auto 0;aspect-ratio:200/420}
 .topcar-art{display:block;width:100%;height:100%}
