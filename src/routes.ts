@@ -7,6 +7,7 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { APP_AGENDA_PATH, fetchAgenda } from "./app/agenda";
 import { APP_BATTERY_PATH, handleAppBattery } from "./app/battery";
+import { APP_BILAN_PATH, handleAppBilan } from "./app/bilan";
 import { APP_CHARGES_PATH, handleAppCharges } from "./app/charges";
 import { APP_HOME_PATH, handleHome } from "./app/home";
 import { APP_ICON_PATH, customIcon, handleIcon, withIconVersion } from "./app/icon";
@@ -289,6 +290,13 @@ async function handleAppBatteryRoute(request: Request, env: Env): Promise<Respon
   return handleAppBattery(env);
 }
 
+async function handleAppBilanRoute(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleAppBilan(request, env);
+}
+
 /** /watcher: the owner's watcher, with the same bearer token (or OAuth
  * token) as /mcp. */
 async function handleWatcherRoute(request: Request, env: Env): Promise<Response> {
@@ -377,6 +385,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_CHARGES_PATH && request.method === "POST") return handleAppChargesRoute(request, env);
   if (url.pathname === APP_BATTERY_PATH && request.method === "POST") return handleAppBatteryRoute(request, env);
   if (url.pathname === APP_ROUTE_PATH && request.method === "POST") return handleAppRouteRoute(request, env);
+  if (url.pathname === APP_BILAN_PATH && request.method === "POST") return handleAppBilanRoute(request, env);
   if (url.pathname === WATCHER_PATH && request.method === "POST") return handleWatcherRoute(request, env);
   if (url.pathname === APP_ICON_PATH && request.method === "POST") return handleAppIcon(request, env);
   if (url.pathname === APP_PUSH_PATH && request.method === "POST") return handleAppPush(request, env);

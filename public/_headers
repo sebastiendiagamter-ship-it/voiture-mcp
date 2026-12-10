@@ -8,3 +8,8 @@
 /kit-widget.js
   Cache-Control: no-cache
   X-Content-Type-Options: nosniff
+
+# The month's summary picture's fonts (Inter, SIL Open Font License).
+/polices/*
+  Cache-Control: public, max-age=604800
+  X-Content-Type-Options: nosniff

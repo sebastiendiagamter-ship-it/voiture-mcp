@@ -103,20 +103,16 @@ export function dayEvents(events: AgendaEvent[], now: number): { label: string; 
   return { label: "Demain", events: timed.filter((event) => parisDay(Date.parse(event.start)) === tomorrow) };
 }
 
-export async function widgetDay(
+/** The drive for these appointments: home, each one, home again (worked out
+ * once every six hours at most). */
+async function drivePlan(
   env: Env,
-  car: { level: number | null; rangeKm: number | null },
+  chosen: AgendaEvent[],
   fetcher: typeof fetch,
   wait: (ms: number) => Promise<void>,
-  now = Date.now(),
-): Promise<WidgetDay | null> {
-  const agenda = (await (await fetchAgenda(env, fetcher)).json()) as { events?: AgendaEvent[] };
-  const { label, events } = dayEvents(agenda.events ?? [], now);
-  if (!events.length) return { label, count: 0, stops: [], km: 0, returnLevel: car.level, next: null };
-  const chosen = events.slice(0, 8);
+): Promise<{ km: number; minutes: (number | null)[] }> {
   const home = (await readHome(env)).address;
   const places = [...(home ? [home] : []), ...chosen.map((event) => event.place), ...(home ? [home] : [])];
-  // The same plan is worked out once every six hours at most.
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(places.join("|"))));
   const key = `widget:day2:${[...digest.slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
   let plan = (await env.OAUTH_KV.get(key, "json")) as { km: number; minutes: (number | null)[] } | null;
@@ -135,6 +131,39 @@ export async function widgetDay(
     };
     await env.OAUTH_KV.put(key, JSON.stringify(plan), { expirationTtl: 6 * 3600 });
   }
+  return plan;
+}
+
+/** Tomorrow's appointments and the kilometres they take, for the evening
+ * reminder to plug the car in (null without appointments). */
+export async function tomorrowPlan(
+  env: Env,
+  fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
+  now = Date.now(),
+): Promise<{ count: number; km: number | null } | null> {
+  const agenda = (await (await fetchAgenda(env, fetcher)).json()) as { events?: AgendaEvent[] };
+  const tomorrow = parisDay(now + 86_400_000);
+  const events = (agenda.events ?? []).filter(
+    (event) => !event.allDay && event.place && parisDay(Date.parse(event.start)) === tomorrow,
+  );
+  if (!events.length) return null;
+  const plan = await drivePlan(env, events.slice(0, 8), fetcher, wait);
+  return { count: events.length, km: plan.km < 0 ? null : plan.km };
+}
+
+export async function widgetDay(
+  env: Env,
+  car: { level: number | null; rangeKm: number | null },
+  fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
+  now = Date.now(),
+): Promise<WidgetDay | null> {
+  const agenda = (await (await fetchAgenda(env, fetcher)).json()) as { events?: AgendaEvent[] };
+  const { label, events } = dayEvents(agenda.events ?? [], now);
+  if (!events.length) return { label, count: 0, stops: [], km: 0, returnLevel: car.level, next: null };
+  const chosen = events.slice(0, 8);
+  const plan = await drivePlan(env, chosen, fetcher, wait);
   const driven = plan.km < 0 ? null : plan.km;
   const nextIndex = chosen.findIndex((event) => Date.parse(event.start) > now);
   const next = chosen[nextIndex];
@@ -269,6 +298,18 @@ async function townAt(
   const found = name ? name.slice(0, 40) : "";
   await env.OAUTH_KV.put(key, found, { expirationTtl: REVERSE_TTL });
   return found || null;
+}
+
+/** Whether the car's last position seen is at home (null when either is unknown). */
+export async function carAtHome(
+  env: Env,
+  fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
+): Promise<boolean | null> {
+  const [kept, home] = await Promise.all([readPosition(env), readHome(env)]);
+  if (!kept || !home.address) return null;
+  const homePoint = await locate(env, home.address, fetcher, () => wait(1100)).catch(() => null);
+  return homePoint ? kmBetween(kept, homePoint) <= HOME_KM : null;
 }
 
 export async function widgetParking(
