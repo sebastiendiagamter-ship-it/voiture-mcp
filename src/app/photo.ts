@@ -5,6 +5,9 @@
 // {"action": "delete"} removes it, and any other POST returns it, or
 // {"exists": false} when there is none. ?vue=dessus selects the second
 // picture, the car seen from above, for the Contrôles and Climatisation pages.
+// ?vue=widget-libre, widget-branchee and widget-charge hold the Home Screen
+// widget's three pictures (the car unplugged, plugged in, charging), drawn by
+// the app from the main photo; replacing or deleting that photo drops them.
 // The caller has already checked the session cookie and the Face ID unlock
 // token.
 
@@ -12,7 +15,15 @@ import { readBoundedBody } from "../body";
 import type { Env } from "../env";
 
 export const APP_PHOTO_PATH = "/app/photo";
-const PHOTO_KEYS = { side: "app:car-photo", top: "app:car-photo-top" } as const;
+const PHOTO_KEYS = {
+  side: "app:car-photo",
+  dessus: "app:car-photo-top",
+  "widget-libre": "app:widget-libre",
+  "widget-branchee": "app:widget-branchee",
+  "widget-charge": "app:widget-charge",
+} as const;
+export const WIDGET_ART = ["libre", "branchee", "charge"] as const;
+export const widgetArtKey = (state: (typeof WIDGET_ART)[number]) => PHOTO_KEYS[`widget-${state}`];
 export const MAX_PHOTO_BYTES = 1_500_000;
 const MAX_JSON_BYTES = 256;
 
@@ -26,13 +37,19 @@ export function imageType(bytes: Uint8Array): string | null {
 }
 
 export async function handlePhoto(request: Request, env: Env): Promise<Response> {
-  const PHOTO_KEY = new URL(request.url).searchParams.get("vue") === "dessus" ? PHOTO_KEYS.top : PHOTO_KEYS.side;
+  const view = new URL(request.url).searchParams.get("vue") ?? "side";
+  const PHOTO_KEY = Object.hasOwn(PHOTO_KEYS, view) ? PHOTO_KEYS[view as keyof typeof PHOTO_KEYS] : PHOTO_KEYS.side;
+  const dropWidgetArt = async () => {
+    if (PHOTO_KEY === PHOTO_KEYS.side)
+      await Promise.all(WIDGET_ART.map((state) => env.OAUTH_KV.delete(widgetArtKey(state))));
+  };
   const declared = (request.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   if (declared.startsWith("image/")) {
     const body = await readBoundedBody(request, MAX_PHOTO_BYTES);
     if (body === null) return Response.json({ error: "too_large" }, { status: 413 });
     const type = imageType(body);
     if (!type || type !== declared) return Response.json({ error: "not_an_image" }, { status: 415 });
+    await dropWidgetArt();
     await env.OAUTH_KV.put(PHOTO_KEY, body, { metadata: { type } });
     return Response.json({ exists: true });
   }
@@ -51,6 +68,7 @@ export async function handlePhoto(request: Request, env: Env): Promise<Response>
     }
   }
   if (action === "delete") {
+    await dropWidgetArt();
     await env.OAUTH_KV.delete(PHOTO_KEY);
     return Response.json({ exists: false });
   }
@@ -67,7 +85,7 @@ export async function handlePhoto(request: Request, env: Env): Promise<Response>
 }
 
 /** A short fingerprint of the photo's bytes. */
-async function photoVersion(bytes: ArrayBuffer): Promise<string> {
+export async function photoVersion(bytes: ArrayBuffer): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return [...digest.slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

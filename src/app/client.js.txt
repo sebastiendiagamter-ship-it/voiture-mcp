@@ -712,7 +712,7 @@
       if (state === "asleep") wakeAndWait(true).then(() => refresh(true), () => {});
     });
     loadAgenda(false);
-    loadPhoto();
+    loadPhoto().then(drawWidgetArt);
     if ($("v-location").classList.contains("show")) scheduleLive(3000);
     // Listen for « KIT … » commands for as long as the app is open (Réglages
     // can turn this off). A dictation the phone refuses just stays quiet.
@@ -2348,10 +2348,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // the drawing. It comes back as image bytes, shown through a blob: URL.
   const photo = { url: "" };
 
+  /** top: true for the view from above, or the name of another view. */
   async function photoRequest(body, type, top = false) {
     const headers = { "Content-Type": type, "X-Voiture-App": "1" };
     if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
-    const address = top ? "/app/photo?vue=dessus" : "/app/photo";
+    const address = top === true ? "/app/photo?vue=dessus" : top ? `/app/photo?vue=${top}` : "/app/photo";
     const response = await fetch(address, { method: "POST", credentials: "same-origin", headers, body });
     if (response.status === 403) {
       lockApp(false);
@@ -2428,6 +2429,104 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const car = [left + fx0 * imgW, top + fy0 * imgH, (fx1 - fx0) * imgW, (fy1 - fy0) * imgH];
     placeScanner(...car, grille, sceneW, sceneH);
     placeCable(...car, findPort(data, width, x0, y0, x1, y1), sceneW, sceneH);
+    widgetScene.photo = { img, left, top, imgW, imgH };
+    widgetScene.shadow = { x: (sceneW - shadowW) / 2, y: bottom - shadowH * 0.62, w: shadowW, h: shadowH };
+    drawWidgetArt();
+  }
+
+  // ---------------------------------------------------------------- images du widget
+  // The Scriptable widget shows the car as the home page does: the app draws
+  // the scene three times from the photo (unplugged, plugged in, charging)
+  // and sends the pictures to the server once per photo; the widget picks
+  // the one that matches the car.
+  const WIDGET_ART_KEY = "voiture.widget-art";
+  const WIDGET_ART_STYLE = "1";
+  const widgetScene = { photo: null, shadow: null, cable: "", plug: "", sent: "" };
+  function widgetPicture(state) {
+    const { img, left, top, imgW, imgH } = widgetScene.photo;
+    const scale = 2.4;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(390 * scale);
+    canvas.height = Math.round(202 * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+    const { x, y, w, h } = widgetScene.shadow;
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.scale(1, h / w);
+    const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, w / 2);
+    shade.addColorStop(0, "rgba(0,0,0,.9)");
+    shade.addColorStop(0.45, "rgba(0,0,0,.6)");
+    shade.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.arc(0, 0, w / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.drawImage(img, left, top, imgW, imgH);
+    if (state !== "libre" && widgetScene.cable) {
+      const path = new Path2D(widgetScene.cable);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.save();
+      ctx.translate(0, 1.6);
+      ctx.filter = "blur(1.2px)";
+      ctx.strokeStyle = "rgba(0,0,0,.6)";
+      ctx.lineWidth = 4.5;
+      ctx.stroke(path);
+      ctx.restore();
+      ctx.save();
+      ctx.shadowColor = state === "charge" ? "rgba(47,211,107,.75)" : "rgba(63,174,106,.45)";
+      ctx.shadowBlur = (state === "charge" ? 4 : 2) * scale;
+      ctx.strokeStyle = state === "charge" ? "#2fc26a" : "#3fae6a";
+      ctx.lineWidth = 2.2;
+      ctx.stroke(path);
+      if (state === "charge") {
+        ctx.shadowColor = "#7dffb0";
+        ctx.strokeStyle = "#c8ffe0";
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([7, 21]);
+        ctx.stroke(path);
+      }
+      ctx.restore();
+      ctx.strokeStyle = "#2a2c31";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.stroke(new Path2D(widgetScene.plug));
+    }
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  }
+  /** A new photo (the server drops the widget's pictures with the old one). */
+  function forgetWidgetArt() {
+    widgetScene.sent = "";
+    try {
+      localStorage.removeItem(WIDGET_ART_KEY);
+    } catch {}
+  }
+  async function drawWidgetArt() {
+    const img = widgetScene.photo && widgetScene.photo.img;
+    if (!img || !img.naturalWidth || !widgetScene.cable || !unlock.token) return;
+    // One drawing per photo (and per look of the drawing).
+    const mark = `${WIDGET_ART_STYLE}:${img.naturalWidth}x${img.naturalHeight}:${widgetScene.cable.length}:${widgetScene.cable.slice(0, 40)}`;
+    let sent = "";
+    try {
+      sent = localStorage.getItem(WIDGET_ART_KEY) || "";
+    } catch {}
+    if (sent === mark || widgetScene.sent === mark) return;
+    widgetScene.sent = mark;
+    try {
+      for (const state of ["libre", "branchee", "charge"]) {
+        const blob = await widgetPicture(state);
+        if (!blob) throw new Error("no picture");
+        await photoRequest(blob, blob.type, `widget-${state}`);
+      }
+      try {
+        localStorage.setItem(WIDGET_ART_KEY, mark);
+      } catch {}
+    } catch {
+      // Tried again next time the photo shows.
+      widgetScene.sent = "";
+    }
   }
 
   /** The charge port of a three-quarter front view: the Model Y's port sits
@@ -2523,6 +2622,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       $("cable-shadow").setAttribute("d", path);
       $("cable-flow").setAttribute("d", path);
       $("cable-plug").setAttribute("d", `M${px} ${py} L${px + 5} ${py + 3}`);
+      widgetScene.cable = path;
+      widgetScene.plug = `M${px} ${py} L${px + 5} ${py + 3}`;
     }
     showCable();
   }
@@ -2759,6 +2860,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       const blob = await shrinkPhoto(file);
       await photoRequest(blob, blob.type);
       await keepPhoto(false, null);
+      forgetWidgetArt();
       showPhoto(blob);
       toast("✓ Photo enregistrée : elle s'affiche sur l'accueil.");
     } catch (error) {
@@ -4330,6 +4432,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     async photoDelete() {
       await photoRequest(JSON.stringify({ action: "delete" }), "application/json");
       await keepPhoto(false, null);
+      forgetWidgetArt();
       showPhoto(null);
       return "Photo retirée : l'accueil montre de nouveau le dessin.";
     },

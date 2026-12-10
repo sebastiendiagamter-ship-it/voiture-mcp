@@ -19,6 +19,7 @@ import { toolDefinitions } from "../mcp/server";
 import { failureWindow, PASSPHRASE_FAILURE_LIMIT, recordFailure } from "../oauth/authorize";
 import { fetchAgenda } from "./agenda";
 import { readHome } from "./home";
+import { imageType, photoVersion, WIDGET_ART, widgetArtKey } from "./photo";
 import { type VoiceIntent, voiceParser } from "./voice-parser";
 import { base64url } from "./webauthn";
 
@@ -326,10 +327,21 @@ async function refuseWatchCode(request: Request, env: Env, widget = false): Prom
 
 /** /widget (Scriptable widget on the Home or Lock Screen, same code as
  * /voix): the car's state as JSON. Never wakes the car: asleep, it answers
- * the last data the car reported, with stale: true. */
+ * the last data the car reported, with stale: true. art is the version of
+ * the widget's car pictures (null when the app has not drawn them);
+ * ?image=libre|branchee|charge answers one of those pictures. */
 export async function handleWatchWidget(request: Request, env: Env): Promise<Response> {
   const refused = await refuseWatchCode(request, env, true);
   if (refused) return refused;
+  const image = new URL(request.url).searchParams.get("image");
+  if (image !== null) {
+    const state = WIDGET_ART.find((name) => name === image);
+    const stored = state ? await env.OAUTH_KV.get(widgetArtKey(state), "arrayBuffer") : null;
+    const type = stored ? imageType(new Uint8Array(stored)) : null;
+    if (!stored || !type) return new Response(null, { status: 404 });
+    return new Response(stored, { headers: { "Content-Type": type, "Cache-Control": "no-store" } });
+  }
+  const art = await env.OAUTH_KV.get(widgetArtKey("charge"), "arrayBuffer");
   const tools = toolRunner(env);
   let answer = await tools.call("tesla_vehicle_data", {
     endpoints: ["charge_state", "climate_state", "vehicle_state"],
@@ -365,6 +377,7 @@ export async function handleWatchWidget(request: Request, env: Env): Promise<Res
       insideC: n(k.inside_temp),
       outsideC: n(k.outside_temp),
       odometerKm: odometer === null ? null : Math.round(odometer * 1.609344),
+      art: art ? await photoVersion(art) : null,
     },
     { headers },
   );
