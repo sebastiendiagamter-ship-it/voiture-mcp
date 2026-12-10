@@ -1273,6 +1273,16 @@
     return `https://www.google.com/maps/dir/?${params}`;
   }
 
+  /** Apple Plans, with every stop (multistop links: iOS 18.4 and later). */
+  function appleMapsLink(plan) {
+    const params = new URLSearchParams({ destination: plan[plan.length - 1].place, mode: "driving" });
+    const origin = originPoint();
+    if (origin) params.set("source", "address" in origin ? origin.address : `${origin.lat},${origin.lng}`);
+    for (const stop of plan.slice(0, -1)) params.append("waypoint", stop.place);
+    // Spaces as %20, as Apple's examples write them.
+    return `https://maps.apple.com/directions?${params.toString().replace(/\+/g, "%20")}`;
+  }
+
   function renderRoute() {
     const box = $("route-card");
     if (!box) return;
@@ -1409,17 +1419,26 @@
     send.dataset.run = "sendRoute";
     send.disabled = found === 0;
     buttons.append(send);
-    if (plan.length) {
-      const maps = el("a", "btn", "Google Maps");
-      maps.href = googleMapsLink(plan);
-      maps.target = "_blank";
-      maps.rel = "noopener";
-      buttons.append(maps);
-    }
     buttons.classList.add("route-buttons");
     box.append(buttons);
+    if (plan.length) {
+      const apps = el("div", "two route-apps");
+      for (const [label, link] of [
+        ["Apple Plans", appleMapsLink(plan)],
+        ["Google Maps", googleMapsLink(plan)],
+      ]) {
+        const open = el("a", "btn", label);
+        open.href = link;
+        open.target = "_blank";
+        open.rel = "noopener";
+        apps.append(open);
+      }
+      box.append(apps);
+    }
     if (route.origin !== "car" && found)
-      box.append(el("p", "note", "La voiture calcule son trajet depuis l'endroit où elle se trouve ; Google Maps part du départ choisi."));
+      box.append(
+        el("p", "note", "La voiture calcule son trajet depuis l'endroit où elle se trouve ; Apple Plans et Google Maps partent du départ choisi."),
+      );
     if (route.when === "time" && route.time) {
       const prep = el("button", "btn wide", `Préparer la voiture pour ${route.time.replace(":", " h ")}`);
       prep.type = "button";
