@@ -168,6 +168,20 @@ describe("Apple Watch", () => {
     expect(made.widgetToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect((await env.OAUTH_KV.get("widget:token-hash")) ?? "").not.toContain(made.widgetToken);
     expect((await voix(made.widgetToken, JSON.stringify({ texte: "bonjour" }))).status).toBe(401);
+    // The widget's car pictures: none yet, then the one asked for.
+    const picture = (token: string, state: string) =>
+      SELF.fetch(`${BASE}/widget?image=${state}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "CF-Connecting-IP": "198.51.100.252" },
+      });
+    expect((await picture(made.widgetToken, "charge")).status).toBe(404);
+    await env.OAUTH_KV.put("app:widget-charge", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]));
+    const charged = await picture(made.widgetToken, "charge");
+    expect(charged.status).toBe(200);
+    expect(charged.headers.get("Content-Type")).toBe("image/png");
+    expect((await picture(made.widgetToken, "autre")).status).toBe(404);
+    expect((await picture("z".repeat(43), "charge")).status).toBe(401);
+    await env.OAUTH_KV.delete("app:widget-charge");
     expect(await (await code({ action: "revoke" })).json()).toEqual({ exists: false });
     expect((await widget(created.token)).status).toBe(401);
     expect((await voix(created.token, JSON.stringify({ texte: "klaxonne" }))).status).toBe(401);

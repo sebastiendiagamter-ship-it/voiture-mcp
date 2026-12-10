@@ -20,6 +20,7 @@ describe("car photo", () => {
   beforeEach(async () => {
     await env.OAUTH_KV.delete("app:car-photo");
     await env.OAUTH_KV.delete("app:car-photo-top");
+    for (const state of ["libre", "branchee", "charge"]) await env.OAUTH_KV.delete(`app:widget-${state}`);
   });
 
   it("keeps the view from above apart from the side view", async () => {
@@ -30,6 +31,21 @@ describe("car photo", () => {
     expect(new Uint8Array(await top.arrayBuffer())).toEqual(JPEG);
     await post(JSON.stringify({ action: "delete" }), "application/json", "?vue=dessus");
     expect(await (await post("{}", "application/json", "?vue=dessus")).json()).toEqual({ exists: false });
+  });
+
+  it("keeps the widget's three pictures until the main photo changes", async () => {
+    for (const state of ["libre", "branchee", "charge"])
+      expect(await (await post(PNG, "image/png", `?vue=widget-${state}`)).json()).toEqual({ exists: true });
+    expect((await post("{}", "application/json", "?vue=widget-charge")).headers.get("Content-Type")).toBe("image/png");
+    // A new main photo drops them: the app draws them again from it.
+    await post(JPEG, "image/jpeg");
+    for (const state of ["libre", "branchee", "charge"])
+      expect(await (await post("{}", "application/json", `?vue=widget-${state}`)).json()).toEqual({ exists: false });
+    await post(PNG, "image/png", "?vue=widget-libre");
+    await post(JSON.stringify({ action: "delete" }), "application/json");
+    expect(await (await post("{}", "application/json", "?vue=widget-libre")).json()).toEqual({ exists: false });
+    // An unknown view is the main photo, as before.
+    expect((await post("{}", "application/json", "?vue=autre")).status).toBe(200);
   });
 
   it("starts empty, stores a picture, gives it back, and removes it", async () => {

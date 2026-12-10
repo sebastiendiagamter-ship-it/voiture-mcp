@@ -121,7 +121,7 @@ function lockScreen(widget, s, family) {
 }
 
 /** Grand format : l'état de la voiture, une ligne par élément. */
-function statusRows(widget, s) {
+function statusRows(widget, s, pad, gap) {
   const rows = [
     [
       "lock.fill",
@@ -139,11 +139,11 @@ function statusRows(widget, s) {
       false,
     ],
   ];
-  widget.addSpacer(14);
+  widget.addSpacer(gap);
   for (const [icon, label, value, lit] of rows) {
     const row = widget.addStack();
     row.centerAlignContent();
-    row.setPadding(7, 0, 7, 0);
+    row.setPadding(pad, 0, pad, 0);
     const box = row.addStack();
     box.size = new Size(22, 18);
     box.centerAlignContent();
@@ -160,9 +160,40 @@ function statusRows(widget, s) {
   }
 }
 
-function homeScreen(widget, s, family) {
-  widget.backgroundColor = BG;
-  widget.setPadding(12, 14, 12, 14);
+/** La photo de la voiture telle que l'appli la dessine : débranchée,
+ * branchée ou en charge. Gardée sur l'iPhone, rechargée quand la photo
+ * change (art = sa version). null sans photo dans l'appli. */
+async function carArt(s) {
+  if (!s.art) return null;
+  const state =
+    s.charging === "Charging" || s.charging === "Starting"
+      ? "charge"
+      : s.charging && s.charging !== "Disconnected"
+        ? "branchee"
+        : "libre";
+  const fm = FileManager.local();
+  const name = `kit-car-${state}-${s.art}.png`;
+  const file = fm.joinPath(fm.documentsDirectory(), name);
+  if (fm.fileExists(file)) return fm.readImage(file);
+  try {
+    const request = new Request(`${CONF.server}/widget?image=${state}`);
+    request.method = "POST";
+    request.headers = { Authorization: `Bearer ${CONF.code}` };
+    request.timeoutInterval = 20;
+    const image = await request.loadImage();
+    if (request.response.statusCode !== 200 || !image) return null;
+    for (const old of fm.listContents(fm.documentsDirectory())) {
+      if (old.startsWith("kit-car-") && !old.endsWith(`-${s.art}.png`))
+        fm.remove(fm.joinPath(fm.documentsDirectory(), old));
+    }
+    fm.writeImage(file, image);
+    return image;
+  } catch {
+    return null;
+  }
+}
+
+function header(widget, s) {
   const head = widget.addStack();
   head.centerAlignContent();
   const name = head.addText((s.name || "Ma voiture").toUpperCase());
@@ -175,12 +206,14 @@ function homeScreen(widget, s, family) {
     head.addSpacer(6);
     addSymbol(head, symbol("eye.fill", 13, RED));
   }
-  widget.addSpacer(6);
+}
 
-  const row = widget.addStack();
+/** Le pourcentage, la barre, l'autonomie et la recharge. */
+function batteryBlock(stack, s, barWidth, size) {
+  const row = stack.addStack();
   row.bottomAlignContent();
   const level = row.addText(typeof s.level === "number" ? `${s.level}` : "—");
-  level.font = Font.boldSystemFont(family === "small" ? 34 : 38);
+  level.font = Font.boldSystemFont(size);
   level.textColor = WHITE;
   const pct = row.addText(" %");
   pct.font = Font.semiboldSystemFont(16);
@@ -189,14 +222,13 @@ function homeScreen(widget, s, family) {
     row.addSpacer(6);
     addSymbol(row, symbol("bolt.fill", 18, RED));
   }
-  widget.addSpacer(4);
-  const width = family === "small" ? 120 : family === "large" ? 300 : 290;
+  stack.addSpacer(4);
   if (typeof s.level === "number") {
-    const bar = widget.addImage(batteryBar(s.level, width, 6));
-    bar.imageSize = new Size(width, 6);
+    const bar = stack.addImage(batteryBar(s.level, barWidth, 6));
+    bar.imageSize = new Size(barWidth, 6);
   }
-  widget.addSpacer(6);
-  const range = widget.addText(
+  stack.addSpacer(6);
+  const range = stack.addText(
     [
       typeof s.rangeKm === "number" ? `${s.rangeKm} km` : null,
       typeof s.limit === "number" ? `limite ${s.limit} %` : null,
@@ -206,29 +238,81 @@ function homeScreen(widget, s, family) {
   );
   range.font = Font.semiboldSystemFont(13);
   range.textColor = WHITE;
+  range.lineLimit = 1;
+  range.minimumScaleFactor = 0.8;
   const charge = chargingText(s);
   if (charge) {
-    const c = widget.addText(charge);
+    const c = stack.addText(charge);
     c.font = Font.systemFont(12);
     c.textColor = RED;
+    c.lineLimit = 1;
   }
-  if (family !== "small") {
-    const temps = [
-      typeof s.insideC === "number" ? `${Math.round(s.insideC)}° dedans` : null,
-      typeof s.outsideC === "number" ? `${Math.round(s.outsideC)}° dehors` : null,
-      s.climateOn ? "clim allumée" : null,
-    ].filter(Boolean);
-    if (temps.length) {
-      const t = widget.addText(temps.join(" · "));
-      t.font = Font.systemFont(12);
-      t.textColor = MUTE;
-    }
-  }
-  if (family === "large") statusRows(widget, s);
-  widget.addSpacer();
+}
+
+function temperatures(stack, s) {
+  const temps = [
+    typeof s.insideC === "number" ? `${Math.round(s.insideC)}° dedans` : null,
+    typeof s.outsideC === "number" ? `${Math.round(s.outsideC)}° dehors` : null,
+    s.climateOn ? "clim allumée" : null,
+  ].filter(Boolean);
+  if (!temps.length) return;
+  const t = stack.addText(temps.join(" · "));
+  t.font = Font.systemFont(12);
+  t.textColor = MUTE;
+  t.lineLimit = 1;
+  t.minimumScaleFactor = 0.8;
+}
+
+function footer(widget, s) {
   const foot = widget.addText(s.stale ? `Endormie · ${ago(s.at)}` : `À jour · ${ago(s.at) || "à l'instant"}`);
   foot.font = Font.systemFont(10);
   foot.textColor = MUTE;
+}
+
+async function homeScreen(widget, s, family) {
+  widget.backgroundColor = BG;
+  widget.setPadding(12, 14, 12, 14);
+  header(widget, s);
+  const art = family === "small" ? null : await carArt(s);
+  if (art && family === "medium") {
+    // La batterie à gauche, la voiture à droite.
+    widget.addSpacer(2);
+    const row = widget.addStack();
+    row.centerAlignContent();
+    const left = row.addStack();
+    left.layoutVertically();
+    batteryBlock(left, s, 120, 34);
+    row.addSpacer();
+    const car = row.addImage(art);
+    car.imageSize = new Size(170, 88);
+    widget.addSpacer();
+    footer(widget, s);
+    return;
+  }
+  if (art && family === "large") {
+    // La voiture en grand, la batterie à côté, puis l'état ligne par ligne.
+    widget.addSpacer(4);
+    const row = widget.addStack();
+    row.centerAlignContent();
+    const car = row.addImage(art);
+    car.imageSize = new Size(196, 102);
+    row.addSpacer(8);
+    const right = row.addStack();
+    right.layoutVertically();
+    batteryBlock(right, s, 96, 34);
+    widget.addSpacer(2);
+    temperatures(widget, s);
+    statusRows(widget, s, 4, 6);
+    widget.addSpacer();
+    footer(widget, s);
+    return;
+  }
+  widget.addSpacer(6);
+  batteryBlock(widget, s, family === "small" ? 120 : family === "large" ? 300 : 290, family === "small" ? 34 : 38);
+  if (family !== "small") temperatures(widget, s);
+  if (family === "large") statusRows(widget, s, 7, 14);
+  widget.addSpacer();
+  footer(widget, s);
 }
 
 const family = config.widgetFamily || "medium";
@@ -246,7 +330,7 @@ try {
   } else if (family.startsWith("accessory")) {
     lockScreen(widget, answer.data, family);
   } else {
-    homeScreen(widget, answer.data, family);
+    await homeScreen(widget, answer.data, family);
   }
 } catch (error) {
   message(widget, "KIT", "Serveur injoignable pour l'instant.");
