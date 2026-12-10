@@ -27,7 +27,7 @@ const event = (start: string, end: string, place: string, extra: Partial<AgendaE
 
 describe("widget extras", () => {
   beforeEach(async () => {
-    for (const prefix of ["widget:", "geo:", "rev:", "charges:", "battery:", "app:home-address"])
+    for (const prefix of ["widget:", "geo:", "rev:", "car:", "charges:", "battery:", "app:home-address"])
       for (const key of (await env.OAUTH_KV.list({ prefix })).keys) await env.OAUTH_KV.delete(key.name);
   });
 
@@ -227,7 +227,7 @@ describe("widget extras", () => {
     const wait = async () => {};
     expect(
       await widgetParking(env, { latitude: 44.7301, longitude: -0.6003 }, { sentry_mode: false }, null, fetcher, wait),
-    ).toEqual({ moving: false, speedKmh: null, place: "À la maison", since: null, sentry: false });
+    ).toEqual({ moving: false, speedKmh: null, place: "À la maison", since: null, seen: null, sentry: false });
     const away = { latitude: 44.8077, longitude: -0.5886 };
     expect(await widgetParking(env, away, { sentry_mode: true }, null, fetcher, wait)).toMatchObject({
       place: "Talence",
@@ -235,6 +235,31 @@ describe("widget extras", () => {
     });
     await widgetParking(env, away, {}, null, fetcher, wait);
     expect(reverse).toBe(1);
+    // Asleep, no position: the last one seen, and when.
+    const later = Date.parse("2026-12-10T10:00:00Z");
+    await env.OAUTH_KV.put(
+      "car:position",
+      JSON.stringify({ ...{ lat: 44.8077, lng: -0.5886 }, at: later - 3_600_000 }),
+    );
+    expect(await widgetParking(env, {}, {}, null, fetcher, wait, later)).toMatchObject({
+      place: "Talence",
+      since: null,
+      seen: "10:00",
+    });
+    // Seen after the car stopped there: since when it is parked.
+    const min = (ms: number) => Math.round(ms / 60_000);
+    await env.OAUTH_KV.put(
+      "battery:samples",
+      JSON.stringify([
+        [min(later - 3 * 3_600_000), 80, 360, 1000, 0],
+        [min(later - 2 * 3_600_000), 78, 350, 1020, 0],
+      ]),
+    );
+    expect(await widgetParking(env, {}, {}, 1020, fetcher, wait, later)).toMatchObject({
+      place: "Talence",
+      since: "09:00",
+      seen: null,
+    });
     expect(await widgetParking(env, { shift_state: "D", speed: 50 }, {}, null, fetcher, wait)).toMatchObject({
       moving: true,
       speedKmh: 80,
