@@ -1054,7 +1054,10 @@
   }
 
   // ---------------------------------------------------------------- composer un trajet
-  const route = { day: "", picked: new Set(), home: true };
+  // origin: where the trip starts (car, home or another address); when: now
+  // or a chosen time that day. timing: the driving times from /app/route.
+  const route = { day: "", picked: new Set(), home: true, origin: "car", originText: "", when: "now", time: "", timing: null };
+  const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
   const dayKey = (date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
   const stopKey = (ev) => `${ev.start}|${ev.title}`;
 
@@ -1090,9 +1093,146 @@
     return plan;
   }
 
+  /** Where the trip starts, as /app/route takes it; null when unknown. */
+  function originPoint() {
+    if (route.origin === "home") return home.address ? { address: home.address } : null;
+    if (route.origin === "other") return route.originText ? { address: route.originText } : null;
+    const g = (d && d.drive_state) || {};
+    // Rounded to about 100 m, so the times are not asked again at each
+    // small move of the car.
+    const round = (value) => Math.round(value * 1000) / 1000;
+    return num(g.latitude) && num(g.longitude) ? { lat: round(g.latitude), lng: round(g.longitude) } : null;
+  }
+  /** The chosen appointments in time order, then home: [{ ev | null, place }]. */
+  function routeLegsPlan() {
+    const stops = routeStops(route.day)
+      .filter((ev) => route.picked.has(stopKey(ev)))
+      .map((ev) => ({ ev, place: ev.place }));
+    if (route.home && home.address) stops.push({ ev: null, place: home.address });
+    return stops;
+  }
+  /** The day's date at "HH:MM". */
+  function dayAt(key, time) {
+    const [y, m, dd] = key.split("-").map(Number);
+    const [h, min] = time.split(":").map(Number);
+    return new Date(y, m - 1, dd, h, min).getTime();
+  }
+  /** The timeline: for each stop, arrival and how early or late, while the
+   * driving times are known. Leaves each appointment at its end time. */
+  function routeSchedule(stops) {
+    const legs = route.timing && route.timing.legs;
+    if (!legs) return null;
+    let t = route.when === "now" ? Date.now() : route.time ? dayAt(route.day, route.time) : null;
+    return stops.map((stop, i) => {
+      const leg = legs[i];
+      if (!leg) {
+        t = null;
+        return { leg: null };
+      }
+      if (t === null) return { leg };
+      const arrive = t + leg.minutes * 60_000;
+      if (!stop.ev) return { leg, arrive };
+      const start = new Date(stop.ev.start).getTime();
+      const end = new Date(stop.ev.end).getTime();
+      t = Math.max(arrive, start) + Math.max(0, end - start);
+      return { leg, arrive, late: Math.round((arrive - start) / 60_000) };
+    });
+  }
+  async function loadTimings(stops) {
+    const origin = originPoint();
+    if (!origin || !stops.length) return void (route.timing = null);
+    const points = [origin, ...stops.map((stop) => ({ address: stop.place }))];
+    const key = JSON.stringify(points);
+    if (route.timing && route.timing.key === key) return;
+    route.timing = { key, legs: null, loading: true };
+    let timing = { key, legs: null, error: true };
+    try {
+      const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+      if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+      const response = await fetch("/app/route", {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: JSON.stringify({ points }),
+      });
+      if (response.ok) timing = { key, ...(await response.json()) };
+    } catch {
+      // shown as « temps de trajet indisponibles »
+    }
+    if (route.timing && route.timing.key === key) {
+      route.timing = timing;
+      renderRoute();
+    }
+  }
+  function departBlock() {
+    const wrap = el("div", "route-depart");
+    wrap.append(el("div", "route-label", "Départ"));
+    const places = el("div", "seg route-from");
+    for (const [key, label] of [
+      ["car", "Voiture"],
+      ["home", "Maison"],
+      ["other", "Autre adresse"],
+    ]) {
+      if (key === "home" && !home.address) continue;
+      const chip = el("button", route.origin === key ? "sel" : "", label);
+      chip.type = "button";
+      chip.addEventListener("click", () => {
+        route.origin = key;
+        renderRoute();
+      });
+      places.append(chip);
+    }
+    wrap.append(places);
+    if (route.origin === "other") {
+      const input = el("input");
+      input.type = "text";
+      input.placeholder = "Adresse de départ, puis Entrée";
+      input.autocomplete = "off";
+      input.value = route.originText;
+      input.addEventListener("change", () => {
+        route.originText = input.value.trim();
+        renderRoute();
+      });
+      wrap.append(input);
+    }
+    const today = route.day === dayKey(new Date());
+    if (!today) route.when = "time";
+    const when = el("div", "route-when");
+    const seg = el("div", "seg");
+    for (const [key, label] of [
+      ["now", "Maintenant"],
+      ["time", "À une heure"],
+    ]) {
+      if (key === "now" && !today) continue;
+      const chip = el("button", route.when === key ? "sel" : "", label);
+      chip.type = "button";
+      chip.addEventListener("click", () => {
+        route.when = key;
+        renderRoute();
+      });
+      seg.append(chip);
+    }
+    when.append(seg);
+    if (route.when === "time") {
+      const input = el("input");
+      input.type = "time";
+      input.value = route.time;
+      input.setAttribute("aria-label", "Heure de départ");
+      input.addEventListener("change", () => {
+        route.time = input.value;
+        renderRoute();
+      });
+      when.append(input);
+    }
+    wrap.append(when);
+    return wrap;
+  }
+
   function googleMapsLink(plan) {
     const last = plan[plan.length - 1];
     const params = new URLSearchParams({ api: "1", destination: last.place, travelmode: "driving" });
+    const origin = originPoint();
+    if (origin) params.set("origin", "address" in origin ? origin.address : `${origin.lat},${origin.lng}`);
     const middle = plan.slice(0, -1).map((stop) => stop.place);
     if (middle.length) params.set("waypoints", middle.join("|"));
     return `https://www.google.com/maps/dir/?${params}`;
@@ -1123,6 +1263,51 @@
       chips.append(chip);
     }
     box.append(chips);
+    box.append(departBlock());
+
+    // The timeline: driving times from the departure place, and when each
+    // appointment is reached.
+    const stops = routeLegsPlan();
+    loadTimings(stops);
+    const schedule = routeSchedule(stops);
+    const etaOf = new Map();
+    stops.forEach((stop, i) => etaOf.set(stop.ev ? stopKey(stop.ev) : "home", schedule ? schedule[i] : null));
+    const firstEv = stops[0] && stops[0].ev;
+    const firstLeg = route.timing && route.timing.legs && route.timing.legs[0];
+    const sum = el("p", "route-sum");
+    if (!originPoint()) {
+      sum.textContent =
+        route.origin === "other" ? "Tapez l'adresse de départ." : "Position de départ inconnue : réveillez la voiture.";
+    } else if (route.timing && route.timing.loading) sum.textContent = "Calcul des temps de trajet…";
+    else if (route.timing && route.timing.error) sum.textContent = "Temps de trajet indisponibles pour l'instant.";
+    else if (firstEv && firstLeg) {
+      const latest = new Date(firstEv.start).getTime() - (firstLeg.minutes + 5) * 60_000;
+      const rounded = new Date(Math.floor(latest / 300_000) * 300_000);
+      if (route.when === "time" && !route.time) {
+        route.time = hm(rounded);
+        return renderRoute();
+      }
+      sum.append(
+        "Pour être à l'heure au premier rendez-vous (",
+        el("b", "", hm(new Date(firstEv.start))),
+        "), partez au plus tard à ",
+        el("b", "", hm(new Date(latest))),
+        ". Temps estimés sans trafic.",
+      );
+    }
+    if (sum.textContent) box.append(sum);
+    const etaLine = (eta) => {
+      if (!eta || !eta.leg) return null;
+      const parts = [`≈ ${eta.leg.minutes} min · ${String(eta.leg.km).replace(".", ",")} km`];
+      if (eta.arrive) parts.push(`arrivée ${hm(new Date(eta.arrive))}`);
+      if (typeof eta.late === "number")
+        parts.push(eta.late > 0 ? `en retard de ${eta.late} min` : `${-eta.late} min d'avance`);
+      return el(
+        "span",
+        `route-eta${typeof eta.late === "number" ? (eta.late > 0 ? " late" : " ok") : ""}`,
+        parts.join(" · "),
+      );
+    };
 
     for (const ev of routeStops(route.day)) {
       const key = stopKey(ev);
@@ -1139,6 +1324,8 @@
       const title = el("span", "route-title", `${hm(new Date(ev.start))} · ${ev.title}`);
       if (ev.personal) title.prepend(el("span", "tag-perso", "Perso"));
       text.append(title, el("span", "route-place", ev.place));
+      const eta = route.picked.has(key) ? etaLine(etaOf.get(key)) : null;
+      if (eta) text.append(eta);
       row.append(box2, text);
       box.append(row);
     }
@@ -1153,6 +1340,8 @@
       });
       const text = el("span", "route-text");
       text.append(el("span", "route-title", "Finir à la maison"), el("span", "route-place", home.address));
+      const eta = route.home ? etaLine(etaOf.get("home")) : null;
+      if (eta) text.append(eta);
       row.append(box3, text);
       box.append(row);
     }
@@ -1190,6 +1379,15 @@
     }
     buttons.classList.add("route-buttons");
     box.append(buttons);
+    if (route.origin !== "car" && found)
+      box.append(el("p", "note", "La voiture calcule son trajet depuis l'endroit où elle se trouve ; Google Maps part du départ choisi."));
+    if (route.when === "time" && route.time) {
+      const prep = el("button", "btn wide", `Préparer la voiture pour ${route.time.replace(":", " h ")}`);
+      prep.type = "button";
+      prep.dataset.run = "prepareTrip";
+      prep.style.marginTop = "8px";
+      box.append(prep);
+    }
   }
 
   // ---------------------------------------------------------------- Apple Watch
@@ -4442,6 +4640,24 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       $("watch-code").hidden = true;
       showWatchStatus(false);
       return "Code Apple Watch révoqué : la montre ne peut plus piloter la voiture.";
+    },
+    // A one-time preconditioning at the chosen departure time, where the
+    // car is parked: the cabin is ready when the trip starts.
+    async prepareTrip() {
+      const g = (d && d.drive_state) || {};
+      if (!num(g.latitude) || !num(g.longitude)) throw new Error("Position de la voiture inconnue : réveillez-la d'abord.");
+      if (!route.time) throw new Error("Choisissez d'abord l'heure de départ.");
+      const [y, m, dd] = route.day.split("-").map(Number);
+      const [h, min] = route.time.split(":").map(Number);
+      await command("tesla_precondition_schedule_add", {
+        name: "Trajet KIT",
+        days_of_week: [WEEKDAYS[new Date(y, m - 1, dd).getDay()]],
+        precondition_time_minutes: h * 60 + min,
+        one_time: true,
+        latitude: g.latitude,
+        longitude: g.longitude,
+      });
+      return `Voiture préparée pour un départ à ${route.time.replace(":", " h ")} : l'habitacle sera à température.`;
     },
     async sendRoute() {
       const ids = routePlan()

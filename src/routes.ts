@@ -13,6 +13,7 @@ import { APP_ICON_PATH, customIcon, handleIcon, withIconVersion } from "./app/ic
 import { APP_LISTEN_PATH, handleListen } from "./app/listen";
 import { APP_PHOTO_PATH, handlePhoto } from "./app/photo";
 import { APP_PUSH_PATH, handleNotify, handlePush, NOTIFY_PATH } from "./app/push";
+import { APP_ROUTE_PATH, handleAppRoute } from "./app/route";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
 import { APP_SPEAK_PATH, handleSpeak } from "./app/speak";
@@ -270,6 +271,15 @@ async function handleAppChargesRoute(request: Request, env: Env): Promise<Respon
   return handleAppCharges(request, env);
 }
 
+/** /app/route: driving times for the Trajet timeline, behind the same
+ * cookie and Face ID unlock as /app/mcp. */
+async function handleAppRouteRoute(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleAppRoute(request, env);
+}
+
 /** /app/battery: the battery card's figures, behind the same cookie and
  * Face ID unlock as /app/mcp. */
 async function handleAppBatteryRoute(request: Request, env: Env): Promise<Response> {
@@ -366,6 +376,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_SPEAK_PATH && request.method === "POST") return handleAppSpeak(request, env);
   if (url.pathname === APP_CHARGES_PATH && request.method === "POST") return handleAppChargesRoute(request, env);
   if (url.pathname === APP_BATTERY_PATH && request.method === "POST") return handleAppBatteryRoute(request, env);
+  if (url.pathname === APP_ROUTE_PATH && request.method === "POST") return handleAppRouteRoute(request, env);
   if (url.pathname === WATCHER_PATH && request.method === "POST") return handleWatcherRoute(request, env);
   if (url.pathname === APP_ICON_PATH && request.method === "POST") return handleAppIcon(request, env);
   if (url.pathname === APP_PUSH_PATH && request.method === "POST") return handleAppPush(request, env);
