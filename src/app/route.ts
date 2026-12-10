@@ -20,7 +20,7 @@ const MAX_BODY_BYTES = 8_192;
 export const MAX_POINTS = 12;
 const GEO_TTL = 90 * 86_400;
 const MISS_TTL = 86_400;
-const USER_AGENT = "voiture-mcp/1 (personal car app; https://github.com/sebastiendiagamter-ship-it/voiture-mcp)";
+export const USER_AGENT = "voiture-mcp/1 (personal car app; https://github.com/sebastiendiagamter-ship-it/voiture-mcp)";
 
 type Coords = { lat: number; lng: number };
 export type Leg = { minutes: number; km: number; traffic?: boolean } | null;
