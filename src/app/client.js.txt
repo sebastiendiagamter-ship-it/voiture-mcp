@@ -1056,7 +1056,20 @@
   // ---------------------------------------------------------------- composer un trajet
   // origin: where the trip starts (car, home or another address); when: now
   // or a chosen time that day. timing: the driving times from /app/route.
-  const route = { day: "", picked: new Set(), home: true, origin: "car", originText: "", when: "now", time: "", timing: null };
+  // traffic: the times with the traffic Google Maps expects (through the
+  // agenda script), kept as the owner's choice.
+  const TRAFFIC_KEY = "voiture.trafic";
+  const route = {
+    day: "",
+    picked: new Set(),
+    home: true,
+    origin: "car",
+    originText: "",
+    when: "now",
+    time: "",
+    timing: null,
+    traffic: store.get(TRAFFIC_KEY) === "1",
+  };
   const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
   const dayKey = (date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
   const stopKey = (ev) => `${ev.start}|${ev.title}`;
@@ -1141,8 +1154,15 @@
   async function loadTimings(stops) {
     const origin = originPoint();
     if (!origin || !stops.length) return void (route.timing = null);
-    const points = [origin, ...stops.map((stop) => ({ address: stop.place }))];
-    const key = JSON.stringify(points);
+    const points = [
+      origin,
+      ...stops.map((stop) =>
+        stop.ev ? { address: stop.place, start: stop.ev.start, end: stop.ev.end } : { address: stop.place },
+      ),
+    ];
+    const depart = route.when === "time" && route.time ? new Date(dayAt(route.day, route.time)).toISOString() : null;
+    const ask = { points, ...(route.traffic && { traffic: true, ...(depart && { depart }) }) };
+    const key = JSON.stringify(ask);
     if (route.timing && route.timing.key === key) return;
     route.timing = { key, legs: null, loading: true };
     let timing = { key, legs: null, error: true };
@@ -1153,7 +1173,7 @@
         method: "POST",
         credentials: "same-origin",
         headers,
-        body: JSON.stringify({ points }),
+        body: JSON.stringify(ask),
       });
       if (response.ok) timing = { key, ...(await response.json()) };
     } catch {
@@ -1225,6 +1245,21 @@
       when.append(input);
     }
     wrap.append(when);
+    const traffic = el("div", "seg route-traffic");
+    for (const [on, label] of [
+      [false, "Sans trafic"],
+      [true, "Avec le trafic"],
+    ]) {
+      const chip = el("button", route.traffic === on ? "sel" : "", label);
+      chip.type = "button";
+      chip.addEventListener("click", () => {
+        route.traffic = on;
+        store.set(TRAFFIC_KEY, on ? "1" : null);
+        renderRoute();
+      });
+      traffic.append(chip);
+    }
+    wrap.append(traffic);
     return wrap;
   }
 
@@ -1292,7 +1327,11 @@
         el("b", "", hm(new Date(firstEv.start))),
         "), partez au plus tard à ",
         el("b", "", hm(new Date(latest))),
-        ". Temps estimés sans trafic.",
+        route.timing.traffic
+          ? ". Avec le trafic prévu par Google Maps."
+          : route.traffic
+            ? ". Trafic indisponible pour l'instant : temps sans trafic."
+            : ". Temps estimés sans trafic.",
       );
     }
     if (sum.textContent) box.append(sum);

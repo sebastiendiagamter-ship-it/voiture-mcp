@@ -50,12 +50,66 @@ describe("trip timeline", () => {
     expect(answer).toEqual({
       legs: [{ minutes: 10, km: 8.2 }, null, { minutes: 10, km: 8.2 }],
       located: [true, true, false, true],
+      traffic: false,
     });
     expect(calls.filter((host) => host === "nominatim.openstreetmap.org")).toHaveLength(3);
     // The addresses are kept: the next time, only the router is asked.
     const again = fakeServices();
     await ask([{ address: "Bordeaux" }, { address: "Nulle part" }, { address: "Pessac" }], again.fetcher);
     expect(again.calls).toEqual(["router.project-osrm.org"]);
+  });
+
+  it("asks the agenda script for the traffic, and falls back when it cannot", async () => {
+    const withScript = { ...env, AGENDA_URL: "https://script.google.com/macros/s/test/exec", AGENDA_KEY: "cle" };
+    let asked: Record<string, unknown> | null = null;
+    let scriptLegs: unknown = [
+      { minutes: 31, km: 18.3, traffic: true },
+      { minutes: 22.4, km: 19.12, traffic: true },
+    ];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === "script.google.com") {
+        asked = JSON.parse(url.searchParams.get("trajet") ?? "{}");
+        return Response.json({ ok: true, legs: scriptLegs });
+      }
+      return fakeServices().fetcher(input);
+    }) as typeof fetch;
+    const points = [
+      { lat: 44.72, lng: -0.59 },
+      { address: "Bordeaux", start: "2026-12-10T08:00:00.000Z", end: "2026-12-10T09:00:00.000Z" },
+      { address: "Pessac" },
+    ];
+    const request = (body: unknown) =>
+      handleAppRoute(
+        new Request("https://tesla-mcp.example/app/route", { method: "POST", body: JSON.stringify(body) }),
+        withScript,
+        fetcher,
+        async () => {},
+      );
+    const answer = await (await request({ points, traffic: true, depart: "2026-12-10T07:15:00.000Z" })).json();
+    expect(answer).toEqual({
+      legs: [
+        { minutes: 31, km: 18.3, traffic: true },
+        { minutes: 22, km: 19.1, traffic: true },
+      ],
+      traffic: true,
+    });
+    expect(asked).toEqual({
+      depart: "2026-12-10T07:15:00.000Z",
+      points: [
+        { lat: 44.72, lng: -0.59 },
+        { address: "Bordeaux", start: "2026-12-10T08:00:00.000Z", end: "2026-12-10T09:00:00.000Z" },
+        { address: "Pessac" },
+      ],
+    });
+    // A script not updated yet (no legs) or without traffic: the free router answers.
+    scriptLegs = undefined;
+    expect(((await (await request({ points, traffic: true })).json()) as { traffic: boolean }).traffic).toBe(false);
+    scriptLegs = [
+      { minutes: 10, km: 8, traffic: false },
+      { minutes: 10, km: 8, traffic: false },
+    ];
+    expect(((await (await request({ points, traffic: true })).json()) as { traffic: boolean }).traffic).toBe(false);
   });
 
   it("refuses too few or too many points", async () => {

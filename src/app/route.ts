@@ -3,11 +3,16 @@
 // departure place and time). Free services, no key: addresses are turned
 // into coordinates by OpenStreetMap's Nominatim (kept 90 days in OAUTH_KV,
 // at most one new lookup a second, as its usage policy asks), and the times
-// come from the OSRM demo router (no live traffic: the app says so). The
-// caller has already checked the session cookie and the Face ID unlock token.
+// come from the OSRM demo router (no live traffic: the app says so). With
+// {"traffic": true}, the owner's agenda script asks Google Maps instead, leg
+// by leg, for the time with the traffic expected when each leg starts; when
+// the script cannot (not updated yet, quota), OSRM answers and traffic is
+// false. The caller has already checked the session cookie and the Face ID
+// unlock token.
 
 import { readBoundedBody } from "../body";
 import type { Env } from "../env";
+import { callScript } from "./agenda";
 import { cleanAddress } from "./home";
 
 export const APP_ROUTE_PATH = "/app/route";
@@ -18,7 +23,7 @@ const MISS_TTL = 86_400;
 const USER_AGENT = "voiture-mcp/1 (personal car app; https://github.com/sebastiendiagamter-ship-it/voiture-mcp)";
 
 type Coords = { lat: number; lng: number };
-export type Leg = { minutes: number; km: number } | null;
+export type Leg = { minutes: number; km: number; traffic?: boolean } | null;
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -62,8 +67,39 @@ export async function locate(
   return coords;
 }
 
-/** POST {points: [{lat, lng} | {address}, …]} → {legs: [{minutes, km} | null, …]}:
- * one leg per point after the first, from the previous point that was found. */
+const instant = (value: unknown) =>
+  typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value)) ? value : undefined;
+
+/** The legs with the expected traffic, from the owner's agenda script
+ * (Google Maps); null when it cannot answer. */
+export async function trafficLegs(
+  env: Env,
+  raw: unknown[],
+  asked: ReturnType<typeof readPoint>[],
+  depart: string | undefined,
+  fetcher: typeof fetch,
+): Promise<Leg[] | null> {
+  const points = asked.map((point, i) => {
+    if (!point) return null;
+    const r = (raw[i] ?? {}) as Record<string, unknown>;
+    return { ...point, start: instant(r.start), end: instant(r.end) };
+  });
+  const result = await callScript(env, { trajet: JSON.stringify({ depart, points }) }, fetcher).catch(() => null);
+  if (!result || "error" in result || !Array.isArray(result.answer.legs)) return null;
+  const legs = result.answer.legs as unknown[];
+  if (legs.length !== asked.length - 1) return null;
+  const read = legs.map((leg): Leg => {
+    const l = (leg ?? {}) as Record<string, unknown>;
+    return finite(l.minutes) && finite(l.km) && l.minutes >= 0 && l.km >= 0
+      ? { minutes: Math.round(l.minutes), km: Math.round(l.km * 10) / 10, traffic: l.traffic === true }
+      : null;
+  });
+  return read.some((leg) => leg?.traffic) ? read : null;
+}
+
+/** POST {points: [{lat, lng} | {address, start?, end?}, …], traffic?, depart?}
+ * → {legs: [{minutes, km} | null, …], traffic}: one leg per point after the
+ * first, from the previous point that was found. */
 export async function handleAppRoute(
   request: Request,
   env: Env,
@@ -73,14 +109,27 @@ export async function handleAppRoute(
   const body = await readBoundedBody(request, MAX_BODY_BYTES);
   if (body === null) return Response.json({ error: "too_large" }, { status: 413 });
   let raw: unknown;
+  let wantTraffic = false;
+  let depart: string | undefined;
   try {
-    raw = (JSON.parse(new TextDecoder().decode(body)) as { points?: unknown }).points;
+    const parsed = JSON.parse(new TextDecoder().decode(body)) as {
+      points?: unknown;
+      traffic?: unknown;
+      depart?: unknown;
+    };
+    raw = parsed.points;
+    wantTraffic = parsed.traffic === true;
+    depart = instant(parsed.depart);
   } catch {
     return Response.json({ error: "bad_request" }, { status: 400 });
   }
   if (!Array.isArray(raw) || raw.length < 2 || raw.length > MAX_POINTS)
     return Response.json({ error: "bad_points" }, { status: 400 });
   const asked = raw.map(readPoint);
+  if (wantTraffic) {
+    const legs = await trafficLegs(env, raw, asked, depart, fetcher);
+    if (legs) return Response.json({ legs, traffic: true });
+  }
   let first = true;
   const pause = async () => {
     if (!first) await wait(1100);
@@ -109,5 +158,5 @@ export async function handleAppRoute(
       legs[to.index - 1] = { minutes: Math.round(leg.duration / 60), km: Math.round(leg.distance / 100) / 10 };
     });
   }
-  return Response.json({ legs, located: coords.map((point) => point !== null) });
+  return Response.json({ legs, located: coords.map((point) => point !== null), traffic: false });
 }
