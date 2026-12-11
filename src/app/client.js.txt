@@ -713,6 +713,7 @@
     });
     loadAgenda(false);
     loadPhoto().then(() => drawWidgetArt());
+    if (wantTrajet) openTrajet();
     if ($("v-location").classList.contains("show")) scheduleLive(3000);
     // Listen for « KIT … » commands for as long as the app is open (Réglages
     // can turn this off). A dictation the phone refuses just stays quiet.
@@ -1069,7 +1070,12 @@
     time: "",
     timing: null,
     traffic: store.get(TRAFFIC_KEY) === "1",
+    // A Supercharger added on the way: {name, lat, lng, placeId, detourKm, before: stop key}.
+    charge: null,
+    low: null,
   };
+  /** Minutes spent at a Supercharger added to the day. */
+  const CHARGE_STOP_MIN = 20;
   const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
   const dayKey = (date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
   const stopKey = (ev) => `${ev.start}|${ev.title}`;
@@ -1094,16 +1100,21 @@
 
   function pickDay(key) {
     route.day = key;
+    route.charge = null;
     route.picked = new Set(routeStops(key).map(stopKey));
     renderRoute();
   }
 
-  /** The chosen stops, in time order, then home if asked. */
+  /** The chosen stops (and the Supercharger added), in order, then home if
+   * asked: what the car and the map apps are sent. */
   function routePlan() {
-    const stops = routeStops(route.day).filter((ev) => route.picked.has(stopKey(ev)));
-    const plan = stops.map((ev) => ({ place: ev.place, placeId: ev.placeId || "" }));
-    if (route.home && home.address) plan.push({ place: home.address, placeId: home.placeId || "" });
-    return plan;
+    return routeLegsPlan().map((stop) =>
+      stop.charge
+        ? { place: `${stop.point.lat},${stop.point.lng}`, placeId: route.charge.placeId || "" }
+        : stop.ev
+          ? { place: stop.ev.place, placeId: stop.ev.placeId || "" }
+          : { place: home.address, placeId: home.placeId || "" },
+    );
   }
 
   /** Where the trip starts, as /app/route takes it; null when unknown. */
@@ -1122,7 +1133,28 @@
       .filter((ev) => route.picked.has(stopKey(ev)))
       .map((ev) => ({ ev, place: ev.place }));
     if (route.home && home.address) stops.push({ ev: null, place: home.address });
+    const c = route.charge;
+    if (c) {
+      const at = stops.findIndex((stop) => (stop.ev ? stopKey(stop.ev) : "home") === c.before);
+      if (at >= 0) stops.splice(at, 0, { ev: null, charge: true, place: c.name, point: { lat: c.lat, lng: c.lng } });
+    }
     return stops;
+  }
+  /** The battery left on arriving at each stop, from the car's level and
+   * range now (back to 80 % after a Supercharger); null when unknown. */
+  function batteryPlan(stops) {
+    const legs = route.timing && route.timing.legs;
+    const c = charge();
+    if (!legs || !num(c.battery_level) || !num(c.battery_range) || c.battery_level <= 0) return null;
+    const kmPerPercent = (c.battery_range * 1.609344) / c.battery_level;
+    let level = c.battery_level;
+    return stops.map((stop, i) => {
+      const leg = legs[i];
+      if (leg) level -= leg.km / kmPerPercent;
+      const arrive = Math.round(level);
+      if (stop.charge) level = Math.max(level, 80);
+      return arrive;
+    });
   }
   /** The day's date at "HH:MM". */
   function dayAt(key, time) {
@@ -1144,6 +1176,10 @@
       }
       if (t === null) return { leg };
       const arrive = t + leg.minutes * 60_000;
+      if (stop.charge) {
+        t = arrive + CHARGE_STOP_MIN * 60_000;
+        return { leg, arrive };
+      }
       if (!stop.ev) return { leg, arrive };
       const start = new Date(stop.ev.start).getTime();
       const end = new Date(stop.ev.end).getTime();
@@ -1157,7 +1193,11 @@
     const points = [
       origin,
       ...stops.map((stop) =>
-        stop.ev ? { address: stop.place, start: stop.ev.start, end: stop.ev.end } : { address: stop.place },
+        stop.charge
+          ? stop.point
+          : stop.ev
+            ? { address: stop.place, start: stop.ev.start, end: stop.ev.end }
+            : { address: stop.place },
       ),
     ];
     const depart = route.when === "time" && route.time ? new Date(dayAt(route.day, route.time)).toISOString() : null;
@@ -1316,7 +1356,25 @@
     loadTimings(stops);
     const schedule = routeSchedule(stops);
     const etaOf = new Map();
-    stops.forEach((stop, i) => etaOf.set(stop.ev ? stopKey(stop.ev) : "home", schedule ? schedule[i] : null));
+    stops.forEach((stop, i) =>
+      etaOf.set(stop.charge ? "charge" : stop.ev ? stopKey(stop.ev) : "home", schedule ? schedule[i] : null),
+    );
+    // Will the battery last the day? The first stop reached under 10 %.
+    const levels = batteryPlan(stops);
+    const lowAt = levels ? levels.findIndex((level, i) => level < 10 && !stops[i].charge) : -1;
+    const chargeAt = stops.findIndex((stop) => stop.charge);
+    const chargeLevel = levels && chargeAt >= 0 ? levels[chargeAt] : null;
+    route.low = null;
+    if (lowAt >= 0) {
+      const prev = stops[lowAt - 1];
+      route.low = {
+        from: lowAt === 0 ? originPoint() : prev.charge ? prev.point : { address: prev.place },
+        to: { address: stops[lowAt].place },
+        before: stops[lowAt].ev ? stopKey(stops[lowAt].ev) : "home",
+        place: stops[lowAt].ev ? stops[lowAt].ev.place : home.address,
+        level: levels[lowAt],
+      };
+    }
     const firstEv = stops[0] && stops[0].ev;
     const firstLeg = route.timing && route.timing.legs && route.timing.legs[0];
     const sum = el("p", "route-sum");
@@ -1393,6 +1451,41 @@
       if (eta) text.append(eta);
       row.append(box3, text);
       box.append(row);
+    }
+
+    if (route.charge) {
+      const row = el("div", "route-stop route-charge");
+      const text = el("span", "route-text");
+      text.append(
+        el("span", "route-title", `⚡ ${route.charge.name}`),
+        el("span", "route-place", `Recharge de ${CHARGE_STOP_MIN} min · détour ≈ ${route.charge.detourKm} km`),
+      );
+      const eta = etaLine(etaOf.get("charge"));
+      if (eta) text.append(eta);
+      if (chargeLevel !== null && chargeLevel < 5)
+        text.append(el("span", "route-eta late", `il resterait ${Math.max(0, chargeLevel)} % en y arrivant`));
+      const drop = el("button", "btn", "Retirer");
+      drop.type = "button";
+      drop.dataset.run = "dropCharger";
+      row.append(text, drop);
+      box.append(row);
+    }
+    if (route.low) {
+      const left = Math.max(0, route.low.level);
+      box.append(
+        el(
+          "p",
+          "note amber",
+          left > 0
+            ? `La batterie ne suffit pas : il resterait ${left} % en arrivant à ${route.low.place}.`
+            : `La batterie ne suffit pas pour arriver à ${route.low.place}.`,
+        ),
+      );
+      const add = el("button", "btn wide", "Ajouter un Superchargeur sur le trajet");
+      add.type = "button";
+      add.dataset.run = "addCharger";
+      add.style.marginBottom = "8px";
+      box.append(add);
     }
 
     const plan = routePlan();
@@ -5096,6 +5189,34 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       });
       return `Voiture préparée pour un départ à ${route.time.replace(":", " h ")} : l'habitacle sera à température.`;
     },
+    async addCharger() {
+      const low = route.low;
+      if (!low || !low.from) throw new Error("Choisis d'abord le départ du trajet.");
+      const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+      if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+      const response = await fetch("/app/superchargeurs", {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: JSON.stringify({ from: low.from, to: low.to }),
+      });
+      if (response.status === 403) {
+        lockApp(false);
+        throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+      }
+      if (response.status === 404) throw new Error("Adresse du trajet introuvable sur la carte.");
+      if (!response.ok) throw new Error("Recherche des Superchargeurs indisponible pour l'instant.");
+      const { site } = await response.json();
+      if (!site) throw new Error("Aucun Superchargeur trouvé sur ce trajet.");
+      route.charge = { ...site, before: low.before };
+      renderRoute();
+      return `${site.name} ajouté avant ${low.place} (détour ≈ ${site.detourKm} km).`;
+    },
+    async dropCharger() {
+      route.charge = null;
+      renderRoute();
+      return "Superchargeur retiré du trajet.";
+    },
     async sendRoute() {
       const ids = routePlan()
         .map((stop) => stop.placeId)
@@ -5604,6 +5725,24 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     settings: "Réglages",
   };
 
+  // Notes about the day's trips open Localisation › Trajet on today
+  // (#trajet, or a message from the service worker when the app is open).
+  let wantTrajet = location.hash === "#trajet";
+  function openTrajet() {
+    wantTrajet = false;
+    document.querySelector('[data-loctab="route"]').click();
+    openPage("location");
+    const today = dayKey(new Date());
+    if (routeDays().some((day) => day.key === today)) pickDay(today);
+  }
+  if ("serviceWorker" in navigator)
+    navigator.serviceWorker.addEventListener("message", (event) => {
+      const open = event.data && event.data.open;
+      if (typeof open === "string" && open.endsWith("#trajet")) {
+        if (unlock.token) openTrajet();
+        else wantTrajet = true;
+      }
+    });
   function showPage(name) {
     // Trajets now lives in Localisation, on its Agenda tab.
     if (name === "trips") {

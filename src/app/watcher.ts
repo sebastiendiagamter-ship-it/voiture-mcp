@@ -9,17 +9,20 @@
 // position seen, for the widget); {"evening": true} also answers tomorrow's
 // appointments and kilometres and whether the car stands at home (for the
 // reminder to plug it in); {"bilan": true} also answers last month's summary
-// (for the note on the 1st); {"recap": true} also answers the last week's recap. This
+// (for the note on the 1st); {"trip": true} also answers the next
+// appointment and the drive to it, {"round": true} today's round (src/app/
+// trip.ts); {"recap": true} also answers the last week's recap. This
 // server still never acts on its own: the watcher decides and calls the tools.
 
 import { readBoundedBody } from "../body";
 import type { Env } from "../env";
-import { fetchAgenda } from "./agenda";
+import { type AgendaEvent, fetchAgenda } from "./agenda";
 import { logSample, validSample } from "./battery";
 import { lastMonth, monthBilan } from "./bilan";
 import { logCharge, validSession } from "./charges";
 import { readPrefs } from "./push";
 import { weekRecap } from "./recap";
+import { nextTrip, todayRound } from "./trip";
 import { carAtHome, savePosition, tomorrowPlan, validPosition } from "./widget";
 
 export const WATCHER_PATH = "/watcher";
@@ -27,7 +30,15 @@ export const WATCHER_PATH = "/watcher";
 export async function handleWatcher(request: Request, env: Env): Promise<Response> {
   const raw = await readBoundedBody(request, 8_192);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
-  let body: { charge?: unknown; sample?: unknown; recap?: unknown; evening?: unknown; bilan?: unknown } = {};
+  let body: {
+    charge?: unknown;
+    sample?: unknown;
+    recap?: unknown;
+    evening?: unknown;
+    bilan?: unknown;
+    trip?: unknown;
+    round?: unknown;
+  } = {};
   try {
     if (raw.byteLength) body = JSON.parse(new TextDecoder().decode(raw));
   } catch {
@@ -59,12 +70,19 @@ export async function handleWatcher(request: Request, env: Env): Promise<Respons
         }
       : undefined;
   const bilan = body.bilan === true ? await monthBilan(env, lastMonth()) : undefined;
+  const known = (agenda.events ?? []) as AgendaEvent[];
+  const trip = body.trip === true ? await nextTrip(env, fetch, wait, Date.now(), known).catch(() => null) : undefined;
+  const round =
+    body.round === true ? await todayRound(env, fetch, wait, Date.now(), known).catch(() => null) : undefined;
   return Response.json({
     logged,
     departure: prefs.departure,
+    nav: prefs.nav,
     events: agenda.events ?? [],
     ...(recap !== undefined && { recap }),
     ...(evening !== undefined && evening),
     ...(bilan !== undefined && { bilan }),
+    ...(trip !== undefined && { trip }),
+    ...(round !== undefined && { round }),
   });
 }

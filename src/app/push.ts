@@ -31,6 +31,9 @@ export const ALERTS = [
   "departure",
   "recap",
   "bilan",
+  "leave",
+  "tournee",
+  "nav",
 ] as const;
 export type Alert = (typeof ALERTS)[number];
 export type Prefs = Record<Alert, boolean>;
@@ -46,10 +49,17 @@ const DEFAULT_PREFS: Prefs = {
   departure: false,
   recap: true,
   bilan: true,
+  leave: true,
+  tournee: true,
+  // Not an alert either: whether the watcher sends the next appointment's
+  // address to the car's GPS when someone gets in.
+  nav: true,
 };
+/** Notes about the day's trips open the app on Localisation › Trajet. */
+const TRIP_KINDS: readonly Alert[] = ["leave", "tournee", "departure", "nav"];
 
 export type PushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };
-export type PushMessage = { title: string; body: string; tag: string };
+export type PushMessage = { title: string; body: string; tag: string; url?: string };
 
 /** Only the browsers' own push services: the endpoint comes from the phone,
  * and this server must never be pointed at anything else. */
@@ -338,7 +348,8 @@ export async function handleNotify(request: Request, env: Env): Promise<Response
       return Response.json({ error: "bad_kind" }, { status: 400 });
     if (!(await readPrefs(env))[body.kind as Alert]) return Response.json({ sent: 0, skipped: true });
   }
-  return Response.json({ sent: await notifyAll(env, { title, body: message, tag }) });
+  const url = TRIP_KINDS.includes(body.kind as Alert) ? "/app#trajet" : undefined;
+  return Response.json({ sent: await notifyAll(env, { title, body: message, tag, ...(url && { url }) }) });
 }
 
 // ---------------------------------------------------------------------------
@@ -362,16 +373,21 @@ self.addEventListener("push", (event) => {
       tag: message.tag,
       icon: "/app/icon-180.png",
       badge: "/app/icon-180.png",
-      data: { url: "/app" },
+      data: { url: message.url || "/app" },
     }),
   );
 });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/app";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
-      for (const client of windows) if ("focus" in client) return client.focus();
-      return self.clients.openWindow("/app");
+      for (const client of windows)
+        if ("focus" in client) {
+          client.postMessage({ open: url });
+          return client.focus();
+        }
+      return self.clients.openWindow(url);
     }),
   );
 });
