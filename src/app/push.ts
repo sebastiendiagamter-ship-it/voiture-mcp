@@ -34,6 +34,10 @@ export const ALERTS = [
   "leave",
   "tournee",
   "nav",
+  // The same three for personal appointments (published personal calendar).
+  "leave_perso",
+  "tournee_perso",
+  "nav_perso",
 ] as const;
 export type Alert = (typeof ALERTS)[number];
 export type Prefs = Record<Alert, boolean>;
@@ -54,9 +58,21 @@ const DEFAULT_PREFS: Prefs = {
   // Not an alert either: whether the watcher sends the next appointment's
   // address to the car's GPS when someone gets in.
   nav: true,
+  leave_perso: true,
+  tournee_perso: true,
+  nav_perso: true,
 };
-/** Notes about the day's trips open the app on Localisation › Trajet. */
-const TRIP_KINDS: readonly Alert[] = ["leave", "tournee", "departure", "nav"];
+/** Notes about the day's trips open the app on Localisation › Trajet, on the
+ * Pro or Perso tab. */
+const TRIP_KINDS: readonly Alert[] = [
+  "leave",
+  "tournee",
+  "departure",
+  "nav",
+  "leave_perso",
+  "tournee_perso",
+  "nav_perso",
+];
 
 export type PushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };
 export type PushMessage = { title: string; body: string; tag: string; url?: string };
@@ -348,7 +364,8 @@ export async function handleNotify(request: Request, env: Env): Promise<Response
       return Response.json({ error: "bad_kind" }, { status: 400 });
     if (!(await readPrefs(env))[body.kind as Alert]) return Response.json({ sent: 0, skipped: true });
   }
-  const url = TRIP_KINDS.includes(body.kind as Alert) ? "/app#trajet" : undefined;
+  const kind = body.kind as Alert;
+  const url = TRIP_KINDS.includes(kind) ? (kind.endsWith("_perso") ? "/app#trajet-perso" : "/app#trajet") : undefined;
   return Response.json({ sent: await notifyAll(env, { title, body: message, tag, ...(url && { url }) }) });
 }
 

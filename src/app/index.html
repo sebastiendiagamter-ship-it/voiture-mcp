@@ -240,6 +240,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .rdv-p{color:var(--mute);font-size:13px;line-height:1.3;margin-top:2px}
 .tag-perso{display:inline-block;vertical-align:2px;margin-right:6px;padding:1px 7px;border-radius:99px;border:1px solid var(--amber);color:var(--amber);font-size:10px;font-weight:700;letter-spacing:.08em;line-height:1.5;text-transform:uppercase}
 .home-edit{background:none;border:0;padding:6px 0;color:var(--accent-ink);font-size:14px;align-self:flex-start;min-height:44px}
+.route-kind{margin-bottom:8px}
 .route-days{margin-bottom:6px;overflow-x:auto;grid-auto-columns:max-content}
 .seg.route-days button{white-space:nowrap;padding:10px 12px}
 .route-charge{align-items:center;cursor:default}.route-charge .route-text{flex:1}
@@ -363,6 +364,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .slist{margin-top:8px}
 .srow{display:flex;align-items:center;gap:14px;padding:14px 2px;border-bottom:1px solid var(--line)}
 .s-txt{flex:1}
+.pp{display:grid;grid-template-columns:auto auto;align-items:center;gap:6px 8px;flex:none}
+.pp span{font-size:12px;color:var(--mute);text-align:right}
 .s-link{display:block;padding:4px 0;color:var(--accent-ink);font-size:13px;font-weight:600;text-align:left}
 .sch-head{display:flex;align-items:center;gap:12px;margin-top:18px}
 .sch-head>div{flex:1}
@@ -851,9 +854,9 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <div class="srow"><div class="s-txt"><div class="t">Brancher la voiture le soir</div><div class="d">Entre 19 h et 22 h, à la maison : si les RDV de demain laisseraient moins de 15 % au retour, ou sous 25 %</div></div><button type="button" class="switch" data-push="battery_low" aria-label="Brancher la voiture le soir"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Pression des pneus basse</div></div><button type="button" class="switch" data-push="tires" aria-label="Pression des pneus basse"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Préparer le départ</div><div class="d">20 min avant le premier rendez-vous du jour : habitacle chauffé et adresse envoyée au GPS</div></div><button type="button" class="switch" data-push="departure" aria-label="Préparer le départ"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Tournée du matin</div><div class="d">Vers 7 h : les RDV du jour, les km et l'heure de départ ; touche pour ouvrir le trajet</div></div><button type="button" class="switch" data-push="tournee" aria-label="Tournée du matin"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Pars maintenant</div><div class="d">Un quart d'heure avant l'heure de départ pour le RDV suivant, avec le trafic si possible</div></div><button type="button" class="switch" data-push="leave" aria-label="Pars maintenant"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">GPS vers le RDV suivant</div><div class="d">Quand tu montes dans la voiture, l'adresse du prochain RDV part dans le GPS</div></div><button type="button" class="switch" data-push="nav" aria-label="GPS vers le RDV suivant"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Tournée du matin</div><div class="d">Vers 7 h : les RDV du jour, les km et l'heure de départ ; touche pour ouvrir le trajet</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="tournee" aria-label="Tournée du matin : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="tournee_perso" aria-label="Tournée du matin : RDV perso"></button></div></div>
+      <div class="srow"><div class="s-txt"><div class="t">Pars maintenant</div><div class="d">Un quart d'heure avant l'heure de départ pour le RDV suivant, avec le trafic si possible</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="leave" aria-label="Pars maintenant : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="leave_perso" aria-label="Pars maintenant : RDV perso"></button></div></div>
+      <div class="srow"><div class="s-txt"><div class="t">GPS vers le RDV suivant</div><div class="d">Quand tu montes dans la voiture, l'adresse du prochain RDV part dans le GPS</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="nav" aria-label="GPS vers le RDV suivant : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="nav_perso" aria-label="GPS vers le RDV suivant : RDV perso"></button></div></div>
       <div class="srow"><div class="s-txt"><div class="t">Récap du lundi matin</div><div class="d">Km, recharges et leur coût, perte au repos de la semaine passée</div></div><button type="button" class="switch" data-push="recap" aria-label="Récap du lundi matin"></button></div>
       <div class="srow"><div class="s-txt"><div class="t">Bilan du mois</div><div class="d">Le 1er à 9 h : km, CO₂ évité et coût du mois passé, image à partager dans Recharge</div></div><button type="button" class="switch" data-push="bilan" aria-label="Bilan du mois"></button></div>
     </div>

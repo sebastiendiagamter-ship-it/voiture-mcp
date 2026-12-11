@@ -71,18 +71,31 @@ export async function handleWatcher(request: Request, env: Env): Promise<Respons
       : undefined;
   const bilan = body.bilan === true ? await monthBilan(env, lastMonth()) : undefined;
   const known = (agenda.events ?? []) as AgendaEvent[];
-  const trip = body.trip === true ? await nextTrip(env, fetch, wait, Date.now(), known).catch(() => null) : undefined;
-  const round =
-    body.round === true ? await todayRound(env, fetch, wait, Date.now(), known).catch(() => null) : undefined;
+  // Only the kinds of appointment (work, personal) some help is on for.
+  const kinds = { pro: prefs.leave || prefs.nav, perso: prefs.leave_perso || prefs.nav_perso };
+  const askRound = (personal: boolean) =>
+    (personal ? prefs.tournee_perso : prefs.tournee)
+      ? todayRound(env, fetch, wait, Date.now(), known, personal).catch(() => null)
+      : null;
+  const trip =
+    body.trip !== true
+      ? undefined
+      : kinds.pro || kinds.perso
+        ? await nextTrip(env, fetch, wait, Date.now(), known, kinds).catch(() => null)
+        : null;
+  const round = body.round === true ? await askRound(false) : undefined;
+  const roundPerso = body.round === true ? await askRound(true) : undefined;
   return Response.json({
     logged,
     departure: prefs.departure,
     nav: prefs.nav,
+    navPerso: prefs.nav_perso,
     events: agenda.events ?? [],
     ...(recap !== undefined && { recap }),
     ...(evening !== undefined && evening),
     ...(bilan !== undefined && { bilan }),
     ...(trip !== undefined && { trip }),
     ...(round !== undefined && { round }),
+    ...(roundPerso !== undefined && { roundPerso }),
   });
 }
