@@ -130,7 +130,7 @@ describe("charging sessions", () => {
 
   it("gives the watcher the departure choice and the agenda, and records its sessions", async () => {
     const first = (await (await post(handleWatcher, {})).json()) as Record<string, unknown>;
-    expect(first).toEqual({ logged: false, departure: false, nav: true, events: [] });
+    expect(first).toEqual({ logged: false, departure: false, nav: true, navPerso: true, events: [] });
     await env.OAUTH_KV.put("push:prefs", JSON.stringify({ departure: true }));
     const answer = (await (
       await post(handleWatcher, { charge: { end: new Date().toISOString(), kwh: 12.5, fast: false } })

@@ -1070,6 +1070,7 @@
     time: "",
     timing: null,
     traffic: store.get(TRAFFIC_KEY) === "1",
+    kind: store.get("voiture.trajet-type") === "perso" ? "perso" : "pro",
     // A Supercharger added on the way: {name, lat, lng, placeId, detourKm, before: stop key}.
     charge: null,
     low: null,
@@ -1081,17 +1082,22 @@
   const stopKey = (ev) => `${ev.start}|${ev.title}`;
 
   /** The appointments of a day that have an address, not yet over. */
+  // Two tabs: work appointments (Google Agenda) and personal ones (the
+  // published personal calendar), each with its own day and stops.
+  const ROUTE_KIND_KEY = "voiture.trajet-type";
+  const ofKind = (ev) => (ev.personal === true) === (route.kind === "perso");
   function routeStops(day) {
     const now = Date.now();
     return (agenda.events || []).filter(
-      (ev) => !ev.allDay && ev.place && dayKey(new Date(ev.start)) === day && new Date(ev.end).getTime() > now,
+      (ev) =>
+        !ev.allDay && ev.place && ofKind(ev) && dayKey(new Date(ev.start)) === day && new Date(ev.end).getTime() > now,
     );
   }
 
   function routeDays() {
     const days = [];
     for (const ev of agenda.events || []) {
-      if (ev.allDay || !ev.place || new Date(ev.end).getTime() <= Date.now()) continue;
+      if (ev.allDay || !ev.place || !ofKind(ev) || new Date(ev.end).getTime() <= Date.now()) continue;
       const key = dayKey(new Date(ev.start));
       if (!days.some((d) => d.key === key)) days.push({ key, label: dayLabel(new Date(ev.start)) });
     }
@@ -1332,8 +1338,35 @@
       return;
     }
     const days = routeDays();
+    const kinds = el("div", "seg two route-kind");
+    for (const [kind, label] of [
+      ["pro", "Pro"],
+      ["perso", "Perso"],
+    ]) {
+      const tab = el("button", route.kind === kind ? "sel" : "", label);
+      tab.type = "button";
+      tab.addEventListener("click", () => {
+        if (route.kind === kind) return;
+        route.kind = kind;
+        store.set(ROUTE_KIND_KEY, kind);
+        route.day = null;
+        route.charge = null;
+        route.timing = null;
+        renderRoute();
+      });
+      kinds.append(tab);
+    }
+    box.prepend(kinds);
     if (!days.length) {
-      box.append(el("p", "empty", "Aucun rendez-vous avec adresse à venir cette semaine."));
+      box.append(
+        el(
+          "p",
+          "empty",
+          route.kind === "perso"
+            ? "Aucun rendez-vous perso avec adresse à venir cette semaine."
+            : "Aucun rendez-vous pro avec adresse à venir cette semaine.",
+        ),
+      );
       return;
     }
     if (!days.some((d) => d.key === route.day)) {
@@ -5727,9 +5760,15 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
 
   // Notes about the day's trips open Localisation › Trajet on today
   // (#trajet, or a message from the service worker when the app is open).
-  let wantTrajet = location.hash === "#trajet";
+  let wantTrajet = location.hash === "#trajet" ? "pro" : location.hash === "#trajet-perso" ? "perso" : "";
   function openTrajet() {
-    wantTrajet = false;
+    if (route.kind !== wantTrajet && wantTrajet) {
+      route.kind = wantTrajet;
+      store.set(ROUTE_KIND_KEY, wantTrajet);
+      route.day = null;
+      route.charge = null;
+    }
+    wantTrajet = "";
     document.querySelector('[data-loctab="route"]').click();
     openPage("location");
     const today = dayKey(new Date());
@@ -5738,9 +5777,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   if ("serviceWorker" in navigator)
     navigator.serviceWorker.addEventListener("message", (event) => {
       const open = event.data && event.data.open;
-      if (typeof open === "string" && open.endsWith("#trajet")) {
+      if (typeof open === "string" && /#trajet(-perso)?$/.test(open)) {
+        wantTrajet = open.endsWith("-perso") ? "perso" : "pro";
         if (unlock.token) openTrajet();
-        else wantTrajet = true;
       }
     });
   function showPage(name) {

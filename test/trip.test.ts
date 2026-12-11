@@ -7,6 +7,7 @@ const EVENTS = [
   { title: "BNI", start: "2026-12-10T08:00:00Z", end: "2026-12-10T09:00:00Z", place: "Eysines" },
   { title: "DPE", start: "2026-12-10T10:30:00Z", end: "2026-12-10T12:00:00Z", place: "Soulac-sur-Mer" },
   { title: "Amiante", start: "2026-12-11T08:00:00Z", end: "2026-12-11T09:00:00Z", place: "Pessac" },
+  { title: "Dîner", start: "2026-12-10T18:00:00Z", end: "2026-12-10T20:00:00Z", place: "Talence", personal: true },
 ];
 
 function fake(trafficMinutes: number | null) {
@@ -55,6 +56,7 @@ describe("trips for the watcher", () => {
       minutes: 27,
       traffic: true,
       here: false,
+      personal: false,
     });
     // Kept ten minutes: no second call to the script for the same trip.
     await nextTrip(withScript, fetcher, wait, now);
@@ -80,5 +82,11 @@ describe("trips for the watcher", () => {
       minutes: 25,
     });
     expect(await todayRound(withScript, fetcher, wait, Date.parse("2026-12-10T13:00:00Z"))).toBeNull();
+    // Personal appointments apart.
+    const perso = await todayRound(withScript, fetcher, wait, Date.parse("2026-12-10T06:00:00Z"), undefined, true);
+    expect(perso).toMatchObject({ count: 1, first: { title: "Dîner", place: "Talence" } });
+    const evening = Date.parse("2026-12-10T16:00:00Z");
+    expect(await nextTrip(withScript, fetcher, wait, evening)).toMatchObject({ title: "Dîner", personal: true });
+    expect(await nextTrip(withScript, fetcher, wait, evening, undefined, { pro: true, perso: false })).toBeNull();
   });
 });

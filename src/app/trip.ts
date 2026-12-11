@@ -7,6 +7,8 @@
 //   car's GPS;
 // - today's round: the appointments left, the kilometres (home, each one,
 //   home) and when to leave for the first one: for the morning note.
+// Work and personal appointments (from the published personal calendar) are
+// kept apart: the owner turns each help on for one, the other or both.
 // Read only: nothing here wakes or commands the car.
 
 import type { Env } from "../env";
@@ -28,6 +30,8 @@ export type NextTrip = {
   traffic: boolean;
   /** The car (last seen) is already at the appointment's address. */
   here: boolean;
+  /** From the personal calendar. */
+  personal: boolean;
 };
 export type Round = {
   count: number;
@@ -57,17 +61,27 @@ export async function nextTrip(
   wait: (ms: number) => Promise<void>,
   now = Date.now(),
   known?: AgendaEvent[],
+  kinds: { pro: boolean; perso: boolean } = { pro: true, perso: true },
 ): Promise<NextTrip | null> {
   const next = (await events(env, fetcher, known)).find((event) => {
     const start = Date.parse(event.start);
-    return start > now && start - now <= AHEAD_MS;
+    return start > now && start - now <= AHEAD_MS && (event.personal ? kinds.perso : kinds.pro);
   });
   if (!next) return null;
   const [kept, home] = await Promise.all([readPosition(env), readHome(env)]);
   const origin = kept ? { lat: Math.round(kept.lat * 1000) / 1000, lng: Math.round(kept.lng * 1000) / 1000 } : null;
   const from = origin ?? (home.address ? { address: home.address } : null);
+  const personal = next.personal === true;
   if (!from)
-    return { title: next.title, place: next.place, start: next.start, minutes: null, traffic: false, here: false };
+    return {
+      title: next.title,
+      place: next.place,
+      start: next.start,
+      minutes: null,
+      traffic: false,
+      here: false,
+      personal,
+    };
   const key = await hashKey("trip:v1:", JSON.stringify([next.start, next.place, from]));
   const cached = (await env.OAUTH_KV.get(key, "json")) as NextTrip | null;
   if (cached) return cached;
@@ -93,6 +107,7 @@ export async function nextTrip(
     minutes: leg ? leg.minutes : null,
     traffic: Boolean(traffic?.[0]?.traffic),
     here,
+    personal,
   };
   await env.OAUTH_KV.put(key, JSON.stringify(trip), { expirationTtl: LEAVE_TTL });
   return trip;
@@ -104,10 +119,14 @@ export async function todayRound(
   wait: (ms: number) => Promise<void>,
   now = Date.now(),
   known?: AgendaEvent[],
+  personal = false,
 ): Promise<Round | null> {
   const today = parisDay(now);
   const left = (await events(env, fetcher, known)).filter(
-    (event) => Date.parse(event.start) > now && parisDay(Date.parse(event.start)) === today,
+    (event) =>
+      Date.parse(event.start) > now &&
+      parisDay(Date.parse(event.start)) === today &&
+      (event.personal === true) === personal,
   );
   const [first] = left;
   if (!first) return null;
