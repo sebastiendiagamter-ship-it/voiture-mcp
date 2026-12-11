@@ -1070,7 +1070,7 @@
     time: "",
     timing: null,
     traffic: store.get(TRAFFIC_KEY) === "1",
-    kind: store.get("voiture.trajet-type") === "perso" ? "perso" : "pro",
+    kind: ["perso", "tous"].includes(store.get("voiture.trajet-type")) ? store.get("voiture.trajet-type") : "pro",
     // A Supercharger added on the way: {name, lat, lng, placeId, detourKm, before: stop key}.
     charge: null,
     low: null,
@@ -1082,10 +1082,10 @@
   const stopKey = (ev) => `${ev.start}|${ev.title}`;
 
   /** The appointments of a day that have an address, not yet over. */
-  // Two tabs: work appointments (Google Agenda) and personal ones (the
-  // published personal calendar), each with its own day and stops.
+  // Three tabs: work appointments (Google Agenda), personal ones (the
+  // published personal calendars) and all of them, to mix both in one trip.
   const ROUTE_KIND_KEY = "voiture.trajet-type";
-  const ofKind = (ev) => (ev.personal === true) === (route.kind === "perso");
+  const ofKind = (ev) => route.kind === "tous" || (ev.personal === true) === (route.kind === "perso");
   function routeStops(day) {
     const now = Date.now();
     return (agenda.events || []).filter(
@@ -1338,10 +1338,11 @@
       return;
     }
     const days = routeDays();
-    const kinds = el("div", "seg two route-kind");
+    const kinds = el("div", "seg route-kind");
     for (const [kind, label] of [
       ["pro", "Pro"],
       ["perso", "Perso"],
+      ["tous", "Tous"],
     ]) {
       const tab = el("button", route.kind === kind ? "sel" : "", label);
       tab.type = "button";
@@ -1364,7 +1365,9 @@
           "empty",
           route.kind === "perso"
             ? "Aucun rendez-vous perso avec adresse à venir cette semaine."
-            : "Aucun rendez-vous pro avec adresse à venir cette semaine.",
+            : route.kind === "tous"
+              ? "Aucun rendez-vous avec adresse à venir cette semaine."
+              : "Aucun rendez-vous pro avec adresse à venir cette semaine.",
         ),
       );
       return;
@@ -1462,7 +1465,7 @@
       });
       const text = el("span", "route-text");
       const title = el("span", "route-title", `${hm(new Date(ev.start))} · ${ev.title}`);
-      if (ev.personal) title.prepend(el("span", "tag-perso", "Perso"));
+      if (ev.personal) title.prepend(el("span", "tag-perso", ev.calendar || "Perso"));
       text.append(title, el("span", "route-place", ev.place));
       const eta = route.picked.has(key) ? etaLine(etaOf.get(key)) : null;
       if (eta) text.append(eta);
