@@ -59,10 +59,10 @@ const PARIS = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
   day: "2-digit",
 });
-const HOUR = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+export const HOUR = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
 const MONTH = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", month: "long" });
 const OFFSET = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Paris", timeZoneName: "shortOffset" });
-const parisDay = (ms: number) => PARIS.format(new Date(ms));
+export const parisDay = (ms: number) => PARIS.format(new Date(ms));
 
 /** Midnight in Paris on the 1st of the month holding `ms`. */
 export function monthStart(ms: number): number {
@@ -105,7 +105,7 @@ export function dayEvents(events: AgendaEvent[], now: number): { label: string; 
 
 /** The drive for these appointments: home, each one, home again (worked out
  * once every six hours at most). */
-async function drivePlan(
+export async function drivePlan(
   env: Env,
   chosen: AgendaEvent[],
   fetcher: typeof fetch,
@@ -260,7 +260,7 @@ const HOME_KM = 0.25;
 const REVERSE_TTL = 90 * 86_400;
 
 /** Kilometres between two points (haversine). */
-function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const rad = Math.PI / 180;
   const h =
     Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +

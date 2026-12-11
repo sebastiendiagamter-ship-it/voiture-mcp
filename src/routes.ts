@@ -18,6 +18,7 @@ import { APP_ROUTE_PATH, handleAppRoute } from "./app/route";
 import { APP_CSP, appResponse, isAppPath } from "./app/routes";
 import { APP_MCP_PATH, APP_SESSION_PATH, appCookieAuthenticator, handleAppSession } from "./app/session";
 import { APP_SPEAK_PATH, handleSpeak } from "./app/speak";
+import { APP_SUPERCHARGERS_PATH, handleAppSuperchargers } from "./app/superchargeurs";
 import { APP_VOIX_PREFIX, handleVoix } from "./app/voix";
 import {
   APP_WATCH_PATH,
@@ -281,6 +282,13 @@ async function handleAppRouteRoute(request: Request, env: Env): Promise<Response
   return handleAppRoute(request, env);
 }
 
+async function handleAppSuperchargersRoute(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleAppSuperchargers(request, env);
+}
+
 /** /app/battery: the battery card's figures, behind the same cookie and
  * Face ID unlock as /app/mcp. */
 async function handleAppBatteryRoute(request: Request, env: Env): Promise<Response> {
@@ -385,6 +393,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_CHARGES_PATH && request.method === "POST") return handleAppChargesRoute(request, env);
   if (url.pathname === APP_BATTERY_PATH && request.method === "POST") return handleAppBatteryRoute(request, env);
   if (url.pathname === APP_ROUTE_PATH && request.method === "POST") return handleAppRouteRoute(request, env);
+  if (url.pathname === APP_SUPERCHARGERS_PATH && request.method === "POST")
+    return handleAppSuperchargersRoute(request, env);
   if (url.pathname === APP_BILAN_PATH && request.method === "POST") return handleAppBilanRoute(request, env);
   if (url.pathname === WATCHER_PATH && request.method === "POST") return handleWatcherRoute(request, env);
   if (url.pathname === APP_ICON_PATH && request.method === "POST") return handleAppIcon(request, env);
