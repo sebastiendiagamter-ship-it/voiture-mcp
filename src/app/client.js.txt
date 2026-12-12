@@ -937,7 +937,12 @@
     try {
       const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
       if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
-      const response = await fetch("/app/agenda", { method: "POST", credentials: "same-origin", headers, body: "{}" });
+      const response = await fetch("/app/agenda", {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: JSON.stringify({ fresh: Boolean(force) }),
+      });
       if (response.status === 401) return void openSheet();
       if (response.status === 403) return void lockApp(false);
       const data = await response.json().catch(() => ({}));
@@ -6936,7 +6941,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       layoutLocation(true);
       scheduleLive(driving((d && d.drive_state) || {}) ? 0 : 3000);
       loadHome();
-      loadAgenda(false);
+      // Opening Trajets reads the calendars again: a new appointment shows.
+      loadAgenda(true);
       renderRecents();
       renderMap((d && d.drive_state) || {});
       loadSites();

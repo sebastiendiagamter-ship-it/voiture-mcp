@@ -36,6 +36,8 @@ function doGet(e) {
   // ?trajet={depart, points} : temps de trajet étape par étape, avec le trafic.
   if (p.trajet) return reponse(trajet(String(p.trajet).slice(0, 8000)));
   const jours = Math.min(14, Math.max(1, Number(p.jours) || 7));
+  // ?frais=1 : l'appli demande les agendas à jour (pas la copie en cache).
+  const frais = p.frais === "1";
   const debut = new Date();
   debut.setHours(0, 0, 0, 0);
   const fin = new Date(debut.getTime() + jours * 24 * 3600 * 1000);
@@ -54,7 +56,7 @@ function doGet(e) {
   });
   AGENDAS_ICS.forEach((agenda) => {
     if (!agenda.url) return;
-    evenementsIcs(agenda, debut, fin).forEach((ev) => {
+    evenementsIcs(agenda, debut, fin, frais).forEach((ev) => {
       events.push(ev);
     });
   });
@@ -189,15 +191,22 @@ function reponse(objet) {
 // Agendas ICS (Exchange, Outlook, iCloud…)
 // ---------------------------------------------------------------------------
 
-// Les rendez-vous d'un agenda ICS entre debut et fin, gardés 10 minutes en cache.
-function evenementsIcs(agenda, debut, fin) {
+// Les rendez-vous d'un agenda ICS entre debut et fin, gardés 1 minute en
+// cache ; frais : relus tout de suite.
+function evenementsIcs(agenda, debut, fin, frais) {
   const cache = CacheService.getScriptCache();
   const cleCache = `ics:${agenda.nom}:${debut.getTime()}:${fin.getTime()}`;
-  const enCache = cache.get(cleCache);
+  const enCache = frais ? null : cache.get(cleCache);
   if (enCache) return JSON.parse(enCache);
   let texte;
   try {
-    const reponseIcs = UrlFetchApp.fetch(agenda.url.replace(/^webcal:/i, "https:"), { muteHttpExceptions: true });
+    // Un paramètre qui change à chaque fois : aucun relais ne sert une vieille copie.
+    const adresse = agenda.url.replace(/^webcal:/i, "https:");
+    const sansCache = `${adresse}${adresse.includes("?") ? "&" : "?"}_=${Date.now()}`;
+    const reponseIcs = UrlFetchApp.fetch(sansCache, {
+      muteHttpExceptions: true,
+      headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
+    });
     if (reponseIcs.getResponseCode() !== 200) return [];
     texte = reponseIcs.getContentText();
   } catch (_erreur) {
@@ -209,7 +218,7 @@ function evenementsIcs(agenda, debut, fin) {
     return ev;
   });
   const json = JSON.stringify(events);
-  if (json.length < 90000) cache.put(cleCache, json, 600);
+  if (json.length < 90000) cache.put(cleCache, json, 60);
   return events;
 }
 

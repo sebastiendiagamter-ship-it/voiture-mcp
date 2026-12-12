@@ -197,7 +197,16 @@ async function handleAppAgenda(request: Request, env: Env): Promise<Response> {
   const auth = await appCookieAuthenticator.authenticate(request, env);
   if (!auth.ok) return auth.response;
   if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
-  return fetchAgenda(env);
+  // {fresh: true}: the owner asked for it (refresh, opening Trajets), so the
+  // script reads the calendars again instead of its short-lived copy.
+  const raw = await readBoundedBody(request, 256);
+  let fresh = false;
+  try {
+    fresh = raw !== null && JSON.parse(new TextDecoder().decode(raw) || "{}")?.fresh === true;
+  } catch {
+    fresh = false;
+  }
+  return fetchAgenda(env, fetch, fresh);
 }
 
 /** /app/watch: the Apple Watch code, behind the same cookie and Face ID
