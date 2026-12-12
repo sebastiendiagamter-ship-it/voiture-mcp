@@ -9,7 +9,8 @@
 // widget's three pictures (the car unplugged, plugged in, charging), drawn by
 // the app from the main photo; replacing or deleting that photo drops them.
 // ?vue=bandeau is the bottom band of the month's summary picture (/app/bilan),
-// ?vue=logo the logo laid on the car's livery in that picture.
+// ?vue=logo the logo laid on the car's livery in that picture,
+// ?vue=borne a cut-out photo of a charging post shown by the plugged car.
 // The caller has already checked the session cookie and the Face ID unlock
 // token.
 
@@ -25,6 +26,7 @@ const PHOTO_KEYS = {
   "widget-charge": "app:widget-charge",
   bandeau: "app:bilan-band",
   logo: "app:bilan-logo",
+  borne: "app:borne-photo",
 } as const;
 export const WIDGET_ART = ["libre", "branchee", "charge"] as const;
 export const widgetArtKey = (state: (typeof WIDGET_ART)[number]) => PHOTO_KEYS[`widget-${state}`];
