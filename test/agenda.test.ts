@@ -78,6 +78,10 @@ describe("agenda", () => {
     expect(called.hostname).toBe("script.google.com");
     expect(called.searchParams.get("k")).toBe("k3y");
     expect(called.searchParams.get("jours")).toBe("7");
+    expect(called.searchParams.has("frais")).toBe(false);
+    // Fresh: the script is asked to read the calendars again.
+    await fetchAgenda(withAgenda(), answering(JSON.stringify({ ok: true, events: [] }), 200, seen), true);
+    expect(new URL(seen[1] as string).searchParams.get("frais")).toBe("1");
   });
 
   it("explains the script's failures", async () => {

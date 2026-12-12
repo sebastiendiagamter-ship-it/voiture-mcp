@@ -115,9 +115,9 @@ export async function callScript(
   return { answer };
 }
 
-/** Asks the owner's script for the next days' events. */
-export async function fetchAgenda(env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
-  const result = await callScript(env, { jours: String(AGENDA_DAYS) }, fetcher);
+/** Asks the owner's script for the next days' events (fresh: past its cache). */
+export async function fetchAgenda(env: Env, fetcher: typeof fetch = fetch, fresh = false): Promise<Response> {
+  const result = await callScript(env, { jours: String(AGENDA_DAYS), ...(fresh ? { frais: "1" } : {}) }, fetcher);
   if (result === null) return Response.json({ configured: false, events: [] });
   if ("error" in result) {
     return Response.json({ configured: true, error: result.error, events: [] }, { status: result.status });
