@@ -272,7 +272,7 @@ async function handleAppChargesRoute(request: Request, env: Env): Promise<Respon
   const auth = await appCookieAuthenticator.authenticate(request, env);
   if (!auth.ok) return auth.response;
   if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
-  return handleAppCharges(request, env);
+  return handleAppCharges(request, env, fetch);
 }
 
 /** /app/route: driving times for the Trajet timeline, behind the same

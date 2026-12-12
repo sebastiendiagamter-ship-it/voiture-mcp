@@ -216,6 +216,9 @@ label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .bilan-head .btn{padding:6px 14px}
 #bilan-img{display:block;width:100%;border-radius:12px;margin-top:10px}
 .bilan-set{margin-top:12px}
+.fuel-auto{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:14px}
+.fuel-auto input{width:20px;height:20px;accent-color:var(--accent)}
+#fuel-price[readonly]{opacity:.75}
 .bilan-set summary{cursor:pointer;color:var(--mute);font-size:14px}
 .three .btn,.route-buttons .btn{font-size:11px;letter-spacing:0;padding:12px 4px}
 .list .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
@@ -799,6 +802,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <div style="flex:1"><label class="f" for="fuel-price">Essence (€/L)</label><input type="text" id="fuel-price" inputmode="decimal" placeholder="1,80" autocomplete="off" style="width:100%"></div>
       <div style="flex:1"><label class="f" for="fuel-per100">Conso (L/100 km)</label><input type="text" id="fuel-per100" inputmode="decimal" placeholder="6,5" autocomplete="off" style="width:100%"></div>
     </div>
+    <label class="fuel-auto"><input type="checkbox" id="fuel-auto" checked> Prix moyen automatique de l'essence, autour de la voiture</label>
+    <div class="d" id="fuel-avg-note"></div>
     <button type="button" class="btn wide" id="cost-save" style="margin-top:10px">Enregistrer les prix</button>
   </div>
   <div class="card" id="bilan-box">

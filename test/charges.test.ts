@@ -1,7 +1,16 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { handleAppCharges, logCharge, MAX_SESSIONS, readSessions, validSession, validTariff } from "../src/app/charges";
+import {
+  handleAppCharges,
+  logCharge,
+  MAX_SESSIONS,
+  readFuel,
+  readSessions,
+  refreshFuelAverage,
+  validSession,
+  validTariff,
+} from "../src/app/charges";
 import { handleWatcher } from "../src/app/watcher";
 
 const BASE = "https://tesla-mcp.example";
@@ -17,7 +26,15 @@ const post = (handler: typeof handleAppCharges, body: unknown) =>
 
 describe("charging sessions", () => {
   beforeEach(async () => {
-    for (const key of ["charges:log", "charges:tariff", "charges:fast-price", "charges:fuel", "push:prefs"])
+    for (const key of [
+      "charges:log",
+      "charges:tariff",
+      "charges:fast-price",
+      "charges:fuel",
+      "charges:fuel-average",
+      "car:position",
+      "push:prefs",
+    ])
       await env.OAUTH_KV.delete(key);
   });
 
@@ -89,15 +106,21 @@ describe("charging sessions", () => {
       sessions: [{ end: "2026-12-09T06:30:00.000Z", kwh: 20, fast: false }],
       tariff: null,
       fastPrice: null,
-      fuel: { price: 1.8, per100: 6.5 },
+      fuel: { price: 1.8, per100: 6.5, auto: true, average: null },
     });
     expect(
-      ((await (await post(handleAppCharges, { fuel: { price: 1.75, per100: 6 } })).json()) as { fuel: unknown }).fuel,
-    ).toEqual({ price: 1.75, per100: 6 });
+      (
+        (await (await post(handleAppCharges, { fuel: { price: 1.75, per100: 6, auto: false } })).json()) as {
+          fuel: unknown;
+        }
+      ).fuel,
+    ).toEqual({ price: 1.75, per100: 6, auto: false, average: null });
     expect((await post(handleAppCharges, { fuel: { price: 9, per100: 6 } })).status).toBe(400);
     expect(((await (await post(handleAppCharges, { fuel: null })).json()) as { fuel: unknown }).fuel).toEqual({
       price: 1.8,
       per100: 6.5,
+      auto: true,
+      average: null,
     });
     expect(
       ((await (await post(handleAppCharges, { fastPrice: 0.45 })).json()) as { fastPrice: unknown }).fastPrice,
@@ -146,5 +169,30 @@ describe("charging sessions", () => {
       const response = await SELF.fetch(`${BASE}${path}`, { method: "POST", body: "{}" });
       expect([401, 403]).toContain(response.status);
     }
+  });
+
+  it("uses the average price of the stations around the car, refreshed twice a day", async () => {
+    await env.OAUTH_KV.put("car:position", JSON.stringify({ lat: 44.73, lng: -0.6, at: Date.now() }));
+    const asked: URL[] = [];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      asked.push(url);
+      if (url.searchParams.get("select")?.includes("e10_prix"))
+        return Response.json({ results: [{ price: 1.7894, stations: 112 }] });
+      return Response.json({ results: [] });
+    }) as typeof fetch;
+    const now = Date.parse("2026-12-12T08:00:00Z");
+    const average = await refreshFuelAverage(env, fetcher, now);
+    expect(average).toEqual({ price: 1.789, fuel: "SP95-E10", stations: 112, at: "2026-12-12T08:00:00.000Z", km: 30 });
+    expect(asked[0]?.searchParams.get("where")).toBe(
+      "within_distance(geom, geom'POINT(-0.6 44.73)', 30km) and e10_prix is not null",
+    );
+    // Kept: no new request within 12 hours.
+    await refreshFuelAverage(env, fetcher, now + 3_600_000);
+    expect(asked).toHaveLength(1);
+    await post(handleAppCharges, { fuel: { price: 1.92, per100: 6.5 } });
+    expect((await readFuel(env)).price).toBe(1.789);
+    await post(handleAppCharges, { fuel: { price: 1.92, per100: 6.5, auto: false } });
+    expect((await readFuel(env)).price).toBe(1.92);
   });
 });

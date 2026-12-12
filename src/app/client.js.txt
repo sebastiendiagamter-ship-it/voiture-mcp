@@ -1777,6 +1777,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     $("cost-fast").value = decimal(fastPrice);
     const fuel = data.fuel || {};
     $("fuel-price").value = decimal(typeof fuel.price === "number" ? fuel.price : null);
+    const avg = fuel.average;
+    $("fuel-auto").checked = fuel.auto !== false;
+    $("fuel-price").readOnly = fuel.auto !== false && Boolean(avg);
+    $("fuel-avg-note").textContent = avg
+      ? `${avg.fuel} : ${String(avg.price).replace(".", ",")} €/L en moyenne sur ${avg.stations} stations${avg.km ? ` à moins de ${avg.km} km de la voiture` : " en France"}, le ${dateTime(Date.parse(avg.at))}. Source : prix-carburants.gouv.fr.`
+      : "Le prix moyen sera cherché à la prochaine ouverture de cette page.";
     $("fuel-per100").value = decimal(typeof fuel.per100 === "number" ? fuel.per100 : null);
     $("cost-note").textContent = !sessions.length
       ? "Aucune recharge enregistrée pour l'instant : la veille KIT note chaque recharge quand elle se termine."
@@ -2066,6 +2072,10 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       toast(error.message);
     }
   });
+  $("fuel-auto").addEventListener("change", () => {
+    $("fuel-price").readOnly = false;
+    $("cost-save").click();
+  });
   $("bilan-band-file").addEventListener("change", async () => {
     const file = $("bilan-band-file").files[0];
     $("bilan-band-file").value = "";
@@ -2175,7 +2185,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       return toast("Essence : entrez le prix et la consommation, ou aucun des deux.", true);
     if (fuelPrice !== null && !(fuelPrice > 0 && fuelPrice < 5 && fuelPer100 > 0 && fuelPer100 < 30))
       return toast("Essence : entrez un prix (ex. 1,80) et une conso (ex. 6,5).", true);
-    const fuel = fuelPrice === null ? null : { price: fuelPrice, per100: fuelPer100 };
+    const fuel = fuelPrice === null ? null : { price: fuelPrice, per100: fuelPer100, auto: $("fuel-auto").checked };
     const okPrice = (value) => value > 0 && value < 2;
     let tariff = null;
     if (peak !== null || offpeak !== null || hoursText) {
