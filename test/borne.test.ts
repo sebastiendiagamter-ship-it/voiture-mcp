@@ -74,7 +74,10 @@ describe("a charger's sheet", () => {
           features: [
             {
               geometry: { coordinates: [-0.55, 44.7897] },
-              assets: { sd: { href: "https://panoramax.openstreetmap.fr/derivates/a/sd.jpg" } },
+              assets: {
+                sd: { href: "https://panoramax.openstreetmap.fr/derivates/a/sd.jpg" },
+                hd: { href: "https://panoramax.openstreetmap.fr/images/a.jpg" },
+              },
               providers: [{ name: "cquest" }],
               links: [{ rel: "via", href: "https://panoramax.openstreetmap.fr" }],
               properties: {
@@ -129,6 +132,7 @@ describe("a charger's sheet", () => {
       address: "Avenue de Bordeaux, Bègles",
     });
     expect(borne.address).toBe("Avenue de Bordeaux, Bègles");
+    expect(borne.around).toBe(true);
     expect((borne.toilets as { kind: string }[]).map((p) => p.kind)).toEqual(["Toilettes", "Toilettes sur place"]);
     expect((borne.coffee as { name: string }[]).map((p) => p.name)).toEqual(["Le Comptoir", "Fournil"]);
     expect((borne.food as { name: string }[]).map((p) => p.name)).toEqual(["Total", "McDonald's"]);
@@ -158,6 +162,20 @@ describe("a charger's sheet", () => {
     );
     expect(photo.headers.get("Content-Type")).toBe("image/jpeg");
     expect(new Uint8Array(await photo.arrayBuffer())).toEqual(new Uint8Array([255, 216, 255]));
+    let asked = "";
+    const full = await handleAppBorne(
+      new Request("https://tesla-mcp.example/app/borne", {
+        method: "POST",
+        body: JSON.stringify({ ...AT, photo: 0, full: true }),
+      }),
+      env,
+      ((input: RequestInfo | URL) => {
+        asked = String(input);
+        return fetcher(input);
+      }) as typeof fetch,
+    );
+    expect(full.status).toBe(200);
+    expect(asked).toBe("https://panoramax.openstreetmap.fr/images/a.jpg");
     const none = await handleAppBorne(
       new Request("https://tesla-mcp.example/app/borne", { method: "POST", body: JSON.stringify({ ...AT, photo: 9 }) }),
       env,
@@ -170,5 +188,31 @@ describe("a charger's sheet", () => {
       fetcher,
     );
     expect(bad.status).toBe(400);
+  });
+
+  it("still gives photos and address when OpenStreetMap's servers are busy", async () => {
+    const servers: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/interpreter") {
+        servers.push(url.hostname);
+        return new Response("busy", { status: 504 });
+      }
+      if (url.hostname === "nominatim.openstreetmap.org")
+        return Response.json({ address: { road: "Quai du Lac", city: "Bordeaux" } });
+      return Response.json({});
+    }) as typeof fetch;
+    const response = await handleAppBorne(
+      new Request("https://tesla-mcp.example/app/borne", {
+        method: "POST",
+        body: JSON.stringify({ lat: 44.88, lng: -0.56 }),
+      }),
+      env,
+      fetcher,
+    );
+    expect(response.status).toBe(200);
+    const borne = (await response.json()) as Record<string, unknown>;
+    expect(servers).toEqual(["overpass-api.de", "overpass.private.coffee"]);
+    expect(borne).toMatchObject({ around: false, address: "Quai du Lac, Bordeaux", toilets: [], photos: [] });
   });
 });

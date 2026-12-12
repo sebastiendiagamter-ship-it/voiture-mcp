@@ -2512,7 +2512,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // place first (street level, then from the sky), then whether there are
   // toilets, coffee and something to eat, then all that is known of the
   // station. Tesla gives the stalls free; /app/borne the rest.
-  const borne = { site: null, seq: 0, urls: [] };
+  const borne = { site: null, seq: 0, urls: [], blobs: new Map(), panos: [] };
   const PIN_SVG =
     '<svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path d="M13 31s11-10.2 11-18A11 11 0 0 0 2 13c0 7.8 11 18 11 18z" fill="#e8262a" stroke="#fff" stroke-width="1.6"/><path d="M14.5 6 8.5 14.5h4l-1 6.5 6-8.5h-4z" fill="#fff"/></svg>';
   $("site-info").addEventListener("click", () => openBorne());
@@ -2667,12 +2667,19 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const fig = slide(tag, `© ${photo.author}${photo.licence ? ` · ${photo.licence}` : ""} · ${photo.source}`, photo.page);
     const wait = el("div", "borne-wait", "Photo en cours de chargement…");
     fig.prepend(wait);
-    borneRequest({ lat, lng: lon, photo: index })
-      .then((response) => response.blob())
-      .then((blob) => {
+    if (photo.pano) {
+      fig.classList.add("can360");
+      const turn = el("button", "borne-360", "↻ 360°");
+      turn.type = "button";
+      fig.append(turn);
+      fig.addEventListener("click", (event) => {
+        if (event.target.closest("a")) return;
+        openPano(index);
+      });
+    }
+    photoBlob(index, false)
+      .then((url) => {
         if (seq !== borne.seq) return;
-        const url = URL.createObjectURL(blob);
-        borne.urls.push(url);
         const img = document.createElement("img");
         img.alt = "Photo du lieu";
         img.addEventListener("load", () => {
@@ -2696,6 +2703,122 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       .catch(() => fig.remove());
     return fig;
   }
+
+  /** A photo of the sheet as a blob: URL (full: the full-size panorama). */
+  async function photoBlob(index, full) {
+    const key = `${index}:${full ? 1 : 0}`;
+    if (borne.blobs.has(key)) return borne.blobs.get(key);
+    const { lat, lon } = borne.site;
+    const body = { lat, lng: lon, photo: index };
+    if (full) body.full = true;
+    const blob = await (await borneRequest(body)).blob();
+    const url = URL.createObjectURL(blob);
+    borne.urls.push(url);
+    borne.blobs.set(key, url);
+    return url;
+  }
+
+  // The 360° viewer: a street-level panorama, dragged with a finger to look
+  // around, the charger marked in red where it is.
+  const pano = { at: 0, seq: 0, offset: 0, ratio: 2, w: 0, h: 0, bw: 0, bh: 0, drag: null, ready: false };
+  function panoLayout(keepAngle) {
+    const box = $("pano-img");
+    const angle = pano.bw ? (pano.offset + pano.w / 2) / pano.bw : null;
+    pano.w = box.clientWidth || window.innerWidth;
+    pano.h = box.clientHeight || window.innerHeight;
+    pano.bh = Math.round(pano.h * 1.4);
+    pano.bw = Math.round(pano.bh * pano.ratio);
+    if (keepAngle && angle !== null) pano.offset = angle * pano.bw - pano.w / 2;
+  }
+  function paintPano() {
+    if (!pano.ready) return;
+    const box = $("pano-img");
+    pano.offset = ((pano.offset % pano.bw) + pano.bw) % pano.bw;
+    box.style.backgroundSize = `${pano.bw}px ${pano.bh}px`;
+    box.style.backgroundPosition = `${-Math.round(pano.offset)}px ${Math.round((pano.h - pano.bh) / 2)}px`;
+    const photo = borne.info.photos[borne.panos[pano.at]];
+    let at = (((photo.x * pano.bw - pano.offset) % pano.bw) + pano.bw) % pano.bw;
+    if (at > pano.w + 40) at -= pano.bw;
+    $("pano-pin").style.left = `${Math.round(at)}px`;
+  }
+  async function openPano(index) {
+    const at = borne.panos.indexOf(index);
+    if (at < 0) return;
+    $("pano-view").hidden = false;
+    const shots = $("pano-shots");
+    shots.replaceChildren(
+      ...borne.panos.map((_, i) => {
+        const button = el("button", i === at ? "on" : "", borne.panos.length > 1 ? `Point de vue ${i + 1}` : "");
+        button.type = "button";
+        button.addEventListener("click", () => openPano(borne.panos[i]));
+        return button;
+      }),
+    );
+    shots.hidden = borne.panos.length < 2;
+    const photo = borne.info.photos[index];
+    const when = photo.date ? monthYear.format(new Date(`${photo.date}T12:00:00`)) : "";
+    $("pano-tag").textContent = `Vue 360°${when ? ` · ${when}` : ""}${photo.meters ? ` · à ${meters(photo.meters)} de la borne` : ""}`;
+    const credit = $("pano-credit");
+    const link = el("a", "", `© ${photo.author}${photo.licence ? ` · ${photo.licence}` : ""} · Panoramax`);
+    link.href = photo.page;
+    link.target = "_blank";
+    link.rel = "noopener";
+    credit.replaceChildren(link);
+    const seq = ++pano.seq;
+    pano.at = at;
+    pano.ready = false;
+    $("pano-img").style.backgroundImage = "none";
+    $("pano-pin").style.left = "-99px";
+    $("pano-wait").hidden = false;
+    $("pano-wait").textContent = "Chargement de la vue 360°…";
+    let url;
+    try {
+      url = await photoBlob(index, true);
+    } catch {
+      url = await photoBlob(index, false).catch(() => null);
+    }
+    if (seq !== pano.seq) return;
+    if (!url) {
+      $("pano-wait").textContent = "La vue 360° n'a pas pu être chargée.";
+      return;
+    }
+    const img = new Image();
+    img.src = url;
+    await img.decode().catch(() => {});
+    if (seq !== pano.seq) return;
+    pano.ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 2;
+    $("pano-img").style.backgroundImage = `url("${url}")`;
+    $("pano-wait").hidden = true;
+    pano.ready = true;
+    panoLayout(false);
+    pano.offset = photo.x * pano.bw - pano.w / 2;
+    paintPano();
+  }
+  $("pano-x").addEventListener("click", () => {
+    pano.seq += 1;
+    $("pano-view").hidden = true;
+  });
+  $("pano-img").addEventListener("pointerdown", (event) => {
+    pano.drag = { x: event.clientX, id: event.pointerId };
+    $("pano-img").setPointerCapture(event.pointerId);
+  });
+  $("pano-img").addEventListener("pointermove", (event) => {
+    if (!pano.drag || pano.drag.id !== event.pointerId) return;
+    pano.offset -= event.clientX - pano.drag.x;
+    pano.drag.x = event.clientX;
+    paintPano();
+  });
+  for (const type of ["pointerup", "pointercancel"]) $("pano-img").addEventListener(type, () => (pano.drag = null));
+  window.addEventListener("resize", () => {
+    if ($("pano-view").hidden || !pano.ready) return;
+    panoLayout(true);
+    paintPano();
+  });
+  $("pano-pin").innerHTML = PIN_SVG.replace('width="26" height="32"', 'width="30" height="37"');
+  $("borne-360").addEventListener("click", () => {
+    if (borne.panos.length) openPano(borne.panos[0]);
+    else window.open($("borne-street").href, "_blank", "noopener");
+  });
 
   function borneFacts(site, info) {
     const station = info?.station;
@@ -2776,6 +2899,10 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const { site, lat, lon } = borne.site;
     const seq = ++borne.seq;
     for (const url of borne.urls.splice(0)) URL.revokeObjectURL(url);
+    borne.blobs.clear();
+    borne.panos = [];
+    borne.info = null;
+    $("borne-360").textContent = "Street View";
     $("borne-name").textContent = site.name || site.kind || "Borne";
     $("borne-sub").textContent = [site.kind, site.site_closed ? "fermé en ce moment" : ""].filter(Boolean).join(" · ");
     $("borne-street").href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`;
@@ -2789,7 +2916,10 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     try {
       const info = await (await borneRequest({ lat, lng: lon })).json();
       if (seq !== borne.seq) return;
+      borne.info = info;
       const photos = info.photos || [];
+      borne.panos = photos.map((photo, i) => (photo.pano ? i : -1)).filter((i) => i >= 0);
+      $("borne-360").textContent = borne.panos.length ? "↻ Vue 360°" : "Street View";
       const street = photos.map((photo, i) => [photo, i]).filter(([photo]) => photo.source === "Panoramax");
       const other = photos.map((photo, i) => [photo, i]).filter(([photo]) => photo.source !== "Panoramax");
       borneSlides([
@@ -2802,7 +2932,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         .join(" · ");
       borneFacts(site, info);
       borneChips(info);
-      around.replaceChildren(...NEEDS.map(([key, icon, title, none]) => borneSection(icon, title, info[key] || [], none)));
+      if (info.around === false) {
+        for (const chip of $("borne-chips").querySelectorAll("strong")) chip.textContent = "?";
+        around.replaceChildren(
+          el("p", "borne-sub", "La carte des commerces (OpenStreetMap) ne répond pas pour le moment. Rouvrez la fiche dans un moment."),
+        );
+      } else around.replaceChildren(...NEEDS.map(([key, icon, title, none]) => borneSection(icon, title, info[key] || [], none)));
     } catch (error) {
       if (seq !== borne.seq) return;
       around.replaceChildren(el("p", "borne-sub", error.message));
