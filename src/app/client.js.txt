@@ -1953,7 +1953,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     };
     /** The livery's chevron: a thick orange stroke with rounded ends through
      * three points of the car (fractions of its box), its « + » at a fourth. */
-    const swoosh = (points, width, cross, crossSize) => {
+    /** curved: the radius of a rounded point, in fractions of the car's height. */
+    const swoosh = (points, width, cross, crossSize, curved = 0) => {
       ctx.save();
       ctx.setTransform(transform.k, 0, 0, transform.k, transform.ox, transform.oy);
       ctx.strokeStyle = BILAN_ORANGE;
@@ -1961,16 +1962,24 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.beginPath();
-      points.forEach((point, i) => (i ? ctx.lineTo(...at(...point)) : ctx.moveTo(...at(...point))));
+      const xy = points.map((point) => at(...point));
+      ctx.moveTo(...xy[0]);
+      if (curved) {
+        // A boomerang: straight arms, a well rounded point.
+        const [, b, c] = xy;
+        ctx.arcTo(...b, ...c, curved * ch);
+        ctx.lineTo(...c);
+      } else for (const point of xy.slice(1)) ctx.lineTo(...point);
       ctx.stroke();
       const [x, y] = at(...cross);
-      plus(x, y, crossSize * ch, 0.012 * ch);
+      plus(x, y, crossSize * ch, 0.01 * ch);
       ctx.restore();
     };
     // As on the agency's cars: on the bonnet, a « V » whose short arm climbs
-    // to the foot of the windscreen, its « + » in the opening; on the back of the side, a « < »
-    // from the top of the rear window to above the rear wheel, its point at
-    // the waist line, its « + » behind it.
+    // to the foot of the windscreen, its « + » in the opening; on the back
+    // of the side, a thick boomerang « < » with a rounded point, from the
+    // top of the rear window to above the rear wheel arch, its point at the
+    // handles' height, a big thin « + » behind it.
     swoosh(
       [
         [0.07, 0.365],
@@ -1983,13 +1992,14 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     );
     swoosh(
       [
-        [0.88, 0.13],
-        [0.785, 0.4],
-        [0.855, 0.6],
+        [0.89, 0.12],
+        [0.79, 0.38],
+        [0.865, 0.56],
       ],
-      0.05,
-      [0.86, 0.4],
-      0.08,
+      0.065,
+      [0.89, 0.36],
+      0.12,
+      0.1,
     );
     // Front door: label, logo, phone number. In perspective the door's lines
     // climb more steeply towards the back the lower they are (window sill,
