@@ -3761,7 +3761,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const grille = findGrille(data, width, x0, y0, x1, y1);
     const car = [left + fx0 * imgW, top + fy0 * imgH, (fx1 - fx0) * imgW, (fy1 - fy0) * imgH];
     placeScanner(...car, grille, sceneW, sceneH);
-    placeCable(...car, findPort(data, width, x0, y0, x1, y1), sceneW, sceneH);
+    placeCable(...car, findPort(data, width, x0, y0, x1, y1), sceneW, sceneH, rearFloor(data, width, x0, y0, x1, y1));
     widgetScene.photo = { img, left, top, imgW, imgH, box: car };
     widgetScene.shadow = { x: (sceneW - shadowW) / 2, y: bottom - shadowH * 0.62, w: shadowW, h: shadowH };
     drawWidgetArt();
@@ -3937,6 +3937,23 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
    * part of the body: the plug goes at its front edge, half way down. When
    * no such patch shows (a dark car), the rear edge a little below the top
    * of the back. Returns [x, y] as fractions of the car's box. */
+  /** Where the rear wheel touches the floor, as a fraction of the car's
+   * height: in a three-quarter view it sits higher than the front wheel
+   * (the bottom of the picture), being further away. */
+  function rearFloor(data, width, x0, y0, x1, y1) {
+    const cw = x1 - x0 + 1;
+    const ch = y1 - y0 + 1;
+    let lowest = -1;
+    for (let x = Math.round(x0 + cw * 0.72); x <= x1; x++) {
+      for (let y = y1; y > y0 + ch * 0.5; y--) {
+        if (data[(y * width + x) * 4 + 3] > 200) {
+          lowest = Math.max(lowest, y);
+          break;
+        }
+      }
+    }
+    return lowest < 0 ? 1 : Math.min(1, (lowest - y0 + 1) / ch);
+  }
   function findPort(data, width, x0, y0, x1, y1) {
     const cw = x1 - x0 + 1;
     const ch = y1 - y0 + 1;
@@ -4021,20 +4038,21 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const h = 34;
     const x = Math.min(px + 17, 390 - w - 5);
     const top = Math.max(14, Math.min(py - 20, ground - 74));
-    return { x, top, w, h, wallX: x - 13, wallTop: top - 70, base: ground - 6, outX: x + w / 2 - 1, outY: top + h + 3 };
+    return { x, top, w, h, wallX: x - 13, wallTop: top - 70, base: ground - 5, outX: x + w / 2 - 1, outY: top + h + 3 };
   }
   function wallCablePath(px, py, ground, box) {
-    // A heavy cable with some slack: it drops from the port to the floor by
-    // the rear wheel, lies there in a loose loop nearer the viewer, and
-    // climbs up into the charger.
-    const floorY = ground + 5;
+    // A heavy cable with some slack, on the floor the rear wheel stands on:
+    // it drops from the port to that floor, lies there in a loose loop a
+    // little nearer the viewer (so a little lower), and climbs up into the
+    // charger from the foot of the wall.
+    const floorY = ground;
     const out = box.outX;
     return [
       `M${px + 3} ${py + 2}`,
-      `C${px + 10} ${py + 18} ${px + 3} ${floorY - 14} ${px - 6} ${floorY + 1}`,
-      `C${px - 14} ${floorY + 7} ${px - 30} ${floorY + 13} ${px - 20} ${floorY + 17}`,
-      `C${px - 8} ${floorY + 21} ${out - 12} ${floorY + 14} ${out - 3} ${floorY + 4}`,
-      `C${out + 1} ${floorY - 4} ${out} ${box.outY + 30} ${out} ${box.outY + 3}`,
+      `C${px + 10} ${py + 18} ${px + 3} ${floorY - 12} ${px - 5} ${floorY - 1}`,
+      `C${px - 12} ${floorY + 3} ${px - 24} ${floorY + 7} ${px - 16} ${floorY + 9}`,
+      `C${px - 6} ${floorY + 11} ${out - 11} ${floorY + 6} ${out - 3} ${box.base + 1}`,
+      `C${out + 1} ${box.base - 6} ${out} ${box.outY + 26} ${out} ${box.outY + 3}`,
     ].join(" ");
   }
   /** The wall and the charger, as shapes drawn both in the page (SVG) and in
@@ -4153,15 +4171,16 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ctx.restore();
     }
   }
-  function placeCable(carLeft, carTop, carW, carH, port, sceneW, sceneH) {
+  function placeCable(carLeft, carTop, carW, carH, port, sceneW, sceneH, rear = 1) {
     cablePlaced = Boolean(port);
     widgetScene.port = null;
     widgetScene.wallbox = null;
     if (port) {
       const px = carLeft + port[0] * carW;
       const py = carTop + port[1] * carH;
-      const ground = carTop + carH;
-      widgetScene.port = { px, py, ground };
+      // The floor by the back of the car: where the rear wheel stands.
+      const ground = carTop + carH * rear;
+      widgetScene.port = { px, py, ground: carTop + carH };
       const box = wallboxAt(px, py, ground);
       widgetScene.wallbox = box;
       const path = wallCablePath(px, py, ground, box);
