@@ -18,6 +18,7 @@ import { allowedDangerousActions, gateTools } from "../mcp/dangerous";
 import { toolDefinitions } from "../mcp/server";
 import { failureWindow, PASSPHRASE_FAILURE_LIMIT, recordFailure } from "../oauth/authorize";
 import { fetchAgenda } from "./agenda";
+import { addTrackPoint } from "./carnet";
 import { readHome } from "./home";
 import { imageType, photoVersion, WIDGET_ART, widgetArtKey } from "./photo";
 import { type VoiceIntent, voiceParser } from "./voice-parser";
@@ -377,6 +378,15 @@ export async function handleWatchWidget(
   ]);
   // After the day plan: both may ask OpenStreetMap, one lookup at a time.
   const parking = await widgetParking(env, g, v, exactKm, fetcher, wait).catch(() => null);
+  // A fresh position with the odometer: one more reading for the driving log.
+  if (!stale && n(g.latitude) !== null && n(g.longitude) !== null && exactKm !== null && level !== null)
+    await addTrackPoint(env, [
+      Math.floor(Date.now() / 60_000),
+      n(g.latitude) as number,
+      n(g.longitude) as number,
+      Math.round(exactKm * 10) / 10,
+      level,
+    ]).catch(() => {});
   return Response.json(
     {
       ok: true,

@@ -8,6 +8,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { APP_AGENDA_PATH, fetchAgenda } from "./app/agenda";
 import { APP_BATTERY_PATH, handleAppBattery } from "./app/battery";
 import { APP_BILAN_PATH, handleAppBilan } from "./app/bilan";
+import { APP_CARNET_PATH, handleAppCarnet } from "./app/carnet";
 import { APP_CHARGES_PATH, handleAppCharges } from "./app/charges";
 import { APP_HOME_PATH, handleHome } from "./app/home";
 import { APP_ICON_PATH, customIcon, handleIcon, withIconVersion } from "./app/icon";
@@ -298,6 +299,13 @@ async function handleAppBatteryRoute(request: Request, env: Env): Promise<Respon
   return handleAppBattery(env);
 }
 
+async function handleAppCarnetRoute(request: Request, env: Env): Promise<Response> {
+  const auth = await appCookieAuthenticator.authenticate(request, env);
+  if (!auth.ok) return auth.response;
+  if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
+  return handleAppCarnet(request, env);
+}
+
 async function handleAppBilanRoute(request: Request, env: Env): Promise<Response> {
   const auth = await appCookieAuthenticator.authenticate(request, env);
   if (!auth.ok) return auth.response;
@@ -396,6 +404,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   if (url.pathname === APP_SUPERCHARGERS_PATH && request.method === "POST")
     return handleAppSuperchargersRoute(request, env);
   if (url.pathname === APP_BILAN_PATH && request.method === "POST") return handleAppBilanRoute(request, env);
+  if (url.pathname === APP_CARNET_PATH && request.method === "POST") return handleAppCarnetRoute(request, env);
   if (url.pathname === WATCHER_PATH && request.method === "POST") return handleWatcherRoute(request, env);
   if (url.pathname === APP_ICON_PATH && request.method === "POST") return handleAppIcon(request, env);
   if (url.pathname === APP_PUSH_PATH && request.method === "POST") return handleAppPush(request, env);

@@ -2370,7 +2370,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // Tiles load only while the Localisation page is open.
   const MIN_ZOOM = 3;
   const MAX_ZOOM = 19;
-  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, tiles: new Map(), drawn: false, sites: [], inset: 0 };
+  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, tiles: new Map(), drawn: false, sites: [], inset: 0, track: null };
   // The point (mx, my) sits in the middle of the map left visible above the
   // sheet at rest, not under it.
   const mapMid = (H) => (H - Math.min(map.inset, H * 0.6)) / 2;
@@ -2426,8 +2426,22 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     for (const site of map.sites) {
       site.el.style.transform = `translate(${site.w[0] * ws - left}px,${site.w[1] * ws - top}px)`;
     }
+    const track = $("map-track");
+    track.hidden = !map.track;
+    if (map.track) {
+      const pts = map.track.map(([x, y]) => [x * ws - left, y * ws - top]);
+      const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+      $("map-track-line").setAttribute("d", d);
+      $("map-track-glow").setAttribute("d", d);
+      const [a, b] = [pts[0], pts[pts.length - 1]];
+      $("map-track-a").setAttribute("cx", a[0]);
+      $("map-track-a").setAttribute("cy", a[1]);
+      $("map-track-b").setAttribute("cx", b[0]);
+      $("map-track-b").setAttribute("cy", b[1]);
+    }
     const car = $("map-car");
-    car.hidden = !map.car;
+    // A trip shown: its start and end, without the car's arrow on top.
+    car.hidden = !map.car || Boolean(map.track);
     if (map.car) {
       car.style.transform = `translate(${map.car[0] * ws - left - 17}px,${map.car[1] * ws - top - 17}px) rotate(${map.heading}deg)`;
     }
@@ -2634,6 +2648,95 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     window.addEventListener("resize", paintMap);
   }
 
+  // Carnet: the trips the car really drove (/app/carnet), newest first; one
+  // touched is drawn on the map, start in green, end in red.
+  const carnet = { at: 0, busy: false };
+  async function carnetRequest(body) {
+    const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+    if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+    const response = await fetch("/app/carnet", {
+      method: "POST",
+      credentials: "same-origin",
+      headers,
+      body: JSON.stringify(body),
+    });
+    if (response.status === 403) {
+      lockApp(false);
+      throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+    }
+    if (!response.ok) throw new Error("Le carnet n'a pas pu être chargé.");
+    return response.json();
+  }
+  const tripDay = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+  function tripTitle(trip) {
+    const start = new Date(trip.start);
+    const day = tripDay.format(start);
+    return `${day.charAt(0).toUpperCase()}${day.slice(1)} · ${hm(start)} → ${hm(new Date(trip.end))}`;
+  }
+  function tripDetail(trip) {
+    const places = `${trip.fromName || "Départ"} → ${trip.toName || "Arrivée"}`;
+    const km = `${trip.km.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`;
+    const used = trip.used > 0 ? ` · −${trip.used} %` : "";
+    return `${places} · ${km}${used}`;
+  }
+  async function loadCarnet() {
+    if (carnet.busy || Date.now() - carnet.at < 60_000) return;
+    carnet.busy = true;
+    try {
+      const { trips } = await carnetRequest({});
+      carnet.at = Date.now();
+      listInto(
+        "carnet-list",
+        trips.map((trip) => {
+          const item = listItem(tripTitle(trip), tripDetail(trip));
+          item.setAttribute("role", "button");
+          item.tabIndex = 0;
+          item.addEventListener("click", () => showTrip(trip));
+          return item;
+        }),
+        "Aucun trajet pour l'instant : ils s'ajoutent tout seuls quand la voiture roule.",
+      );
+    } catch (error) {
+      listInto("carnet-list", [], error.message);
+    } finally {
+      carnet.busy = false;
+    }
+  }
+  async function showTrip(trip) {
+    try {
+      const { path } = await carnetRequest({ id: trip.id });
+      if (!path || path.length < 2) throw new Error("Pas assez de positions pour dessiner ce trajet.");
+      map.track = path.map(([lat, lng]) => toWorld(lat, lng));
+      const xs = map.track.map((p) => p[0]);
+      const ys = map.track.map((p) => p[1]);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const box = $("map-tiles");
+      const W = box.clientWidth || 360;
+      const H = box.clientHeight || 600;
+      // Between the trip's card at the top (about 120 px) and the sheet.
+      const CARD = 120;
+      const visible = H - Math.min(map.inset, H * 0.6) - CARD;
+      const fit = Math.min((W - 70) / Math.max(x1 - x0, 1e-9) / 256, (visible - 50) / Math.max(y1 - y0, 1e-9) / 256);
+      map.z = clampZoom(Math.floor(Math.log2(fit) * 4) / 4);
+      map.mx = (x0 + x1) / 2;
+      map.my = (y0 + y1) / 2 - CARD / 2 / (256 * 2 ** map.z);
+      map.follow = false;
+      $("track-title").textContent = tripTitle(trip);
+      $("track-desc").textContent = tripDetail(trip);
+      $("track-card").hidden = false;
+      $("site-card").hidden = true;
+      setSheet(sheet.low, true);
+      paintMap();
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+  $("track-x").addEventListener("click", () => {
+    map.track = null;
+    $("track-card").hidden = true;
+    paintMap();
+  });
+
   // Récents: home and the coming appointments that have an address.
   function renderRecents() {
     const items = [];
@@ -2665,6 +2768,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       $("loc-agenda").hidden = tab.dataset.loctab !== "agenda";
       $("loc-recent").hidden = tab.dataset.loctab !== "recent";
       $("loc-charge").hidden = tab.dataset.loctab !== "charge";
+      $("loc-carnet").hidden = tab.dataset.loctab !== "carnet";
+      if (tab.dataset.loctab === "carnet") loadCarnet();
       // The list just chosen is under the screen's edge: show half of it.
       if (sheet.y >= sheet.low && sheet.snaps.length > 2) setSheet(sheet.snaps[1], true);
     });

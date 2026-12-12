@@ -280,6 +280,13 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .map-tiles{position:absolute;inset:0}
 .map-tiles img{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.4)}
 .map-sites{position:absolute;inset:0;pointer-events:none}
+.map-track{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#map-track-glow{fill:none;stroke:rgba(255,40,40,.35);stroke-width:10;stroke-linecap:round;stroke-linejoin:round}
+#map-track-line{fill:none;stroke:#ff3b30;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+#map-track-a{fill:#34c759;stroke:#fff;stroke-width:2.5}
+#map-track-b{fill:#ff3b30;stroke:#fff;stroke-width:2.5}
+.carnet-note{margin:4px 2px 8px}
+#carnet-list .item{cursor:pointer}
 .site{position:absolute;left:0;top:0;padding:0;border:0;background:none;pointer-events:auto}
 .site.sc{width:26px;height:32px;margin:-32px 0 0 -13px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
 .site.dc{width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#9a9aa2;border:2px solid #fff}
@@ -539,19 +546,21 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <div class="map" id="map">
     <div class="map-tiles" id="map-tiles"></div>
     <div class="map-sites" id="map-sites"></div>
+    <svg class="map-track" id="map-track" hidden aria-hidden="true"><path id="map-track-glow"/><path id="map-track-line"/><circle id="map-track-a" r="7"/><circle id="map-track-b" r="7"/></svg>
     <div class="map-car" id="map-car" hidden><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 21l-8-4-8 4z" fill="var(--accent)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
     <p class="map-empty" id="map-empty">Position inconnue : actualisez quand la voiture est réveillée.</p>
     <a class="map-btn" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener" ><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg><span class="vh">Ouvrir dans Plans</span></a>
     <div class="map-zoom"><button type="button" class="mz" id="map-plus" aria-label="Zoomer">+</button><button type="button" class="mz" id="map-minus" aria-label="Dézoomer">−</button></div>
     <button type="button" class="map-loc on" id="map-center" aria-label="Recentrer sur la voiture"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
     <span class="map-attr">© OpenStreetMap</span>
+    <div class="site-card" id="track-card" hidden><div class="site-txt"><div class="t" id="track-title">—</div><div class="d" id="track-desc"></div></div><button type="button" class="site-x" id="track-x" aria-label="Fermer le trajet">×</button></div>
     <div class="site-card" id="site-card" hidden><div class="site-txt"><div class="t" id="site-name">—</div><div class="d" id="site-desc"></div></div><button type="button" class="btn primary site-go" id="site-go" data-run="navTo">Y aller</button><button type="button" class="site-x" id="site-x" aria-label="Fermer">×</button></div>
   </div>
   <div class="loc-sheet" id="loc-sheet">
     <button type="button" class="loc-grab" id="loc-grab" aria-label="Agrandir ou réduire le panneau"></button>
     <div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div>
     <div class="search"><input type="text" id="dest" placeholder="Naviguer" autocomplete="off" aria-label="Destination"><button type="button" class="btn primary" data-run="sendDest">Envoyer</button></div>
-    <div class="seg loc-tabs"><button type="button" class="sel" data-loctab="route">Trajet</button><button type="button" data-loctab="agenda">Agenda</button><button type="button" data-loctab="recent">Récents</button><button type="button" data-loctab="charge">Recharge</button></div>
+    <div class="seg loc-tabs"><button type="button" class="sel" data-loctab="route">Trajet</button><button type="button" data-loctab="agenda">Agenda</button><button type="button" data-loctab="recent">Récents</button><button type="button" data-loctab="charge">Recharge</button><button type="button" data-loctab="carnet">Carnet</button></div>
     <div id="loc-route">
       <div class="next" id="route-card"><p class="empty">Chargement de l'agenda…</p></div>
       <h2>Retour à la maison</h2>
@@ -564,6 +573,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <div id="agenda"><p class="empty">Chargement de l'agenda…</p></div>
     </div>
     <div class="list" id="loc-recent" hidden><p class="empty">Chargement…</p></div>
+    <div id="loc-carnet" hidden><p class="d carnet-note">Trajets des 30 derniers jours, retrouvés à partir des relevés de la voiture : heures et lieux à un quart d'heure près. Touchez un trajet pour le voir sur la carte.</p><div class="list" id="carnet-list"><p class="empty">Chargement…</p></div></div>
     <div id="loc-charge" hidden>
       <div class="list" id="chargers"><p class="empty">Touchez « Chercher les bornes ».</p></div>
       <button type="button" class="btn wide" data-run="findChargers">Chercher les bornes</button>
