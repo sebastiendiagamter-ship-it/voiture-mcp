@@ -2505,6 +2505,70 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     go.dataset.place = site.name || "";
     card.hidden = false;
   }
+  // The Recharge tab's own little map: the car (blue) and the chargers found,
+  // numbered as in the list. A touch opens the big map on them.
+  function chargerMap(sites) {
+    const box = $("charge-map");
+    box.replaceChildren();
+    const shown = sites.slice(0, 9);
+    box.hidden = !shown.length;
+    if (!shown.length) return;
+    const W = box.clientWidth || 340;
+    const H = box.clientHeight || 190;
+    const points = shown.map((s) => toWorld(s.location.lat, s.location.long));
+    if (map.car) points.push(map.car);
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    const spanX = Math.max(...xs) - Math.min(...xs) || 1e-6;
+    const spanY = Math.max(...ys) - Math.min(...ys) || 1e-6;
+    const z = Math.max(3, Math.min(16, Math.floor(Math.log2(Math.min((W - 44) / (256 * spanX), (H - 44) / (256 * spanY))))));
+    const ws = 256 * 2 ** z;
+    const left = ((Math.max(...xs) + Math.min(...xs)) / 2) * ws - W / 2;
+    const top = ((Math.max(...ys) + Math.min(...ys)) / 2) * ws - H / 2;
+    const n = 2 ** z;
+    for (let x = Math.floor(left / 256); x <= Math.floor((left + W) / 256); x++) {
+      for (let y = Math.max(0, Math.floor(top / 256)); y <= Math.min(n - 1, Math.floor((top + H) / 256)); y++) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.decoding = "async";
+        img.referrerPolicy = "origin";
+        img.src = `https://tile.openstreetmap.org/${z}/${((x % n) + n) % n}/${y}.png`;
+        img.style.transform = `translate(${x * 256 - left}px,${y * 256 - top}px)`;
+        box.append(img);
+      }
+    }
+    shown.forEach((s, i) => {
+      const [wx, wy] = toWorld(s.location.lat, s.location.long);
+      const pin = el("span", `mm-pin${s.kind === "Superchargeur" ? "" : " dc"}`, String(i + 1));
+      pin.style.left = `${wx * ws - left}px`;
+      pin.style.top = `${wy * ws - top}px`;
+      box.append(pin);
+    });
+    if (map.car) {
+      const car = el("span", "mm-car");
+      car.style.left = `${map.car[0] * ws - left}px`;
+      car.style.top = `${map.car[1] * ws - top}px`;
+      box.append(car);
+    }
+    box.append(el("span", "mm-hint", "Toucher pour agrandir"));
+    box.onclick = () => {
+      fitSites();
+      setSheet(sheet.low, true);
+      paintMap();
+    };
+  }
+  /** One charger on the big map, with its card. */
+  function focusSite(site) {
+    const lat = site.location.lat;
+    const lon = site.location.long;
+    [map.mx, map.my] = toWorld(lat, lon);
+    map.z = clampZoom(Math.max(map.z, 14));
+    map.follow = false;
+    setSheet(sheet.low, true);
+    showSite(site, lat, lon);
+    paintMap();
+  }
+
   /** Zoom out to show the car and its nearest Superchargers. */
   function fitSites() {
     const box = $("map-tiles");
@@ -5250,9 +5314,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         ...(data.destination_charging || []).map((s) => ({ ...s, kind: "Borne" })),
       ];
       showSites(sites, true);
+      const placed = sites.filter((s) => s.location && num(s.location.lat) && num(s.location.long));
+      chargerMap(placed);
       listInto(
         "chargers",
-        sites.map((s) => {
+        placed.map((s, i) => {
           const extra = [s.kind, km(s.distance_miles)];
           if (num(s.available_stalls) && num(s.total_stalls)) extra.push(`${s.available_stalls}/${s.total_stalls} libres`);
           if (s.site_closed) extra.push("fermé");
@@ -5260,10 +5326,17 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
           go.type = "button";
           go.dataset.run = "navTo";
           go.dataset.confirm = "";
-          go.dataset.lat = String(s.location && s.location.lat);
-          go.dataset.lon = String(s.location && s.location.long);
+          go.dataset.lat = String(s.location.lat);
+          go.dataset.lon = String(s.location.long);
           go.dataset.place = s.name || "";
-          return listItem(s.name || "Borne", extra.join(" · "), go);
+          const item = listItem(s.name || "Borne", extra.join(" · "), go);
+          // The same number as on the little map; a touch shows it on the big one.
+          item.firstChild.firstChild.prepend(
+            el("span", `chargers-n${s.kind === "Superchargeur" ? "" : " dc"}`, String(i + 1)),
+          );
+          item.firstChild.style.cursor = "pointer";
+          item.firstChild.addEventListener("click", () => focusSite(s));
+          return item;
         }),
         "Aucune borne trouvée.",
       );
