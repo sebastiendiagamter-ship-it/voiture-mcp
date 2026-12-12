@@ -4030,21 +4030,21 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     }
     return cable.join(" ");
   }
-  // The wall charger, on a wall just behind the back of the car, at about
-  // the height of the port: the cable hangs from the port, lies on the floor
-  // a little, and climbs to the charger. All in scene units (390 × 202).
+  // The charger, on its post just behind the back of the car, at about the
+  // height of the port: the cable hangs from the port, lies on the floor a
+  // little, and climbs to the charger. All in scene units (390 × 202).
   function wallboxAt(px, py, ground) {
     const w = 17;
     const h = 34;
     const x = Math.min(px + 17, 390 - w - 5);
     const top = Math.max(14, Math.min(py - 20, ground - 74));
-    return { x, top, w, h, wallX: x - 13, wallTop: top - 70, base: ground - 5, outX: x + w / 2 - 1, outY: top + h + 3 };
+    return { x, top, w, h, base: ground - 5, outX: x + w / 2 - 1, outY: top + h + 3 };
   }
   function wallCablePath(px, py, ground, box) {
     // A heavy cable with some slack, on the floor the rear wheel stands on:
     // it drops from the port to that floor, lies there in a loose loop a
     // little nearer the viewer (so a little lower), and climbs up into the
-    // charger from the foot of the wall.
+    // charger from beside its post.
     const floorY = ground;
     const out = box.outX;
     return [
@@ -4055,39 +4055,32 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       `C${out + 1} ${box.base - 6} ${out} ${box.outY + 26} ${out} ${box.outY + 3}`,
     ].join(" ");
   }
-  /** The wall and the charger, as shapes drawn both in the page (SVG) and in
+  /** The charger on its post, as shapes drawn both in the page (SVG) and in
    * the widget's pictures (canvas). A fill is a colour or a gradient. */
   function rounded(x, y, w, h, r) {
     return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y} Z`;
   }
   function wallboxShapes(box, charging) {
-    const { x, top, w, h, wallX, wallTop, base, outX } = box;
+    const { x, top, w, h, base, outX } = box;
     const mid = x + w / 2;
     const ledY = top + h * 0.42;
     const glass = { x: x + 2.2, y: top + 3, w: w - 5.6, h: h - 9 };
+    const post = { x: mid + 2.2, w: 4.4 };
     return [
-      // The wall: a plain light-grey wall, fading out upwards, and its foot.
+      // Its shadow on the floor.
       {
-        d: `M${wallX} ${wallTop} H406 V${base} H${wallX} Z`,
-        fill: { linear: [0, wallTop, 0, base], stops: [[0, "rgba(70,62,65,0)"], [0.35, "rgba(70,62,65,.55)"], [1, "rgba(70,62,65,.95)"]] },
+        d: rounded(mid - 9, base - 2.2, 18, 4.4, 2.2),
+        fill: { radial: [mid + 1, base, 9], stops: [[0, "rgba(0,0,0,.75)"], [1, "rgba(0,0,0,0)"]] },
+      },
+      // The post it stands on, and its foot.
+      {
+        d: `M${post.x} ${top + h - 2} H${post.x + post.w} V${base} H${post.x} Z`,
+        fill: { linear: [post.x, 0, post.x + post.w, 0], stops: [[0, "#d8dce1"], [0.5, "#9fa5ad"], [1, "#5f656d"]] },
       },
       {
-        d: `M${wallX} ${wallTop} H${wallX + 3} V${base} H${wallX} Z`,
-        fill: { linear: [0, wallTop, 0, base], stops: [[0, "rgba(255,255,255,0)"], [1, "rgba(255,255,255,.08)"]] },
+        d: rounded(post.x - 2.2, base - 1.6, post.w + 4.4, 2.4, 1),
+        fill: { linear: [post.x - 2.2, 0, post.x + post.w + 2.2, 0], stops: [[0, "#b7bcc3"], [1, "#4c5259"]] },
       },
-      { d: `M${wallX} ${base} H406`, stroke: "rgba(255,255,255,.14)", width: 0.7 },
-      // Its light on the wall while it charges.
-      ...(charging
-        ? [{ d: rounded(x - 14, ledY - 16, w + 28, 32, 16), fill: { radial: [mid, ledY, 18], stops: [[0, "rgba(47,194,106,.28)"], [1, "rgba(47,194,106,0)"]] } }]
-        : []),
-      // The electric conduit going up the wall.
-      {
-        d: `M${mid - 1.4} ${wallTop + 18} H${mid + 1.4} V${top + 1} H${mid - 1.4} Z`,
-        fill: { linear: [mid - 1.4, 0, mid + 1.4, 0], stops: [[0, "#6f757d"], [0.45, "#b9bec5"], [1, "#5d636b"]] },
-      },
-      { d: `M${mid - 2.2} ${top - 3} H${mid + 2.2} V${top + 1} H${mid - 2.2} Z`, fill: "#8a9098" },
-      // Its shadow on the wall.
-      { d: rounded(x + 2.5, top + 2.5, w, h, 5), fill: "rgba(0,0,0,.5)", blur: 2 },
       // The body: white, rounded, lit from the left; its right side darker.
       {
         d: rounded(x, top, w, h, 5),
