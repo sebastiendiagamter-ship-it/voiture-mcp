@@ -707,7 +707,10 @@
       if (state === "asleep") wakeAndWait(true).then(() => refresh(true), () => {});
     });
     loadAgenda(false);
-    loadPhoto().then(() => drawWidgetArt());
+    // The post's photo first: the widget's pictures are drawn with it.
+    loadWallPhoto()
+      .then(loadPhoto)
+      .then(() => drawWidgetArt());
     if (wantTrajet) openTrajet();
     if ($("v-location").classList.contains("show")) scheduleLive(3000);
     // Listen for « KIT … » commands for as long as the app is open (Réglages
@@ -4114,7 +4117,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const img = widgetScene.photo && widgetScene.photo.img;
     if (!img || !img.naturalWidth || !widgetScene.cable || !unlock.token) return;
     // One drawing per photo (and per look of the drawing).
-    const mark = `${WIDGET_ART_STYLE}:${scannerOn() && widgetScene.scanner ? "kit" : "-"}:${img.naturalWidth}x${img.naturalHeight}:${widgetScene.cable.length}:${widgetScene.cable.slice(0, 40)}`;
+    const mark = `${WIDGET_ART_STYLE}:${wallPhoto ? `borne${wallPhoto.naturalWidth}x${wallPhoto.naturalHeight}` : ""}:${scannerOn() && widgetScene.scanner ? "kit" : "-"}:${img.naturalWidth}x${img.naturalHeight}:${widgetScene.cable.length}:${widgetScene.cable.slice(0, 40)}`;
     let sent = "";
     try {
       sent = localStorage.getItem(WIDGET_ART_KEY) || "";
@@ -4224,7 +4227,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const w = 18;
     const h = 30;
     // Room on the right for the side faces seen in three quarters.
-    const x = Math.min(px + 17, 390 - w - 9);
+    const x = Math.min(px + 26, 390 - w - 9);
     const top = Math.max(14, Math.min(py - 22, ground - 78));
     return { x, top, w, h, base: ground - 5, outX: x + w * 0.3, outY: top + h + 3 };
   }
@@ -4352,7 +4355,19 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       { d: rounded(outX - 1.8, top + h - 0.6, 3.6, 4, 1.2), fill: "#1a1c20" },
     ];
   }
+  // A photo of a real charging post (Réglages › Appli), cut out, in place of
+  // the drawing: standing on the same floor, as tall as the drawn post.
+  let wallPhoto = null;
+  function wallPhotoRect(box) {
+    const h = (box.base - box.top) * 1.12;
+    const w = h * (wallPhoto.naturalWidth / wallPhoto.naturalHeight);
+    return { x: box.x + box.w / 2 + 2 - w / 2, y: box.base + 1 - h, w, h };
+  }
   function wallboxSvg(box, charging) {
+    if (wallPhoto) {
+      const r = wallPhotoRect(box);
+      return `<ellipse cx="${r.x + r.w * 0.55}" cy="${box.base}" rx="${r.w * 0.7}" ry="2.6" fill="rgba(0,0,0,.55)" style="filter:blur(2px)"/><image href="${wallPhoto.src}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" preserveAspectRatio="none"/>`;
+    }
     const defs = [];
     const paths = [];
     wallboxShapes(box, charging).forEach((shape, i) => {
@@ -4378,6 +4393,18 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     return `<defs>${defs.join("")}</defs>${paths.join("")}`;
   }
   function drawWallbox(ctx, box, charging, scale) {
+    if (wallPhoto) {
+      const r = wallPhotoRect(box);
+      ctx.save();
+      ctx.filter = "blur(2px)";
+      ctx.fillStyle = "rgba(0,0,0,.55)";
+      ctx.beginPath();
+      ctx.ellipse(r.x + r.w * 0.55, box.base, r.w * 0.7, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.drawImage(wallPhoto, r.x, r.y, r.w, r.h);
+      return;
+    }
     for (const shape of wallboxShapes(box, charging)) {
       const path = new Path2D(shape.d);
       ctx.save();
@@ -4405,7 +4432,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ctx.restore();
     }
   }
+  let cableArgs = null;
   function placeCable(carLeft, carTop, carW, carH, port, sceneW, sceneH, rear = 1) {
+    cableArgs = [carLeft, carTop, carW, carH, port, sceneW, sceneH, rear];
     cablePlaced = Boolean(port);
     widgetScene.port = null;
     widgetScene.wallbox = null;
@@ -4415,7 +4444,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       // The floor by the back of the car: where the rear wheel stands.
       const ground = carTop + carH * rear;
       widgetScene.port = { px, py, ground: carTop + carH };
-      const box = wallboxAt(px, py, ground);
+      let box = wallboxAt(px, py, ground);
+      // With a photo, the cable goes into the foot of the post.
+      if (wallPhoto) {
+        const r = wallPhotoRect(box);
+        box = { ...box, outX: r.x + r.w * 0.42, outY: box.base - r.h * 0.12 };
+      }
       widgetScene.wallbox = box;
       const path = wallCablePath(px, py, ground, box);
       $("cable-line").setAttribute("d", path);
@@ -4632,6 +4666,28 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       : "Contrôles et Climatisation montrent un dessin. Choisissez une photo détourée de la voiture vue de dessus, avant en haut.";
   }
 
+  async function loadWallPhoto() {
+    const img = await bilanPicture("borne");
+    if (wallPhoto?.src) URL.revokeObjectURL(wallPhoto.src);
+    wallPhoto = img;
+    $("borne-photo-desc").textContent = img
+      ? "Votre photo de borne s'affiche à côté de la voiture branchée (accueil, widget, bilan)."
+      : "Une borne dessinée s'affiche à côté de la voiture branchée. Choisissez la photo détourée d'une vraie borne (PNG au fond transparent).";
+    if (cableArgs) placeCable(...cableArgs);
+  }
+  $("borne-photo-file").addEventListener("change", async () => {
+    const file = $("borne-photo-file").files[0];
+    $("borne-photo-file").value = "";
+    if (!file) return;
+    try {
+      const blob = await shrinkPhoto(file);
+      await photoRequest(blob, blob.type, "borne");
+      await loadWallPhoto();
+      toast("✓ Photo de la borne enregistrée");
+    } catch (error) {
+      toast(error.message || "Photo non enregistrée.", true);
+    }
+  });
   $("photo-top-file").addEventListener("change", async () => {
     const file = $("photo-top-file").files[0];
     $("photo-top-file").value = "";
@@ -6218,6 +6274,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       await iconRequest(JSON.stringify({ action: "delete" }), "application/json");
       showIconStatus(false);
       return "Icône d'origine rétablie.";
+    },
+    async borneDelete() {
+      await photoRequest(JSON.stringify({ action: "delete" }), "application/json", "borne");
+      await loadWallPhoto();
+      return "Photo de la borne retirée : la borne dessinée revient.";
     },
     async photoTopDelete() {
       await photoRequest(JSON.stringify({ action: "delete" }), "application/json", true);
