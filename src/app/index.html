@@ -303,6 +303,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 #map-track-b{fill:#ff3b30;stroke:#fff;stroke-width:2.5}
 .carnet-note{margin:4px 2px 8px}
 .loc-tabs button{padding-left:1px;padding-right:1px;letter-spacing:0;white-space:nowrap;hyphens:none}
+#charge-map-home{height:300px}
 .mini-map{position:relative;height:190px;margin:4px 0 10px;border-radius:14px;overflow:hidden;border:1px solid var(--edge);background:#15151a;cursor:pointer}
 .mini-map img{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none;filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.4)}
 .mini-map .mm-pin{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#e8262a;border:2px solid #fff;color:#fff;font:700 11px/18px system-ui;text-align:center;box-shadow:0 0 8px rgba(232,38,42,.7)}
@@ -770,8 +771,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <div class="card" id="bornes-box">
     <div class="t">Bornes à proximité</div>
     <div class="mini-map" id="charge-map-home" hidden></div>
-    <div class="list" id="chargers-home"><p class="empty">Touchez « Chercher les bornes ».</p></div>
-    <button type="button" class="btn wide" data-run="findChargers">Chercher les bornes</button>
+    <div class="list" id="chargers-home"><p class="empty">Recherche des bornes les plus proches…</p></div>
+    <button type="button" class="btn wide" data-run="findChargers">Actualiser les bornes</button>
   </div>
 </section>
 
