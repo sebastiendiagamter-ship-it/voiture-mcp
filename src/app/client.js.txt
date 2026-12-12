@@ -1945,12 +1945,15 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     ctx.fillStyle = "#a0a0a5";
     ctx.fillText("CO₂ à l'usage, facteurs ADEME", 66, 524);
 
-    // The car, centred, its cable running out to the left edge.
+    // The car and its charger on its post, centred together, the cable
+    // lying on the floor between them (as on the home page).
     const scene = widgetScene.photo;
     if (scene) {
       const [cx, cy, cw, ch] = scene.box;
+      const box = widgetScene.port && widgetScene.wallbox;
+      const right = box ? Math.max(cx + cw, box.x + box.w) : cx + cw;
       const k = 640 / cw;
-      const ox = 540 - (cx + cw / 2) * k;
+      const ox = 540 - ((cx + right) / 2) * k;
       const oy = 830 - (cy + ch / 2) * k;
       ctx.save();
       ctx.translate(ox, oy);
@@ -1970,12 +1973,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         ctx.fill();
         ctx.restore();
       }
+      if (box) drawWallbox(ctx, box, false, k);
       ctx.drawImage(scene.img, scene.left, scene.top, scene.imgW, scene.imgH);
       const port = widgetScene.port;
-      if (port) {
-        const edge = -ox / k - 6;
-        const bends = Math.max(6, Math.round((port.px - edge) / 45));
-        const path = new Path2D(cablePath(port.px, port.py, port.ground, edge, bends));
+      if (port && widgetScene.cable) {
+        const path = new Path2D(widgetScene.cable);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
         ctx.shadowColor = "rgba(63,174,106,.45)";
@@ -4007,29 +4009,6 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // green and flowing while it charges.
   let cablePlaced = false;
   let plugState = "Disconnected";
-  // Down from the port to the floor just behind the rear wheel, then lying
-  // on the floor, a little nearer the viewer, out past the left edge (endX),
-  // in loose bends like a cable a little too long: wide near the car, the
-  // waves flattening as it runs away.
-  function cablePath(px, py, ground, endX, bends = 6) {
-    const startX = px - 4;
-    const startY = ground + 3;
-    const endY = ground + 23;
-    const cable = [`M${px + 3} ${py + 2}`, `C${px + 11} ${py + 10} ${px + 9} ${ground - 24} ${startX} ${startY}`];
-    let fromX = startX;
-    let fromY = startY;
-    for (let i = 1; i <= bends; i++) {
-      const t = i / bends;
-      const x = startX + (endX - startX) * t;
-      const y = startY + (endY - startY) * t;
-      const step = (x - fromX) / 3;
-      const swing = (i % 2 ? 1 : -1) * (9 - 5 * t);
-      cable.push(`C${fromX + step} ${fromY + swing} ${x - step} ${y + swing} ${x} ${y}`);
-      fromX = x;
-      fromY = y;
-    }
-    return cable.join(" ");
-  }
   // The charger, on its post just behind the back of the car, at about the
   // height of the port: the cable hangs from the port, lies on the floor a
   // little, and climbs to the charger. All in scene units (390 × 202).
