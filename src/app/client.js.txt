@@ -2018,6 +2018,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       y += h + 8;
     }
     if (brand?.line2) {
+      // A little lower than the line above it.
+      y += 8;
       doorRow(y, 0.034 + (y / 140) * 0.03, () => {
         ctx.fillStyle = BILAN_ORANGE;
         ctx.font = '800 26px "KIT Display", sans-serif';
