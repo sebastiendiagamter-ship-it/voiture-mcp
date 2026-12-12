@@ -1936,20 +1936,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       paint();
       ctx.restore();
     };
-    /** A « < » chevron, its point on the left (towards the front of the car). */
-    const chevron = (thick, depth, h) => {
-      const right = depth + thick;
-      ctx.beginPath();
-      ctx.moveTo(right, 0);
-      ctx.lineTo(right - thick, 0);
-      ctx.lineTo(0, h / 2);
-      ctx.lineTo(right - thick, h);
-      ctx.lineTo(right, h);
-      ctx.lineTo(thick, h / 2);
-      ctx.closePath();
-      ctx.fillStyle = BILAN_ORANGE;
-      ctx.fill();
-    };
+    /** A grey « + » centred on (x, y), in the current drawing units. */
     const plus = (x, y, size, width) => {
       ctx.strokeStyle = "#8d9299";
       ctx.lineWidth = width;
@@ -1961,30 +1948,56 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ctx.lineTo(x, y + size / 2);
       ctx.stroke();
     };
-    // Rear door and window: the big chevron pointing forward, its « + »
-    // in the opening behind it.
-    // The side's lines (sill, waist, door handles) climb towards the back in
-    // this view: the decals' top edges follow them.
-    place([0.78, 0.07], [0.935, 0.028], [0.78, 0.58], 100, 100, () => {
-      chevron(22, 50, 100);
-      plus(76, 50, 26, 4);
-    });
-    // Front door: label, logo, phone number.
-    // Bonnet: a chevron pointing to the front, « + » in its opening.
-    place([0.18, 0.27], [0.4, 0.215], [0.18, 0.4], 100, 60, () => {
-      chevron(15, 40, 60);
-      plus(70, 30, 18, 3.5);
-    });
+    /** The livery's chevron: a thick orange stroke with rounded ends through
+     * three points of the car (fractions of its box), its « + » at a fourth. */
+    const swoosh = (points, width, cross, crossSize) => {
+      ctx.save();
+      ctx.setTransform(transform.k, 0, 0, transform.k, transform.ox, transform.oy);
+      ctx.strokeStyle = BILAN_ORANGE;
+      ctx.lineWidth = width * ch;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      points.forEach((point, i) => (i ? ctx.lineTo(...at(...point)) : ctx.moveTo(...at(...point))));
+      ctx.stroke();
+      const [x, y] = at(...cross);
+      plus(x, y, crossSize * ch, 0.012 * ch);
+      ctx.restore();
+    };
+    // As on the agency's cars: on the bonnet, a « V » along the windscreen
+    // with its « + » in the opening; on the back of the side, a « < »
+    // from the top of the rear window to above the rear wheel, its point at
+    // the waist line, its « + » behind it.
+    swoosh(
+      [
+        [0.1, 0.29],
+        [0.25, 0.375],
+        [0.335, 0.235],
+      ],
+      0.04,
+      [0.2, 0.3],
+      0.07,
+    );
+    swoosh(
+      [
+        [0.915, 0.075],
+        [0.8, 0.3],
+        [0.865, 0.47],
+      ],
+      0.055,
+      [0.885, 0.3],
+      0.1,
+    );
     place([0.575, 0.385], [0.775, 0.33], [0.575, 0.645], 200, 140, () => {
       ctx.fillStyle = BILAN_ORANGE;
       ctx.beginPath();
-      ctx.roundRect(4, 0, 176, 22, 11);
+      ctx.roundRect(22, 0, 176, 22, 11);
       ctx.fill();
       ctx.fillStyle = "#fff";
       ctx.font = '700 13px "KIT Texte", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("Diagnostics immobiliers", 92, 11.5, 166);
+      ctx.fillText("Diagnostics immobiliers", 110, 11.5, 166);
       let y = 34;
       if (logo?.naturalWidth) {
         const w = 190;
