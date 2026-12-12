@@ -353,6 +353,24 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .borne-open.y{background:rgba(40,170,90,.18);color:#5fd38d}
 .borne-open.n{background:rgba(230,160,40,.15);color:#f0b44c}
 .borne-box .borne-note{color:var(--mute);font-size:11px;margin:12px 0 0}
+.borne-note a{color:inherit}
+.borne-slide.can360{cursor:pointer}
+.borne-360{position:absolute;right:10px;bottom:26px;padding:6px 11px;border-radius:14px;border:0;background:rgba(0,0,0,.66);color:#fff;font-size:12px;font-weight:700}
+.pano-view{position:fixed;inset:0;z-index:9;background:#000;touch-action:none;user-select:none;-webkit-user-select:none}
+.pano-view[hidden]{display:none}
+.pano-img{position:absolute;inset:0;background-repeat:repeat-x;cursor:grab}
+.pano-pin{position:absolute;width:30px;height:37px;margin:-37px 0 0 -15px;top:56%;filter:drop-shadow(0 2px 6px rgba(0,0,0,.8));pointer-events:none}
+.pano-top{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(rgba(0,0,0,.6),transparent)}
+.pano-top .borne-tag,.pano-top .borne-close{position:static}
+.pano-bottom{position:absolute;left:0;right:0;bottom:0;padding:10px 12px calc(env(safe-area-inset-bottom) + 12px);background:linear-gradient(transparent,rgba(0,0,0,.7));text-align:center}
+.pano-help{color:#fff;font-size:13px;margin-bottom:8px}
+.pano-shots{display:flex;justify-content:center;gap:8px;margin-bottom:8px}
+.pano-shots button{padding:7px 12px;border-radius:14px;border:1px solid rgba(255,255,255,.5);background:rgba(0,0,0,.5);color:#fff;font-size:12px}
+.pano-shots button.on{background:var(--accent-fill);border-color:var(--accent)}
+.pano-credit{font-size:10px;color:#ccc}
+.pano-credit a{color:inherit}
+.pano-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ccc;font-size:14px;pointer-events:none}
+.pano-wait[hidden],.pano-shots[hidden],.borne-dots[hidden]{display:none}
 .map-car{position:absolute;left:0;top:0;width:34px;height:34px;pointer-events:none;filter:drop-shadow(0 0 10px var(--accent))}
 .map-car[hidden],.map-empty[hidden]{display:none}
 #upd-install[hidden],#upd-cancel[hidden],#upd-note[hidden],#push-on[hidden],#push-off[hidden]{display:none}
@@ -1000,9 +1018,19 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <div class="borne-chips" id="borne-chips"></div>
       <div class="borne-facts" id="borne-facts"></div>
       <div id="borne-around"></div>
-      <div class="two" style="margin-top:14px"><a class="btn" id="borne-street" href="https://www.google.com/maps" target="_blank" rel="noopener">Street View</a><button type="button" class="btn primary" id="borne-go">Y aller</button></div>
-      <p class="borne-note">Photos : Panoramax, Wikimedia Commons et vue aérienne IGN. Toilettes, cafés et commerces à moins de 300 m : données OpenStreetMap, parfois incomplètes.</p>
+      <div class="two" style="margin-top:14px"><button type="button" class="btn" id="borne-360">Vue 360°</button><button type="button" class="btn primary" id="borne-go">Y aller</button></div>
+      <p class="borne-note">Photos : Panoramax, Wikimedia Commons et vue aérienne IGN. Toilettes, cafés et commerces à moins de 300 m : données OpenStreetMap, parfois incomplètes. <a id="borne-street" href="https://www.google.com/maps" target="_blank" rel="noopener">Ouvrir Google Street View ↗</a></p>
     </div>
+  </div>
+</div>
+<div class="pano-view" id="pano-view" hidden role="dialog" aria-modal="true" aria-label="Vue 360°">
+  <div class="pano-img" id="pano-img"><div class="pano-pin" id="pano-pin"></div></div>
+  <div class="pano-wait" id="pano-wait">Chargement de la vue 360°…</div>
+  <div class="pano-top"><span class="borne-tag" id="pano-tag">Vue 360°</span><button type="button" class="borne-close" id="pano-x" aria-label="Fermer">×</button></div>
+  <div class="pano-bottom">
+    <div class="pano-help">Glissez pour regarder autour · la borne est marquée en rouge</div>
+    <div class="pano-shots" id="pano-shots"></div>
+    <div class="pano-credit" id="pano-credit"></div>
   </div>
 </div>
 <div class="sheet" id="sched-sheet">

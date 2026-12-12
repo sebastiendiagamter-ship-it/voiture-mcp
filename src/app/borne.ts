@@ -11,8 +11,9 @@
 //   within 300 m (Wikimedia Commons), each with its author and licence.
 // Kept 7 days for each place (OAUTH_KV). Read only: nothing is sent to the car.
 //
-// POST {lat, lng} → {address, station, toilets, coffee, food, photos}.
-// POST {lat, lng, photo: n} → the bytes of photo n (the app's CSP only lets
+// POST {lat, lng} → {address, around, station, toilets, coffee, food, photos}.
+// POST {lat, lng, photo: n, full?: true} → the bytes of photo n (full: the
+// full-size panorama) (the app's CSP only lets
 // it show images from itself, and photo hosts vary).
 
 import { readBoundedBody } from "../body";
@@ -21,18 +22,22 @@ import { USER_AGENT } from "./route";
 import { kmBetween } from "./widget";
 
 export const APP_BORNE_PATH = "/app/borne";
-const OVERPASS = "https://overpass-api.de/api/interpreter";
+// The main Overpass server is often busy; a second one takes over.
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
 const COMMONS = "https://commons.wikimedia.org/w/api.php";
 const PANORAMAX = "https://api.panoramax.xyz/api/search";
 const AROUND_M = 300;
-const STREET_M = 80;
+const STREET_M = 120;
 const PHOTO_MAX_BYTES = 4_000_000;
+const FULL_MAX_BYTES = 15_000_000;
 const KEEP_S = 7 * 86_400;
 
 type Coords = { lat: number; lng: number };
 export type Place = { name: string; kind: string; meters: number; hours: string | null };
 export type Photo = {
   src: string;
+  /** The full-size panorama, for the app's 360° viewer. */
+  full?: string;
   page: string;
   author: string;
   licence: string;
@@ -45,6 +50,8 @@ export type Photo = {
 };
 export type Borne = {
   address: string | null;
+  /** False when OpenStreetMap could not be reached: the lists are then empty, not "nothing". */
+  around: boolean;
   station: {
     name: string | null;
     operator: string | null;
@@ -90,7 +97,7 @@ const KW = (value: string | undefined): number | null => {
 };
 
 /** The station and the places around it, from OpenStreetMap. */
-export function readOverpass(elements: Element[], at: Coords): Omit<Borne, "photos" | "address"> {
+export function readOverpass(elements: Element[], at: Coords): Omit<Borne, "photos" | "address" | "around"> {
   const lists: Pick<Borne, "toilets" | "coffee" | "food"> = { toilets: [], coffee: [], food: [] };
   let station: Borne["station"] = null;
   let stationMeters = Number.POSITIVE_INFINITY;
@@ -163,7 +170,7 @@ export function bearing(a: Coords, b: Coords): number {
 
 type PanoFeature = {
   geometry?: { coordinates?: [number, number] };
-  assets?: { sd?: { href?: string } };
+  assets?: { sd?: { href?: string }; hd?: { href?: string } };
   providers?: { name?: string }[];
   links?: { rel?: string; href?: string }[];
   properties?: Record<string, unknown> & {
@@ -191,8 +198,10 @@ export function readPanoramax(features: PanoFeature[], at: Coords): Photo[] {
     // A flat photo looking away from the charger shows nothing of it.
     if (!pano && azimuth !== null && typeof fov === "number" && meters > 15 && Math.abs(turn) > fov / 2 + 15) continue;
     const via = feature.links?.find((link) => link.rel === "via")?.href;
+    const full = feature.assets?.hd?.href;
     photos.push({
       src,
+      ...(pano && full && /^https:\/\//.test(full) ? { full } : {}),
       page: via && /^https:\/\//.test(via) ? via : "https://panoramax.fr/",
       author: (feature.providers?.[0]?.name ?? "Panoramax").slice(0, 60),
       licence: String(props.license ?? "").slice(0, 40),
@@ -217,11 +226,17 @@ async function panoramaxPhotos(at: Coords, fetcher: typeof fetch): Promise<Photo
   if (!response.ok) return [];
   const answer = (await response.json()) as { features?: PanoFeature[] };
   const photos = readPanoramax(answer.features ?? [], at);
-  // Nearest first, then the newest; no two from the same few metres.
-  photos.sort((a, b) => (a.meters ?? 0) - (b.meters ?? 0) || (b.date ?? "").localeCompare(a.date ?? ""));
+  // 360° panoramas first (they can be looked around in the app), nearest
+  // first, then the newest; no two from the same few metres.
+  photos.sort(
+    (a, b) =>
+      Number(b.pano) - Number(a.pano) ||
+      (a.meters ?? 0) - (b.meters ?? 0) ||
+      (b.date ?? "").localeCompare(a.date ?? ""),
+  );
   const kept: Photo[] = [];
   for (const photo of photos) {
-    if (kept.length >= 3) break;
+    if (kept.length >= 4) break;
     if (kept.some((other) => other.date === photo.date && Math.abs((other.meters ?? 0) - (photo.meters ?? 0)) < 8))
       continue;
     kept.push(photo);
@@ -303,7 +318,7 @@ async function commonsPhotos(at: Coords, fetcher: typeof fetch): Promise<Photo[]
 export async function handleAppBorne(request: Request, env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
   const raw = await readBoundedBody(request, 256);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
-  let body: { lat?: unknown; lng?: unknown; photo?: unknown };
+  let body: { lat?: unknown; lng?: unknown; photo?: unknown; full?: unknown };
   try {
     body = JSON.parse(new TextDecoder().decode(raw));
   } catch {
@@ -319,40 +334,60 @@ export async function handleAppBorne(request: Request, env: Env, fetcher: typeof
     // Only a photo this place's sheet lists can be fetched.
     const photo = typeof body.photo === "number" && Number.isInteger(body.photo) ? kept?.photos[body.photo] : undefined;
     if (!photo) return Response.json({ error: "no_photo" }, { status: 404 });
+    if (body.full === true && photo.full) return photoBytes(photo.full, fetcher, FULL_MAX_BYTES);
     return photoBytes(photo.src, fetcher);
   }
   if (kept) return Response.json(kept);
   const around = `(around:${AROUND_M},${lat},${lng})`;
   const query = `[out:json][timeout:20];(nwr["amenity"~"^(charging_station|toilets|cafe|fast_food|restaurant|fuel|vending_machine)$"]${around};nwr["shop"~"^(bakery|supermarket|convenience)$"]${around};nwr["toilets"="yes"]${around};);out center 80;`;
-  let places: Omit<Borne, "photos" | "address">;
-  try {
-    const response = await fetcher(OVERPASS, {
-      method: "POST",
-      headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ data: query }).toString(),
-    });
-    if (!response.ok) throw new Error(String(response.status));
-    places = readOverpass(((await response.json()) as { elements?: Element[] }).elements ?? [], at);
-  } catch {
-    return Response.json({ error: "unavailable" }, { status: 502 });
-  }
-  const [street, commons, address] = await Promise.all([
+  const [places, street, commons, address] = await Promise.all([
+    overpassPlaces(query, at, fetcher),
     panoramaxPhotos(at, fetcher).catch(() => []),
     commonsPhotos(at, fetcher).catch(() => []),
     addressAt(at, fetcher).catch(() => null),
   ]);
-  const borne: Borne = { address: places.station?.address ?? address, ...places, photos: [...street, ...commons] };
-  await env.OAUTH_KV.put(key, JSON.stringify(borne), { expirationTtl: KEEP_S });
+  const borne: Borne = {
+    address: places?.station?.address ?? address,
+    around: places !== null,
+    ...(places ?? { station: null, toilets: [], coffee: [], food: [] }),
+    photos: [...street, ...commons],
+  };
+  // Without OpenStreetMap, try again in an hour rather than in a week.
+  await env.OAUTH_KV.put(key, JSON.stringify(borne), { expirationTtl: places ? KEEP_S : 3600 });
   return Response.json(borne);
 }
 
-async function photoBytes(src: string, fetcher: typeof fetch): Promise<Response> {
+async function overpassPlaces(
+  query: string,
+  at: Coords,
+  fetcher: typeof fetch,
+): Promise<Omit<Borne, "photos" | "address" | "around"> | null> {
+  for (const server of OVERPASS) {
+    try {
+      const response = await fetcher(server, {
+        method: "POST",
+        headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ data: query }).toString(),
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok) continue;
+      const answer = (await response.json()) as { elements?: Element[]; remark?: string };
+      if (!answer.elements) continue;
+      return readOverpass(answer.elements, at);
+    } catch {
+      // The next server.
+    }
+  }
+  return null;
+}
+
+async function photoBytes(src: string, fetcher: typeof fetch, max = PHOTO_MAX_BYTES): Promise<Response> {
   const response = await fetcher(src, { headers: { "User-Agent": USER_AGENT } }).catch(() => null);
   const type = response?.headers.get("Content-Type") ?? "";
   if (!response?.ok || !/^image\/(jpeg|png|webp)$/.test(type.split(";")[0] ?? ""))
     return Response.json({ error: "unavailable" }, { status: 502 });
   const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > PHOTO_MAX_BYTES) return Response.json({ error: "too_large" }, { status: 502 });
+  if (bytes.byteLength > max) return Response.json({ error: "too_large" }, { status: 502 });
   return new Response(bytes, {
     headers: { "Content-Type": type.split(";")[0] as string, "Cache-Control": "private, max-age=604800" },
   });
