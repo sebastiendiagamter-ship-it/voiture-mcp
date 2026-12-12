@@ -1849,7 +1849,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   }
   async function loadBilan(month) {
     try {
-      const answer = await bilanRequest(month ? { mois: month } : {});
+      let answer = await bilanRequest(month ? { mois: month } : {});
+      // Opening on last month with nothing to show: the month under way
+      // instead, which can be shared already.
+      const empty = (b) => b.co2Kg === null || !b.km;
+      if (!month && empty(answer.bilan) && answer.current && answer.current !== answer.bilan.month)
+        answer = await bilanRequest({ mois: answer.current });
       bilan.data = answer.bilan;
       bilan.brand = answer.brand;
       bilan.current = answer.current;
