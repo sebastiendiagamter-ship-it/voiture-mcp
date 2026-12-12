@@ -269,7 +269,7 @@ export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng
 }
 
 /** The town at a point, from OpenStreetMap (kept 90 days for each 100 m square). */
-async function townAt(
+export async function townAt(
   env: Env,
   point: { lat: number; lng: number },
   fetcher: typeof fetch,

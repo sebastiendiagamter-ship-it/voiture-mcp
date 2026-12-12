@@ -19,6 +19,7 @@ import type { Env } from "../env";
 import { type AgendaEvent, fetchAgenda } from "./agenda";
 import { logSample, validSample } from "./battery";
 import { lastMonth, monthBilan } from "./bilan";
+import { addTrackPoint } from "./carnet";
 import { logCharge, validSession } from "./charges";
 import { readPrefs } from "./push";
 import { weekRecap } from "./recap";
@@ -56,7 +57,11 @@ export async function handleWatcher(request: Request, env: Env): Promise<Respons
     if (!sample) return Response.json({ error: "bad_sample" }, { status: 400 });
     await logSample(env, sample);
     const position = validPosition((body.sample as { position?: unknown }).position);
-    if (position) await savePosition(env, position, sample[0] * 60_000);
+    if (position) {
+      await savePosition(env, position, sample[0] * 60_000);
+      // And in the driving log.
+      await addTrackPoint(env, [sample[0], position.lat, position.lng, sample[3], sample[1]]);
+    }
   }
   const prefs = await readPrefs(env);
   const agenda = (await (await fetchAgenda(env)).json()) as { events?: unknown[] };
