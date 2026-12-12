@@ -1776,6 +1776,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     $("cost-hours").value = twoRates ? tariff.offpeakHours.map(([f, t]) => `${f}-${t}`).join(", ") : "";
     $("cost-fast").value = decimal(fastPrice);
     const fuel = data.fuel || {};
+    bilan.fuel = fuel;
     $("fuel-price").value = decimal(typeof fuel.price === "number" ? fuel.price : null);
     const avg = fuel.average;
     $("fuel-auto").checked = fuel.auto !== false;
@@ -1829,9 +1830,10 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     }
     return bilan.fonts;
   }
-  async function bilanBand() {
+  const bilanBand = () => bilanPicture("bandeau");
+  async function bilanPicture(view) {
     try {
-      const response = await photoRequest(JSON.stringify({}), "application/json", "bandeau");
+      const response = await photoRequest(JSON.stringify({}), "application/json", view);
       if (!(response.headers.get("Content-Type") || "").startsWith("image/")) return null;
       const blob = await response.blob();
       const img = new Image();
@@ -1881,7 +1883,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     $("bilan-demo").hidden = true;
     $("bilan-note").textContent = b.month === bilan.current ? "Mois en cours : les chiffres s'arrêtent à aujourd'hui." : "";
     await bilanFonts().catch(() => {});
-    const canvas = drawBilan(b, bilan.brand, await bilanBand());
+    const canvas = drawBilan(b, bilan.brand, await bilanBand(), await bilanPicture("logo"));
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
     if (!blob) return;
     if (bilan.url) URL.revokeObjectURL(bilan.url);
@@ -1906,7 +1908,103 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     }
     return y;
   }
-  function drawBilan(b, brand, band) {
+  // The livery on the car of the month's picture, like the agency's own
+  // cars: a big orange chevron with a grey « + » across the rear door, on
+  // the front door the « Diagnostics immobiliers » label, the owner's logo
+  // (an image they upload, never kept in this repository) and their phone
+  // number. Laid on the side of the
+  // car photo (a three-quarter front view, nose on the left) by affine maps
+  // set in fractions of the car's box, kept to the car's own pixels and
+  // multiplied with the paint so the body's shading shows through.
+  function drawFlocage(scene, brand, logo, transform) {
+    const { canvas: out } = transform;
+    const layer = document.createElement("canvas");
+    layer.width = out.width;
+    layer.height = out.height;
+    const ctx = layer.getContext("2d");
+    const [cx, cy, cw, ch] = scene.box;
+    const at = (fx, fy) => [cx + fx * cw, cy + fy * ch];
+    /** Draws `paint` (in a w × h design) into the parallelogram from origin o,
+     * its top edge to x and its left edge to y. */
+    const place = (o, x, y, w, h, paint) => {
+      const [ox, oy] = at(...o);
+      const [xx, xy] = at(...x);
+      const [yx, yy] = at(...y);
+      ctx.save();
+      ctx.setTransform(transform.k, 0, 0, transform.k, transform.ox, transform.oy);
+      ctx.transform((xx - ox) / w, (xy - oy) / w, (yx - ox) / h, (yy - oy) / h, ox, oy);
+      paint();
+      ctx.restore();
+    };
+    /** A « < » chevron, its point on the left (towards the front of the car). */
+    const chevron = (thick, depth, h) => {
+      const right = depth + thick;
+      ctx.beginPath();
+      ctx.moveTo(right, 0);
+      ctx.lineTo(right - thick, 0);
+      ctx.lineTo(0, h / 2);
+      ctx.lineTo(right - thick, h);
+      ctx.lineTo(right, h);
+      ctx.lineTo(thick, h / 2);
+      ctx.closePath();
+      ctx.fillStyle = BILAN_ORANGE;
+      ctx.fill();
+    };
+    const plus = (x, y, size, width) => {
+      ctx.strokeStyle = "#8d9299";
+      ctx.lineWidth = width;
+      ctx.lineCap = "butt";
+      ctx.beginPath();
+      ctx.moveTo(x - size / 2, y);
+      ctx.lineTo(x + size / 2, y);
+      ctx.moveTo(x, y - size / 2);
+      ctx.lineTo(x, y + size / 2);
+      ctx.stroke();
+    };
+    // Rear door and window: the big chevron pointing forward, its « + »
+    // in the opening behind it.
+    place([0.775, 0.06], [0.93, 0.035], [0.775, 0.6], 100, 100, () => {
+      chevron(22, 50, 100);
+      plus(76, 50, 26, 4);
+    });
+    // Front door: label, logo, phone number.
+    place([0.575, 0.35], [0.775, 0.322], [0.575, 0.63], 200, 140, () => {
+      ctx.fillStyle = BILAN_ORANGE;
+      ctx.beginPath();
+      ctx.roundRect(4, 0, 176, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.font = '700 13px "KIT Texte", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Diagnostics immobiliers", 92, 11.5, 166);
+      let y = 34;
+      if (logo?.naturalWidth) {
+        const w = 190;
+        const h = (w * logo.naturalHeight) / logo.naturalWidth;
+        ctx.drawImage(logo, 0, y, w, h);
+        y += h + 8;
+      }
+      if (brand?.line2) {
+        ctx.fillStyle = BILAN_ORANGE;
+        ctx.font = '800 26px "KIT Display", sans-serif';
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(brand.line2.replace(/[.]/g, " "), 2, y, 196);
+      }
+    });
+    // Only on the car itself, then multiplied with it.
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.setTransform(transform.k, 0, 0, transform.k, transform.ox, transform.oy);
+    ctx.drawImage(scene.img, scene.left, scene.top, scene.imgW, scene.imgH);
+    const target = out.getContext("2d");
+    target.save();
+    target.setTransform(1, 0, 0, 1, 0, 0);
+    target.globalCompositeOperation = "multiply";
+    target.drawImage(layer, 0, 0);
+    target.restore();
+  }
+  function drawBilan(b, brand, band, logo) {
     const W = 1080;
     const H = 1350;
     const canvas = document.createElement("canvas");
@@ -1973,6 +2071,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       }
       if (box) drawWallbox(ctx, box, false, k);
       ctx.drawImage(scene.img, scene.left, scene.top, scene.imgW, scene.imgH);
+      drawFlocage(scene, brand, logo, { canvas, k, ox, oy });
       const port = widgetScene.port;
       if (port && widgetScene.cable) {
         const path = new Path2D(widgetScene.cable);
@@ -2015,8 +2114,14 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const b = bilan.data;
     if (!b) return;
     await bilanFonts().catch(() => {});
-    const sample = { ...b, km: 1284, kwh: 231, cost: 31.4, petrol: 150.23, co2Kg: 178, offpeakPct: 84 };
-    const canvas = drawBilan(sample, bilan.brand, await bilanBand());
+    // The petrol at today's price (automatic average or the one typed).
+    const fuel = bilan.fuel || {};
+    const petrol =
+      typeof fuel.price === "number" && typeof fuel.per100 === "number"
+        ? Math.round(((1284 * fuel.per100) / 100) * fuel.price * 100) / 100
+        : 150.23;
+    const sample = { ...b, km: 1284, kwh: 231, cost: 31.4, petrol, co2Kg: 178, offpeakPct: 84 };
+    const canvas = drawBilan(sample, bilan.brand, await bilanBand(), await bilanPicture("logo"));
     const ctx = canvas.getContext("2d");
     ctx.save();
     ctx.translate(880, 600);
@@ -2083,6 +2188,27 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     try {
       await photoRequest(file, file.type, "bandeau");
       toast("✓ Bandeau enregistré");
+      if (bilan.data) await showBilan();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+  $("bilan-logo-file").addEventListener("change", async () => {
+    const file = $("bilan-logo-file").files[0];
+    $("bilan-logo-file").value = "";
+    if (!file) return;
+    try {
+      await photoRequest(file, file.type, "logo");
+      toast("✓ Logo du flocage enregistré");
+      if (bilan.data) await showBilan();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+  $("bilan-logo-del").addEventListener("click", async () => {
+    try {
+      await photoRequest(JSON.stringify({ action: "delete" }), "application/json", "logo");
+      toast("Logo du flocage retiré");
       if (bilan.data) await showBilan();
     } catch (error) {
       toast(error.message);
