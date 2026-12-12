@@ -1964,19 +1964,19 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       plus(x, y, crossSize * ch, 0.012 * ch);
       ctx.restore();
     };
-    // As on the agency's cars: on the bonnet, a « V » along the windscreen
-    // with its « + » in the opening; on the back of the side, a « < »
+    // As on the agency's cars: on the bonnet, a « V » whose short arm climbs
+    // to the foot of the windscreen, its « + » in the opening; on the back of the side, a « < »
     // from the top of the rear window to above the rear wheel, its point at
     // the waist line, its « + » behind it.
     swoosh(
       [
-        [0.1, 0.29],
-        [0.25, 0.375],
-        [0.335, 0.235],
+        [0.13, 0.3],
+        [0.25, 0.36],
+        [0.29, 0.25],
       ],
-      0.04,
-      [0.2, 0.3],
-      0.07,
+      0.042,
+      [0.2, 0.295],
+      0.055,
     );
     swoosh(
       [
