@@ -368,7 +368,6 @@
     setLabel("trunk2", v.rt ? "Fermer le haillon" : "Ouvrir le haillon");
     const windowsOpen = [v.fd_window, v.fp_window, v.rd_window, v.rp_window].some((w) => num(w) && w > 0);
     setLabel("vent", windowsOpen ? "Fermer" : "Aérer");
-    setLabel("vent2", windowsOpen ? "Fermer les vitres" : "Entrouvrir les vitres");
     const shut = [
       v.locked === true ? "Verrouillée" : v.locked === false ? "Déverrouillée" : "",
       v.ft ? "frunk ouvert" : "",
