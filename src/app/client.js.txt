@@ -2316,7 +2316,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       "touchstart",
       (event) => {
         const t = event.touches[0];
-        const free = !(event.target.closest && event.target.closest('#map,input[type="range"]'));
+        const free = !(event.target.closest && event.target.closest('#map,input[type="range"],#borne-sheet,#pano-view'));
         touchStart = event.touches.length === 1 ? { x: t.clientX, y: t.clientY, free } : null;
         swipe = null;
       },
@@ -2451,6 +2451,21 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // opens (at most every 10 minutes, never waking the car); a tap shows the
   // site with « Y aller ».
   let sitesAt = 0;
+  // Recharge › Bornes searches by itself when it opens (at most every 10
+  // minutes): the map with the nearest chargers straight away.
+  let chargersAt = 0;
+  async function autoChargers() {
+    if (Date.now() - chargersAt < 10 * 60_000) return;
+    chargersAt = Date.now();
+    const list = $("chargers-home");
+    list.replaceChildren(el("p", "empty", "Recherche des bornes les plus proches…"));
+    try {
+      await ACTIONS.findChargers();
+    } catch (error) {
+      chargersAt = 0;
+      list.replaceChildren(el("p", "empty", error.message));
+    }
+  }
   async function loadSites() {
     if (Date.now() - sitesAt < 10 * 60_000) return;
     const res = await callTool("tesla_vehicle_nearby_charging_sites", {}).catch(() => null);
@@ -2523,6 +2538,14 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     $("borne-sheet").classList.remove("open");
     $("site-go").click();
   });
+  for (const [id, by] of [
+    ["borne-prev", -1],
+    ["borne-next", 1],
+  ])
+    $(id).addEventListener("click", () => {
+      const box = $("borne-photos");
+      box.scrollBy({ left: by * box.clientWidth, behavior: "smooth" });
+    });
   $("borne-photos").addEventListener("scroll", () => {
     const box = $("borne-photos");
     const n = Math.round(box.scrollLeft / Math.max(1, box.clientWidth));
@@ -2612,6 +2635,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const dots = $("borne-dots");
     dots.replaceChildren(...slides.map((_, i) => el("i", i === 0 ? "on" : "")));
     dots.hidden = slides.length < 2;
+    $("borne-prev").hidden = slides.length < 2;
+    $("borne-next").hidden = slides.length < 2;
   }
   function slide(tag, credit, page) {
     const fig = el("figure", "borne-slide");
@@ -5920,6 +5945,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       const placed = sites.filter((s) => s.location && num(s.location.lat) && num(s.location.long));
       // Recharge › Bornes; the big map shows them too.
       chargerList(placed, "charge-map-home", "chargers-home");
+      chargersAt = Date.now();
       return null;
     },
     async navTo(button) {
@@ -6617,6 +6643,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       loadSites();
     }
     if (page === "charge" || page === "bornes" || page === "suivi") loadCharges();
+    if (page === "bornes") autoChargers();
     if (page === "settings" || page === "notifs" || page === "raccourcis") {
       showVoix();
       loadPush();

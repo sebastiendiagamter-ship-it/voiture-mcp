@@ -22,8 +22,16 @@ import { USER_AGENT } from "./route";
 import { kmBetween } from "./widget";
 
 export const APP_BORNE_PATH = "/app/borne";
-// The main Overpass server is often busy; a second one takes over.
-const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+// Overpass servers often turn away requests from shared cloud addresses: all
+// are asked at once and the first good answer wins. When none answers,
+// Nominatim (OpenStreetMap's search) is asked for each kind of place instead.
+const OVERPASS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
+const NOMINATIM_KINDS = ["toilets", "cafe", "bakery", "fast food", "restaurant", "supermarket"];
 const COMMONS = "https://commons.wikimedia.org/w/api.php";
 const PANORAMAX = "https://api.panoramax.xyz/api/search";
 const AROUND_M = 300;
@@ -315,7 +323,12 @@ async function commonsPhotos(at: Coords, fetcher: typeof fetch): Promise<Photo[]
   return photos.slice(0, 3);
 }
 
-export async function handleAppBorne(request: Request, env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
+export async function handleAppBorne(
+  request: Request,
+  env: Env,
+  fetcher: typeof fetch = fetch,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<Response> {
   const raw = await readBoundedBody(request, 256);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
   let body: { lat?: unknown; lng?: unknown; photo?: unknown; full?: unknown };
@@ -328,7 +341,7 @@ export async function handleAppBorne(request: Request, env: Env, fetcher: typeof
   if (typeof lat !== "number" || typeof lng !== "number" || Math.abs(lat) > 90 || Math.abs(lng) > 180)
     return Response.json({ error: "bad_point" }, { status: 400 });
   const at = { lat, lng };
-  const key = `borne:v2:${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const key = `borne:v3:${lat.toFixed(4)},${lng.toFixed(4)}`;
   const kept = (await env.OAUTH_KV.get(key, "json")) as Borne | null;
   if (body.photo !== undefined) {
     // Only a photo this place's sheet lists can be fetched.
@@ -341,7 +354,7 @@ export async function handleAppBorne(request: Request, env: Env, fetcher: typeof
   const around = `(around:${AROUND_M},${lat},${lng})`;
   const query = `[out:json][timeout:20];(nwr["amenity"~"^(charging_station|toilets|cafe|fast_food|restaurant|fuel|vending_machine)$"]${around};nwr["shop"~"^(bakery|supermarket|convenience)$"]${around};nwr["toilets"="yes"]${around};);out center 80;`;
   const [places, street, commons, address] = await Promise.all([
-    overpassPlaces(query, at, fetcher),
+    overpassPlaces(query, at, fetcher, wait),
     panoramaxPhotos(at, fetcher).catch(() => []),
     commonsPhotos(at, fetcher).catch(() => []),
     addressAt(at, fetcher).catch(() => null),
@@ -361,24 +374,70 @@ async function overpassPlaces(
   query: string,
   at: Coords,
   fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
 ): Promise<Omit<Borne, "photos" | "address" | "around"> | null> {
-  for (const server of OVERPASS) {
-    try {
-      const response = await fetcher(server, {
-        method: "POST",
-        headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ data: query }).toString(),
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (!response.ok) continue;
-      const answer = (await response.json()) as { elements?: Element[]; remark?: string };
-      if (!answer.elements) continue;
-      return readOverpass(answer.elements, at);
-    } catch {
-      // The next server.
+  const ask = async (server: string) => {
+    const response = await fetcher(server, {
+      method: "POST",
+      headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ data: query }).toString(),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) throw new Error(String(response.status));
+    const answer = (await response.json()) as { elements?: Element[] };
+    if (!answer.elements) throw new Error("no elements");
+    return readOverpass(answer.elements, at);
+  };
+  try {
+    return await Promise.any(OVERPASS.map(ask));
+  } catch {
+    return nominatimPlaces(at, fetcher, wait).catch(() => null);
+  }
+}
+
+/** The same places from Nominatim, one kind at a time (one request a second,
+ * as its usage policy asks), within about 300 m. */
+async function nominatimPlaces(
+  at: Coords,
+  fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
+): Promise<Omit<Borne, "photos" | "address" | "around"> | null> {
+  const dLat = AROUND_M / 111_000;
+  const dLng = AROUND_M / (111_000 * Math.cos((at.lat * Math.PI) / 180));
+  const elements: Element[] = [];
+  let answered = 0;
+  for (const [i, kind] of NOMINATIM_KINDS.entries()) {
+    if (i) await wait(1100);
+    const url = new URL("https://nominatim.openstreetmap.org/search");
+    url.search = new URLSearchParams({
+      format: "jsonv2",
+      q: kind,
+      viewbox: `${at.lng - dLng},${at.lat + dLat},${at.lng + dLng},${at.lat - dLat}`,
+      bounded: "1",
+      extratags: "1",
+      limit: "10",
+    }).toString();
+    const response = await fetcher(url, { headers: { "User-Agent": USER_AGENT, "Accept-Language": "fr" } }).catch(
+      () => null,
+    );
+    if (!response?.ok) continue;
+    answered += 1;
+    const found = (await response.json()) as {
+      lat?: string;
+      lon?: string;
+      name?: string;
+      category?: string;
+      type?: string;
+      extratags?: Record<string, string> | null;
+    }[];
+    for (const place of Array.isArray(found) ? found : []) {
+      if (!place.category || !place.type) continue;
+      const tags: Record<string, string> = { ...(place.extratags ?? {}), [place.category]: place.type };
+      if (place.name) tags.name = place.name;
+      elements.push({ lat: Number(place.lat), lon: Number(place.lon), tags });
     }
   }
-  return null;
+  return answered ? readOverpass(elements, at) : null;
 }
 
 async function photoBytes(src: string, fetcher: typeof fetch, max = PHOTO_MAX_BYTES): Promise<Response> {
