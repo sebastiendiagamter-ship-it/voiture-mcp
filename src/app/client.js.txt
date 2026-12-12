@@ -3773,7 +3773,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // and sends the pictures to the server once per photo; the widget picks
   // the one that matches the car.
   const WIDGET_ART_KEY = "voiture.widget-art";
-  const WIDGET_ART_STYLE = "2";
+  const WIDGET_ART_STYLE = "3";
   const widgetScene = { photo: null, shadow: null, cable: "", plug: "", port: null, scanner: null, sent: "" };
   /** KIT's red LED bar across the front, frozen mid-sweep. */
   function drawScanner(ctx, scale) {
@@ -3842,6 +3842,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     ctx.arc(0, 0, w / 2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+    if (state !== "libre" && widgetScene.wallbox) drawWallbox(ctx, widgetScene.wallbox, state === "charge", scale);
     ctx.drawImage(img, left, top, imgW, imgH);
     if (widgetScene.scanner && scannerOn()) drawScanner(ctx, scale);
     if (state !== "libre" && widgetScene.cable) {
@@ -3856,19 +3857,25 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ctx.stroke(path);
       ctx.restore();
       ctx.save();
-      ctx.shadowColor = state === "charge" ? "rgba(47,211,107,.75)" : "rgba(63,174,106,.45)";
-      ctx.shadowBlur = (state === "charge" ? 4 : 2) * scale;
-      ctx.strokeStyle = state === "charge" ? "#2fc26a" : "#3fae6a";
-      ctx.lineWidth = 2.2;
+      // A real cable: dark, with a thin light reflection along it.
+      ctx.strokeStyle = "#2b2e34";
+      ctx.lineWidth = 3;
       ctx.stroke(path);
-      if (state === "charge") {
-        ctx.shadowColor = "#7dffb0";
-        ctx.strokeStyle = "#c8ffe0";
-        ctx.lineWidth = 2.6;
-        ctx.setLineDash([7, 21]);
-        ctx.stroke(path);
-      }
+      ctx.translate(0, -0.7);
+      ctx.strokeStyle = "rgba(255,255,255,.22)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke(path);
       ctx.restore();
+      if (state === "charge") {
+        ctx.save();
+        ctx.shadowColor = "#2fc26a";
+        ctx.shadowBlur = 3 * scale;
+        ctx.strokeStyle = "#7dffb0";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([6, 22]);
+        ctx.stroke(path);
+        ctx.restore();
+      }
       ctx.strokeStyle = "#2a2c31";
       ctx.lineWidth = 5;
       ctx.lineCap = "round";
@@ -4012,16 +4019,110 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     }
     return cable.join(" ");
   }
+  // The wall charger, on a wall just behind the back of the car, at about
+  // the height of the port: the cable hangs from the port, lies on the floor
+  // a little, and climbs to the charger. All in scene units (390 × 202).
+  function wallboxAt(px, py, ground) {
+    const w = 15;
+    const h = 30;
+    const x = Math.min(px + 18, 390 - w - 4);
+    const top = Math.max(8, Math.min(py - 18, ground - 70));
+    return { x, top, w, h, wallX: x - 12, wallTop: top - 60, base: ground - 6, outX: x + w / 2, outY: top + h };
+  }
+  function wallCablePath(px, py, ground, box) {
+    // A heavy cable with some slack: it drops from the port to the floor by
+    // the rear wheel, lies there in a loose loop nearer the viewer, and
+    // climbs up into the charger.
+    const floorY = ground + 5;
+    const out = box.outX;
+    return [
+      `M${px + 3} ${py + 2}`,
+      `C${px + 10} ${py + 18} ${px + 3} ${floorY - 14} ${px - 6} ${floorY + 1}`,
+      `C${px - 14} ${floorY + 7} ${px - 30} ${floorY + 13} ${px - 20} ${floorY + 17}`,
+      `C${px - 8} ${floorY + 21} ${out - 12} ${floorY + 14} ${out - 3} ${floorY + 4}`,
+      `C${out + 1} ${floorY - 4} ${out} ${box.outY + 30} ${out} ${box.outY + 3}`,
+    ].join(" ");
+  }
+  /** The wall and the charger, as shapes drawn both in the page (SVG) and in
+   * the widget's pictures (canvas). */
+  function wallboxShapes(box, charging) {
+    const { x, top, w, h, wallX, wallTop, base } = box;
+    const r = 4;
+    const body = `M${x + r} ${top} H${x + w - r} Q${x + w} ${top} ${x + w} ${top + r} V${top + h - r} Q${x + w} ${top + h} ${x + w - r} ${top + h} H${x + r} Q${x} ${top + h} ${x} ${top + h - r} V${top + r} Q${x} ${top} ${x + r} ${top} Z`;
+    const face = `M${x + 2.5} ${top + 4} H${x + w - 2.5} V${top + h - 4} H${x + 2.5} Z`;
+    return [
+      // The wall, fading out upwards, and its foot.
+      { d: `M${wallX} ${wallTop} H${406} V${base} H${wallX} Z`, fill: "wall" },
+      { d: `M${wallX} ${wallTop + 10} V${base}`, stroke: "rgba(255,255,255,.10)", width: 0.8 },
+      { d: `M${wallX} ${base} H${406}`, stroke: "rgba(255,255,255,.12)", width: 0.8 },
+      // The charger: a light rounded box, a dark glass front, a light strip.
+      { d: `M${x + 1} ${top + h + 1} H${x + w + 1}`, stroke: "rgba(0,0,0,.55)", width: 2.5 },
+      { d: body, fill: "#d9dde2", stroke: "#f5f7fa", width: 0.6 },
+      { d: face, fill: "#1b1e23" },
+      {
+        d: `M${x + w / 2} ${top + 9} V${top + h - 9}`,
+        stroke: charging ? "#2fc26a" : "#3fae6a",
+        width: 1.6,
+        glow: charging ? "#7dffb0" : "rgba(63,174,106,.6)",
+      },
+      { d: `M${x + w / 2 - 2.5} ${top + h} H${x + w / 2 + 2.5} V${top + h + 2} H${x + w / 2 - 2.5} Z`, fill: "#2a2c31" },
+    ];
+  }
+  function wallboxSvg(box, charging) {
+    const parts = [
+      `<defs><linearGradient id="wallfade" x1="0" y1="${box.wallTop}" x2="0" y2="${box.base}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3a3134" stop-opacity="0"/><stop offset=".4" stop-color="#3a3134" stop-opacity=".6"/><stop offset="1" stop-color="#3a3134" stop-opacity=".95"/></linearGradient></defs>`,
+    ];
+    for (const shape of wallboxShapes(box, charging)) {
+      const fill = shape.fill === "wall" ? "url(#wallfade)" : shape.fill || "none";
+      const glow = shape.glow ? ` style="filter:drop-shadow(0 0 2px ${shape.glow})"` : "";
+      parts.push(
+        `<path d="${shape.d}" fill="${fill}"${shape.stroke ? ` stroke="${shape.stroke}" stroke-width="${shape.width}" stroke-linecap="round"` : ""}${glow}/>`,
+      );
+    }
+    return parts.join("");
+  }
+  function drawWallbox(ctx, box, charging, scale) {
+    for (const shape of wallboxShapes(box, charging)) {
+      const path = new Path2D(shape.d);
+      ctx.save();
+      if (shape.fill === "wall") {
+        const fade = ctx.createLinearGradient(0, box.wallTop, 0, box.base);
+        fade.addColorStop(0, "rgba(58,49,52,0)");
+        fade.addColorStop(0.4, "rgba(58,49,52,.6)");
+        fade.addColorStop(1, "rgba(58,49,52,.95)");
+        ctx.fillStyle = fade;
+        ctx.fill(path);
+      } else if (shape.fill) {
+        ctx.fillStyle = shape.fill;
+        ctx.fill(path);
+      }
+      if (shape.stroke) {
+        if (shape.glow) {
+          ctx.shadowColor = shape.glow;
+          ctx.shadowBlur = 3 * scale;
+        }
+        ctx.strokeStyle = shape.stroke;
+        ctx.lineWidth = shape.width;
+        ctx.lineCap = "round";
+        ctx.stroke(path);
+      }
+      ctx.restore();
+    }
+  }
   function placeCable(carLeft, carTop, carW, carH, port, sceneW, sceneH) {
     cablePlaced = Boolean(port);
     widgetScene.port = null;
+    widgetScene.wallbox = null;
     if (port) {
       const px = carLeft + port[0] * carW;
       const py = carTop + port[1] * carH;
       const ground = carTop + carH;
       widgetScene.port = { px, py, ground };
-      const path = cablePath(px, py, ground, -14);
+      const box = wallboxAt(px, py, ground);
+      widgetScene.wallbox = box;
+      const path = wallCablePath(px, py, ground, box);
       $("cable-line").setAttribute("d", path);
+      $("cable-hi").setAttribute("d", path);
       $("cable-shadow").setAttribute("d", path);
       $("cable-flow").setAttribute("d", path);
       $("cable-plug").setAttribute("d", `M${px} ${py} L${px + 5} ${py + 3}`);
@@ -4034,7 +4135,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const plugged = plugState && plugState !== "Disconnected";
     // An <svg> has no .hidden property: set the attribute itself.
     $("cable").toggleAttribute("hidden", !plugged || !cablePlaced || $("carphoto").hidden);
-    $("cable").classList.toggle("charging", plugState === "Charging" || plugState === "Starting");
+    const charging = plugState === "Charging" || plugState === "Starting";
+    $("cable").classList.toggle("charging", charging);
+    const wall = $("wallbox");
+    wall.toggleAttribute("hidden", !plugged || !cablePlaced || $("carphoto").hidden);
+    if (widgetScene.wallbox) wall.innerHTML = wallboxSvg(widgetScene.wallbox, charging);
   }
 
   /** The lower front grille of a three-quarter front view (nose on the left):
@@ -4160,6 +4265,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     if (!blob) $("carshadow").hidden = true;
     if (!blob) $("scanner").hidden = true;
     if (!blob) $("cable").toggleAttribute("hidden", true);
+    if (!blob) $("wallbox").toggleAttribute("hidden", true);
     $("photo-box").classList.toggle("on", Boolean(blob));
     $("photo-desc").textContent = blob
       ? "Votre photo s'affiche sur l'accueil."
