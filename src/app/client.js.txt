@@ -3857,25 +3857,19 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ctx.stroke(path);
       ctx.restore();
       ctx.save();
-      // A real cable: dark, with a thin light reflection along it.
-      ctx.strokeStyle = "#2b2e34";
-      ctx.lineWidth = 3;
+      ctx.shadowColor = state === "charge" ? "rgba(47,211,107,.75)" : "rgba(63,174,106,.45)";
+      ctx.shadowBlur = (state === "charge" ? 4 : 2) * scale;
+      ctx.strokeStyle = state === "charge" ? "#2fc26a" : "#3fae6a";
+      ctx.lineWidth = 2.2;
       ctx.stroke(path);
-      ctx.translate(0, -0.7);
-      ctx.strokeStyle = "rgba(255,255,255,.22)";
-      ctx.lineWidth = 0.8;
-      ctx.stroke(path);
-      ctx.restore();
       if (state === "charge") {
-        ctx.save();
-        ctx.shadowColor = "#2fc26a";
-        ctx.shadowBlur = 3 * scale;
-        ctx.strokeStyle = "#7dffb0";
-        ctx.lineWidth = 1.4;
-        ctx.setLineDash([6, 22]);
+        ctx.shadowColor = "#7dffb0";
+        ctx.strokeStyle = "#c8ffe0";
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([7, 21]);
         ctx.stroke(path);
-        ctx.restore();
       }
+      ctx.restore();
       ctx.strokeStyle = "#2a2c31";
       ctx.lineWidth = 5;
       ctx.lineCap = "round";
@@ -4023,11 +4017,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // the height of the port: the cable hangs from the port, lies on the floor
   // a little, and climbs to the charger. All in scene units (390 × 202).
   function wallboxAt(px, py, ground) {
-    const w = 15;
-    const h = 30;
-    const x = Math.min(px + 18, 390 - w - 4);
-    const top = Math.max(8, Math.min(py - 18, ground - 70));
-    return { x, top, w, h, wallX: x - 12, wallTop: top - 60, base: ground - 6, outX: x + w / 2, outY: top + h };
+    const w = 17;
+    const h = 34;
+    const x = Math.min(px + 17, 390 - w - 5);
+    const top = Math.max(14, Math.min(py - 20, ground - 74));
+    return { x, top, w, h, wallX: x - 13, wallTop: top - 70, base: ground - 6, outX: x + w / 2 - 1, outY: top + h + 3 };
   }
   function wallCablePath(px, py, ground, box) {
     // A heavy cable with some slack: it drops from the port to the floor by
@@ -4044,56 +4038,106 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     ].join(" ");
   }
   /** The wall and the charger, as shapes drawn both in the page (SVG) and in
-   * the widget's pictures (canvas). */
+   * the widget's pictures (canvas). A fill is a colour or a gradient. */
+  function rounded(x, y, w, h, r) {
+    return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y} Z`;
+  }
   function wallboxShapes(box, charging) {
-    const { x, top, w, h, wallX, wallTop, base } = box;
-    const r = 4;
-    const body = `M${x + r} ${top} H${x + w - r} Q${x + w} ${top} ${x + w} ${top + r} V${top + h - r} Q${x + w} ${top + h} ${x + w - r} ${top + h} H${x + r} Q${x} ${top + h} ${x} ${top + h - r} V${top + r} Q${x} ${top} ${x + r} ${top} Z`;
-    const face = `M${x + 2.5} ${top + 4} H${x + w - 2.5} V${top + h - 4} H${x + 2.5} Z`;
+    const { x, top, w, h, wallX, wallTop, base, outX } = box;
+    const mid = x + w / 2;
+    const ledY = top + h * 0.42;
+    const glass = { x: x + 2.2, y: top + 3, w: w - 5.6, h: h - 9 };
     return [
-      // The wall, fading out upwards, and its foot.
-      { d: `M${wallX} ${wallTop} H${406} V${base} H${wallX} Z`, fill: "wall" },
-      { d: `M${wallX} ${wallTop + 10} V${base}`, stroke: "rgba(255,255,255,.10)", width: 0.8 },
-      { d: `M${wallX} ${base} H${406}`, stroke: "rgba(255,255,255,.12)", width: 0.8 },
-      // The charger: a light rounded box, a dark glass front, a light strip.
-      { d: `M${x + 1} ${top + h + 1} H${x + w + 1}`, stroke: "rgba(0,0,0,.55)", width: 2.5 },
-      { d: body, fill: "#d9dde2", stroke: "#f5f7fa", width: 0.6 },
-      { d: face, fill: "#1b1e23" },
+      // The wall: a plain light-grey wall, fading out upwards, and its foot.
       {
-        d: `M${x + w / 2} ${top + 9} V${top + h - 9}`,
-        stroke: charging ? "#2fc26a" : "#3fae6a",
-        width: 1.6,
-        glow: charging ? "#7dffb0" : "rgba(63,174,106,.6)",
+        d: `M${wallX} ${wallTop} H406 V${base} H${wallX} Z`,
+        fill: { linear: [0, wallTop, 0, base], stops: [[0, "rgba(70,62,65,0)"], [0.35, "rgba(70,62,65,.55)"], [1, "rgba(70,62,65,.95)"]] },
       },
-      { d: `M${x + w / 2 - 2.5} ${top + h} H${x + w / 2 + 2.5} V${top + h + 2} H${x + w / 2 - 2.5} Z`, fill: "#2a2c31" },
+      {
+        d: `M${wallX} ${wallTop} H${wallX + 3} V${base} H${wallX} Z`,
+        fill: { linear: [0, wallTop, 0, base], stops: [[0, "rgba(255,255,255,0)"], [1, "rgba(255,255,255,.08)"]] },
+      },
+      { d: `M${wallX} ${base} H406`, stroke: "rgba(255,255,255,.14)", width: 0.7 },
+      // Its light on the wall while it charges.
+      ...(charging
+        ? [{ d: rounded(x - 14, ledY - 16, w + 28, 32, 16), fill: { radial: [mid, ledY, 18], stops: [[0, "rgba(47,194,106,.28)"], [1, "rgba(47,194,106,0)"]] } }]
+        : []),
+      // The electric conduit going up the wall.
+      {
+        d: `M${mid - 1.4} ${wallTop + 18} H${mid + 1.4} V${top + 1} H${mid - 1.4} Z`,
+        fill: { linear: [mid - 1.4, 0, mid + 1.4, 0], stops: [[0, "#6f757d"], [0.45, "#b9bec5"], [1, "#5d636b"]] },
+      },
+      { d: `M${mid - 2.2} ${top - 3} H${mid + 2.2} V${top + 1} H${mid - 2.2} Z`, fill: "#8a9098" },
+      // Its shadow on the wall.
+      { d: rounded(x + 2.5, top + 2.5, w, h, 5), fill: "rgba(0,0,0,.5)", blur: 2 },
+      // The body: white, rounded, lit from the left; its right side darker.
+      {
+        d: rounded(x, top, w, h, 5),
+        fill: { linear: [x, 0, x + w, 0], stops: [[0, "#ffffff"], [0.35, "#eef0f3"], [0.8, "#c6cbd2"], [1, "#9ea4ac"]] },
+      },
+      { d: `M${x + w - 0.6} ${top + 5} V${top + h - 5}`, stroke: "rgba(0,0,0,.25)", width: 0.8 },
+      // The dark glass front, with a reflection.
+      {
+        d: rounded(glass.x, glass.y, glass.w, glass.h, 3),
+        fill: { linear: [0, glass.y, 0, glass.y + glass.h], stops: [[0, "#343a42"], [1, "#0f1216"]] },
+      },
+      {
+        d: `M${glass.x + 1} ${glass.y + 1} H${glass.x + glass.w * 0.65} L${glass.x + 1} ${glass.y + glass.h * 0.55} Z`,
+        fill: "rgba(255,255,255,.13)",
+      },
+      // The status light.
+      {
+        d: `M${mid - 3.2} ${ledY} H${mid + 1.8}`,
+        stroke: charging ? "#7dffb0" : "#3fae6a",
+        width: 1.3,
+        glow: charging ? "#2fc26a" : "rgba(63,174,106,.6)",
+      },
+      // The base, and the gland the cable comes out of.
+      {
+        d: rounded(x + 1.5, top + h - 4.5, w - 3, 4.5, 1.5),
+        fill: { linear: [0, top + h - 4.5, 0, top + h], stops: [[0, "#4a4f57"], [1, "#24272c"]] },
+      },
+      { d: rounded(outX - 2, top + h - 0.5, 4, 4, 1), fill: "#1d2024" },
     ];
   }
   function wallboxSvg(box, charging) {
-    const parts = [
-      `<defs><linearGradient id="wallfade" x1="0" y1="${box.wallTop}" x2="0" y2="${box.base}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3a3134" stop-opacity="0"/><stop offset=".4" stop-color="#3a3134" stop-opacity=".6"/><stop offset="1" stop-color="#3a3134" stop-opacity=".95"/></linearGradient></defs>`,
-    ];
-    for (const shape of wallboxShapes(box, charging)) {
-      const fill = shape.fill === "wall" ? "url(#wallfade)" : shape.fill || "none";
-      const glow = shape.glow ? ` style="filter:drop-shadow(0 0 2px ${shape.glow})"` : "";
-      parts.push(
-        `<path d="${shape.d}" fill="${fill}"${shape.stroke ? ` stroke="${shape.stroke}" stroke-width="${shape.width}" stroke-linecap="round"` : ""}${glow}/>`,
-      );
-    }
-    return parts.join("");
+    const defs = [];
+    const paths = [];
+    wallboxShapes(box, charging).forEach((shape, i) => {
+      let fill = shape.fill || "none";
+      if (fill && typeof fill === "object") {
+        const id = `wb${i}`;
+        const stops = fill.stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("");
+        if (fill.linear) {
+          const [x1, y1, x2, y2] = fill.linear;
+          defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`);
+        } else {
+          const [cx, cy, r] = fill.radial;
+          defs.push(`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${r}">${stops}</radialGradient>`);
+        }
+        fill = `url(#${id})`;
+      }
+      const style = [shape.glow ? `filter:drop-shadow(0 0 2px ${shape.glow})` : "", shape.blur ? `filter:blur(${shape.blur}px)` : ""]
+        .filter(Boolean)
+        .join(";");
+      const stroke = shape.stroke ? ` stroke="${shape.stroke}" stroke-width="${shape.width}" stroke-linecap="round"` : "";
+      paths.push(`<path d="${shape.d}" fill="${fill}"${stroke}${style ? ` style="${style}"` : ""}/>`);
+    });
+    return `<defs>${defs.join("")}</defs>${paths.join("")}`;
   }
   function drawWallbox(ctx, box, charging, scale) {
     for (const shape of wallboxShapes(box, charging)) {
       const path = new Path2D(shape.d);
       ctx.save();
-      if (shape.fill === "wall") {
-        const fade = ctx.createLinearGradient(0, box.wallTop, 0, box.base);
-        fade.addColorStop(0, "rgba(58,49,52,0)");
-        fade.addColorStop(0.4, "rgba(58,49,52,.6)");
-        fade.addColorStop(1, "rgba(58,49,52,.95)");
-        ctx.fillStyle = fade;
-        ctx.fill(path);
-      } else if (shape.fill) {
-        ctx.fillStyle = shape.fill;
+      if (shape.blur) ctx.filter = `blur(${shape.blur}px)`;
+      if (shape.fill) {
+        let fill = shape.fill;
+        if (typeof fill === "object") {
+          const gradient = fill.linear ? ctx.createLinearGradient(...fill.linear) : ctx.createRadialGradient(fill.radial[0], fill.radial[1], 0, ...fill.radial);
+          for (const [o, c] of fill.stops) gradient.addColorStop(o, c);
+          fill = gradient;
+        }
+        ctx.fillStyle = fill;
         ctx.fill(path);
       }
       if (shape.stroke) {
@@ -4122,7 +4166,6 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       widgetScene.wallbox = box;
       const path = wallCablePath(px, py, ground, box);
       $("cable-line").setAttribute("d", path);
-      $("cable-hi").setAttribute("d", path);
       $("cable-shadow").setAttribute("d", path);
       $("cable-flow").setAttribute("d", path);
       $("cable-plug").setAttribute("d", `M${px} ${py} L${px + 5} ${py + 3}`);

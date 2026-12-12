@@ -86,11 +86,11 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .wallbox[hidden]{display:none}
 .cable path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .cable-shadow{stroke:rgba(0,0,0,.6);stroke-width:4.5;transform:translateY(1.6px);filter:blur(1.2px)}
-.cable-line{stroke:#2b2e34;stroke-width:3}
-.cable-hi{stroke:rgba(255,255,255,.22);stroke-width:.8;transform:translateY(-.7px)}
+.cable-line{stroke:#3fae6a;stroke-width:2.2;filter:drop-shadow(0 0 2px rgba(63,174,106,.45))}
 .cable-plug{stroke:#2a2c31;stroke-width:5}
-.cable-flow{stroke:transparent;stroke-width:1.4}
-.cable.charging .cable-flow{stroke:#7dffb0;stroke-dasharray:6 22;filter:drop-shadow(0 0 3px #2fc26a);animation:cableflow .9s linear infinite}
+.cable-flow{stroke:transparent;stroke-width:2.2}
+.cable.charging .cable-line{stroke:#2fc26a;filter:drop-shadow(0 0 4px rgba(47,211,107,.75))}
+.cable.charging .cable-flow{stroke:#c8ffe0;stroke-width:2.6;stroke-dasharray:7 21;filter:drop-shadow(0 0 4px #7dffb0);animation:cableflow .9s linear infinite}
 @keyframes cableflow{to{stroke-dashoffset:28}}
 .scanner{position:absolute;transform-origin:0 50%;overflow:hidden;border-radius:2px;background:rgba(30,0,0,.75);box-shadow:0 0 14px 2px rgba(255,20,20,.45);pointer-events:none}
 .scanner[hidden]{display:none}
@@ -533,7 +533,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div id="carshadow" class="car-shadow" hidden></div>
     <svg class="wallbox" id="wallbox" viewBox="0 0 390 202" preserveAspectRatio="none" hidden aria-hidden="true"></svg>
     <img id="carphoto" class="car-photo" alt="" hidden>
-    <svg class="cable" id="cable" viewBox="0 0 390 202" preserveAspectRatio="none" hidden aria-hidden="true"><path class="cable-shadow" id="cable-shadow" d=""/><path class="cable-line" id="cable-line" d=""/><path class="cable-hi" id="cable-hi" d=""/><path class="cable-flow" id="cable-flow" d=""/><path class="cable-plug" id="cable-plug" d=""/></svg>
+    <svg class="cable" id="cable" viewBox="0 0 390 202" preserveAspectRatio="none" hidden aria-hidden="true"><path class="cable-shadow" id="cable-shadow" d=""/><path class="cable-line" id="cable-line" d=""/><path class="cable-flow" id="cable-flow" d=""/><path class="cable-plug" id="cable-plug" d=""/></svg>
     <div class="scanner" id="scanner" hidden aria-hidden="true"><i class="sc1"></i><i class="sc2"></i><i class="sc3"></i></div>
   </div>
   <div class="qrow">
