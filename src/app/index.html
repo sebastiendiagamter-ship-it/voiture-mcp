@@ -345,6 +345,9 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .borne-dots{position:absolute;left:0;right:0;bottom:22px;display:flex;justify-content:center;gap:5px;pointer-events:none}
 .borne-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.45)}
 .borne-dots i.on{background:#fff}
+.borne-arrow{position:absolute;top:50%;width:34px;height:34px;margin-top:-17px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:24px;line-height:32px;padding:0}
+.borne-arrow.prev{left:8px}.borne-arrow.next{right:8px}
+.borne-arrow[hidden]{display:none}
 .borne-box .borne-sub{color:var(--mute);font-size:13px;margin:0 0 10px}
 .borne-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:4px 0 8px}
 .borne-chip{border-radius:12px;padding:8px 6px;text-align:center;background:var(--card2);border:1px solid var(--edge);font-size:12px;color:var(--mute)}
@@ -1036,6 +1039,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="borne-hero">
       <div class="borne-photos" id="borne-photos"></div>
       <div class="borne-dots" id="borne-dots"></div>
+      <button type="button" class="borne-arrow prev" id="borne-prev" aria-label="Photo précédente">‹</button>
+      <button type="button" class="borne-arrow next" id="borne-next" aria-label="Photo suivante">›</button>
       <button type="button" class="borne-close" id="borne-x" aria-label="Fermer">×</button>
     </div>
     <div class="borne-body">

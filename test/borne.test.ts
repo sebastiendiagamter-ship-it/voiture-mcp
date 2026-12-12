@@ -154,7 +154,8 @@ describe("a charger's sheet", () => {
       },
     ]);
     await ask();
-    expect(calls).toBe(4);
+    // Four Overpass servers, Panoramax, Commons, Nominatim; then the cache.
+    expect(calls).toBe(7);
     const photo = await handleAppBorne(
       new Request("https://tesla-mcp.example/app/borne", { method: "POST", body: JSON.stringify({ ...AT, photo: 0 }) }),
       env,
@@ -194,12 +195,12 @@ describe("a charger's sheet", () => {
     const servers: string[] = [];
     const fetcher = (async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
-      if (url.pathname === "/api/interpreter") {
+      if (url.pathname.endsWith("/api/interpreter")) {
         servers.push(url.hostname);
         return new Response("busy", { status: 504 });
       }
-      if (url.hostname === "nominatim.openstreetmap.org")
-        return Response.json({ address: { road: "Quai du Lac", city: "Bordeaux" } });
+      if (url.pathname === "/reverse") return Response.json({ address: { road: "Quai du Lac", city: "Bordeaux" } });
+      if (url.pathname === "/search") return new Response("busy", { status: 503 });
       return Response.json({});
     }) as typeof fetch;
     const response = await handleAppBorne(
@@ -209,10 +210,53 @@ describe("a charger's sheet", () => {
       }),
       env,
       fetcher,
+      async () => {},
     );
     expect(response.status).toBe(200);
     const borne = (await response.json()) as Record<string, unknown>;
-    expect(servers).toEqual(["overpass-api.de", "overpass.private.coffee"]);
+    expect(servers.sort()).toEqual([
+      "maps.mail.ru",
+      "overpass-api.de",
+      "overpass.kumi.systems",
+      "overpass.private.coffee",
+    ]);
     expect(borne).toMatchObject({ around: false, address: "Quai du Lac, Bordeaux", toilets: [], photos: [] });
+  });
+
+  it("asks Nominatim for each kind of place when no Overpass server answers", async () => {
+    const asked: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/interpreter")) return new Response("too many", { status: 429 });
+      if (url.pathname === "/search") {
+        asked.push(url.searchParams.get("q") ?? "");
+        if (url.searchParams.get("q") === "cafe")
+          return Response.json([
+            {
+              lat: "44.8801",
+              lon: "-0.5601",
+              name: "Le Kiosque",
+              category: "amenity",
+              type: "cafe",
+              extratags: { opening_hours: "Mo-Su 07:00-20:00" },
+            },
+          ]);
+        return Response.json([]);
+      }
+      return Response.json({});
+    }) as typeof fetch;
+    const response = await handleAppBorne(
+      new Request("https://tesla-mcp.example/app/borne", {
+        method: "POST",
+        body: JSON.stringify({ lat: 44.881, lng: -0.561 }),
+      }),
+      env,
+      fetcher,
+      async () => {},
+    );
+    const borne = (await response.json()) as { around: boolean; coffee: { name: string; hours: string }[] };
+    expect(asked).toEqual(["toilets", "cafe", "bakery", "fast food", "restaurant", "supermarket"]);
+    expect(borne.around).toBe(true);
+    expect(borne.coffee).toMatchObject([{ name: "Le Kiosque", hours: "Mo-Su 07:00-20:00" }]);
   });
 });

@@ -2316,7 +2316,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       "touchstart",
       (event) => {
         const t = event.touches[0];
-        const free = !(event.target.closest && event.target.closest('#map,input[type="range"]'));
+        const free = !(event.target.closest && event.target.closest('#map,input[type="range"],#borne-sheet,#pano-view'));
         touchStart = event.touches.length === 1 ? { x: t.clientX, y: t.clientY, free } : null;
         swipe = null;
       },
@@ -2523,6 +2523,14 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     $("borne-sheet").classList.remove("open");
     $("site-go").click();
   });
+  for (const [id, by] of [
+    ["borne-prev", -1],
+    ["borne-next", 1],
+  ])
+    $(id).addEventListener("click", () => {
+      const box = $("borne-photos");
+      box.scrollBy({ left: by * box.clientWidth, behavior: "smooth" });
+    });
   $("borne-photos").addEventListener("scroll", () => {
     const box = $("borne-photos");
     const n = Math.round(box.scrollLeft / Math.max(1, box.clientWidth));
@@ -2612,6 +2620,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const dots = $("borne-dots");
     dots.replaceChildren(...slides.map((_, i) => el("i", i === 0 ? "on" : "")));
     dots.hidden = slides.length < 2;
+    $("borne-prev").hidden = slides.length < 2;
+    $("borne-next").hidden = slides.length < 2;
   }
   function slide(tag, credit, page) {
     const fig = el("figure", "borne-slide");
