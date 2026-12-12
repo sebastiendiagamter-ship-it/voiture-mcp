@@ -11,6 +11,8 @@
 
 import { readBoundedBody } from "../body";
 import type { Env } from "../env";
+import { USER_AGENT } from "./route";
+import { readPosition } from "./widget";
 
 export const APP_CHARGES_PATH = "/app/charges";
 const LOG_KEY = "charges:log";
@@ -19,7 +21,17 @@ const FAST_PRICE_KEY = "charges:fast-price";
 const FUEL_KEY = "charges:fuel";
 /** The petrol car the electricity is compared with, until the owner sets his. */
 export const DEFAULT_FUEL = { price: 1.8, per100: 6.5 } as const;
-export type Fuel = { price: number; per100: number };
+/** auto (the default): the price is the average of the stations around the
+ * car, from the government's open fuel prices, instead of the one typed. */
+export type Fuel = { price: number; per100: number; auto?: boolean; average?: FuelAverage | null };
+/** The average SP95-E10 price (€/L) of the stations within 30 km of the car's
+ * last position (all of France without one), refreshed twice a day. */
+export type FuelAverage = { price: number; fuel: string; stations: number; at: string; km: number | null };
+const FUEL_AVG_KEY = "charges:fuel-average";
+const FUEL_AVG_MS = 12 * 3_600_000;
+const FUEL_KM = 30;
+const PRICES =
+  "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records";
 export const MAX_SESSIONS = 600;
 const MAX_KWH = 150;
 
@@ -112,7 +124,7 @@ export async function logCharge(env: Env, session: ChargeSession): Promise<void>
  * sets the prices in euros per kWh (a number, {price}, or {peak, offpeak,
  * offpeakHours}), {"tariff": null} clears them; {"fastPrice": 0.45} sets the
  * Supercharger price per kWh, {"fastPrice": null} clears it. */
-export async function handleAppCharges(request: Request, env: Env): Promise<Response> {
+export async function handleAppCharges(request: Request, env: Env, fetcher?: typeof fetch): Promise<Response> {
   const raw = await readBoundedBody(request, 1_024);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
   let body: { tariff?: unknown; fastPrice?: unknown; fuel?: unknown } = {};
@@ -147,14 +159,21 @@ export async function handleAppCharges(request: Request, env: Env): Promise<Resp
         fuel.price < 5 &&
         typeof fuel.per100 === "number" &&
         fuel.per100 > 0 &&
-        fuel.per100 < 30;
+        fuel.per100 < 30 &&
+        (fuel.auto === undefined || typeof fuel.auto === "boolean");
       if (!ok) return Response.json({ error: "bad_fuel" }, { status: 400 });
       await env.OAUTH_KV.put(
         FUEL_KEY,
-        JSON.stringify({ price: round4(fuel.price as number), per100: round4(fuel.per100 as number) }),
+        JSON.stringify({
+          price: round4(fuel.price as number),
+          per100: round4(fuel.per100 as number),
+          auto: fuel.auto !== false,
+        }),
       );
     }
   }
+  // The app opening Recharge › Suivi keeps the average price fresh.
+  if (fetcher) await refreshFuelAverage(env, fetcher).catch(() => null);
   return Response.json({
     sessions: await readSessions(env),
     tariff: await readTariff(env),
@@ -163,12 +182,63 @@ export async function handleAppCharges(request: Request, env: Env): Promise<Resp
   });
 }
 
-/** The petrol price (€/L) and consumption (L/100 km) to compare with. */
+/** The petrol price (€/L) and consumption (L/100 km) to compare with: the
+ * average around the car when the owner leaves it automatic and one is known,
+ * otherwise the price typed (or the default). */
 export async function readFuel(env: Env): Promise<Fuel> {
   const stored = (await env.OAUTH_KV.get(FUEL_KEY, "json")) as Partial<Fuel> | null;
-  return stored && typeof stored.price === "number" && typeof stored.per100 === "number"
-    ? { price: stored.price, per100: stored.per100 }
-    : { ...DEFAULT_FUEL };
+  const base =
+    stored && typeof stored.price === "number" && typeof stored.per100 === "number"
+      ? { price: stored.price, per100: stored.per100 }
+      : { ...DEFAULT_FUEL };
+  const auto = stored?.auto !== false;
+  const average = (await env.OAUTH_KV.get(FUEL_AVG_KEY, "json")) as FuelAverage | null;
+  return { ...base, price: auto && average ? average.price : base.price, auto, average };
+}
+
+/** Asks the open fuel prices for today's average, at most twice a day. */
+export async function refreshFuelAverage(
+  env: Env,
+  fetcher: typeof fetch,
+  now = Date.now(),
+): Promise<FuelAverage | null> {
+  const kept = (await env.OAUTH_KV.get(FUEL_AVG_KEY, "json")) as FuelAverage | null;
+  if (kept && now - Date.parse(kept.at) < FUEL_AVG_MS) return kept;
+  const position = await readPosition(env);
+  for (const [field, fuel] of [
+    ["e10_prix", "SP95-E10"],
+    ["sp95_prix", "SP95"],
+  ] as const) {
+    const url = new URL(PRICES);
+    const near = position
+      ? `within_distance(geom, geom'POINT(${position.lng} ${position.lat})', ${FUEL_KM}km) and `
+      : "";
+    url.search = new URLSearchParams({
+      select: `avg(${field}) as price, count(${field}) as stations`,
+      where: `${near}${field} is not null`,
+      limit: "1",
+    }).toString();
+    const response = await fetcher(url, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) continue;
+    const row = ((await response.json()) as { results?: { price?: number | null; stations?: number }[] }).results?.[0];
+    let price = typeof row?.price === "number" ? row.price : null;
+    // Some exports give the price in thousandths of a euro.
+    if (price !== null && price > 50) price /= 1000;
+    if (price === null || !(price > 0.5 && price < 5) || !row?.stations) continue;
+    const average = {
+      price: Math.round(price * 1000) / 1000,
+      fuel,
+      stations: row.stations,
+      at: new Date(now).toISOString(),
+      km: position ? FUEL_KM : null,
+    };
+    await env.OAUTH_KV.put(FUEL_AVG_KEY, JSON.stringify(average));
+    return average;
+  }
+  return kept;
 }
 
 export async function readFastPrice(env: Env): Promise<number | null> {
