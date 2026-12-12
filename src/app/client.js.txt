@@ -2504,6 +2504,160 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     go.dataset.lon = String(lon);
     go.dataset.place = site.name || "";
     card.hidden = false;
+    borne.site = { site, lat, lon };
+    openBorne();
+  }
+
+  // A charger's sheet: what Tesla says (stalls free), what OpenStreetMap
+  // knows of the station, toilets, coffee and food within 300 m, photos of
+  // the place from Wikimedia Commons (/app/borne).
+  const borne = { site: null, seq: 0 };
+  $("site-info").addEventListener("click", () => openBorne());
+  $("borne-x").addEventListener("click", () => $("borne-sheet").classList.remove("open"));
+  $("borne-sheet").addEventListener("click", (event) => {
+    if (event.target === $("borne-sheet")) $("borne-sheet").classList.remove("open");
+  });
+  $("borne-go").addEventListener("click", () => {
+    $("borne-sheet").classList.remove("open");
+    $("site-go").click();
+  });
+  async function borneRequest(body) {
+    const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+    if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+    const response = await fetch("/app/borne", {
+      method: "POST",
+      credentials: "same-origin",
+      headers,
+      body: JSON.stringify(body),
+    });
+    if (response.status === 403) {
+      lockApp(false);
+      throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+    }
+    if (!response.ok) throw new Error("Les informations autour de la borne n'ont pas pu être chargées.");
+    return response.json();
+  }
+  /** OpenStreetMap opening hours, in French ("Mo-Sa 07:00-19:00" → "lun-sam 07h00-19h00"). */
+  function hoursFr(hours) {
+    if (!hours) return "";
+    if (hours === "24/7") return "24 h/24";
+    const days = { Mo: "lun", Tu: "mar", We: "mer", Th: "jeu", Fr: "ven", Sa: "sam", Su: "dim", PH: "fériés" };
+    return hours
+      .replace(/\bMo-Su\b/g, "tous les jours")
+      .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, (d) => days[d])
+      .replace(/\boff\b/g, "fermé")
+      .replace(/(\d{2}):(\d{2})/g, "$1h$2")
+      .replace(/;\s*/g, " ; ");
+  }
+  const meters = (m) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`);
+  function borneFacts(site, station) {
+    const facts = [];
+    const add = (label, value) => {
+      if (value) facts.push([label, value]);
+    };
+    if (num(site.available_stalls) && num(site.total_stalls)) add("Libres maintenant", `${site.available_stalls} sur ${site.total_stalls}`);
+    else if (num(site.total_stalls)) add("Bornes", String(site.total_stalls));
+    else if (station?.stalls) add("Bornes", String(station.stalls));
+    if (station?.powerKw) add("Puissance", `${station.powerKw.toLocaleString("fr-FR")} kW max`);
+    add("Horaires", station?.hours?.includes("24 h") ? station.hours : hoursFr(station?.hours));
+    add("Exploitant", station?.operator);
+    add("Paiement", station?.payment);
+    add("Distance", num(site.distance_miles) ? km(site.distance_miles) : "");
+    const box = $("borne-facts");
+    box.replaceChildren();
+    for (const [label, value] of facts) {
+      const cell = document.createElement("div");
+      const b = document.createElement("b");
+      b.textContent = label;
+      cell.append(b, document.createTextNode(value));
+      box.append(cell);
+    }
+  }
+  function borneSection(title, places, none) {
+    const sec = document.createElement("div");
+    sec.className = "borne-sec";
+    const h = document.createElement("h4");
+    const tag = document.createElement("span");
+    tag.className = places.length ? "borne-yes" : "borne-no";
+    tag.textContent = places.length ? "Oui" : "Rien de connu";
+    h.append(document.createTextNode(title), tag);
+    sec.append(h);
+    if (!places.length) {
+      const p = document.createElement("p");
+      p.className = "borne-sub";
+      p.textContent = none;
+      sec.append(p);
+      return sec;
+    }
+    const ul = document.createElement("ul");
+    for (const place of places) {
+      const li = document.createElement("li");
+      const what = document.createElement("div");
+      what.textContent = place.name;
+      const more = document.createElement("small");
+      more.textContent = [place.name === place.kind ? "" : place.kind, hoursFr(place.hours)].filter(Boolean).join(" · ");
+      if (more.textContent) what.append(more);
+      const far = document.createElement("span");
+      far.textContent = meters(place.meters);
+      li.append(what, far);
+      ul.append(li);
+    }
+    sec.append(ul);
+    return sec;
+  }
+  function bornePhotos(photos) {
+    const box = $("borne-photos");
+    box.replaceChildren();
+    box.hidden = !photos.length;
+    for (const photo of photos) {
+      const fig = document.createElement("figure");
+      const img = document.createElement("img");
+      img.src = photo.thumb;
+      img.alt = "Photo du lieu";
+      img.loading = "lazy";
+      img.referrerPolicy = "no-referrer";
+      img.addEventListener("error", () => fig.remove());
+      const cap = document.createElement("figcaption");
+      const link = document.createElement("a");
+      link.href = photo.page;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = `© ${photo.author}${photo.licence ? ` · ${photo.licence}` : ""}`;
+      cap.append(link);
+      fig.append(img, cap);
+      box.append(fig);
+    }
+  }
+  async function openBorne() {
+    if (!borne.site) return;
+    const { site, lat, lon } = borne.site;
+    const seq = ++borne.seq;
+    $("borne-name").textContent = site.name || site.kind || "Borne";
+    $("borne-sub").textContent = [site.kind, site.site_closed ? "fermé en ce moment" : ""].filter(Boolean).join(" · ");
+    $("borne-street").href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`;
+    bornePhotos([]);
+    borneFacts(site, null);
+    const around = $("borne-around");
+    around.replaceChildren();
+    const wait = document.createElement("p");
+    wait.className = "borne-sub";
+    wait.textContent = "Recherche de ce qu'il y a autour…";
+    around.append(wait);
+    $("borne-sheet").classList.add("open");
+    try {
+      const info = await borneRequest({ lat, lng: lon });
+      if (seq !== borne.seq) return;
+      borneFacts(site, info.station);
+      bornePhotos(info.photos || []);
+      around.replaceChildren(
+        borneSection("Toilettes", info.toilets || [], "Aucunes toilettes recensées à moins de 300 m."),
+        borneSection("Café", info.coffee || [], "Pas de café ni de boulangerie recensés à moins de 300 m."),
+        borneSection("Grignoter, boire", info.food || [], "Pas de restaurant ni de commerce recensés à moins de 300 m."),
+      );
+    } catch (error) {
+      if (seq !== borne.seq) return;
+      wait.textContent = error.message;
+    }
   }
   // The Recharge tab's own little map: the car (blue) and the chargers found,
   // numbered as in the list. A touch opens the big map on them.
