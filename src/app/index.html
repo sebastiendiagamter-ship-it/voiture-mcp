@@ -41,9 +41,10 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .home-dots button{position:relative}
 .home-dots button::after{content:"";position:absolute;inset:-12px}
 .daily{margin-top:14px;gap:8px}
-.daily .tile{min-height:0;height:clamp(84px,calc((100svh - 200px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 5 - 8px),128px);padding:10px 6px;align-items:center;justify-content:center;text-align:center;gap:8px}
+.daily .tile{min-height:0;height:clamp(72px,calc((100svh - 200px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 6 - 8px),120px);padding:10px 6px;align-items:center;justify-content:center;text-align:center;gap:8px}
 .daily .tile .lab{font-size:13px;font-weight:700;line-height:1.2;-webkit-hyphens:none;hyphens:none}
 .daily .tile .hint{display:none}
+.daily a.tile{color:inherit;text-decoration:none}
 .daily .tile svg{width:28px;height:28px}
 #v-daily.show.slide{animation:slidefromleft .16s cubic-bezier(.2,.8,.2,1)}
 @keyframes slidefromleft{from{transform:translateX(-24px);opacity:.4}to{transform:none;opacity:1}}
@@ -598,6 +599,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="tile" data-run="sentryToggle" data-tile="sentry"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" fill="currentColor"/></svg></span><span class="lab">Sentinelle</span><span class="hint">Surveillance</span></button>
     <button type="button" class="tile" data-run="flash"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></svg></span><span class="lab">Phares</span><span class="hint">Clignoter</span></button>
     <button type="button" class="tile" data-run="wake"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8M7 6.3a7 7 0 1 0 10 0"/></svg></span><span class="lab">Réveiller</span><span class="hint">Si elle dort</span></button>
+    <a class="tile" id="walk-car" href="https://maps.apple.com/" target="_blank" rel="noopener"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M7 12l3-4 4 2 3 3M10 8l-1 5 3 2"/></svg></span><span class="lab">Aller à la voiture</span><span class="hint">À pied, dans Plans</span></a>
   </div>
 </section>
 

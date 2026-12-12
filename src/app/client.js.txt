@@ -445,6 +445,9 @@
           ? `En route · ${kmh} km/h · ${at.toLocaleTimeString("fr-FR")}`
           : `Position du ${dateTime(at.getTime())}`;
       $("loc-link").href = `https://maps.apple.com/?ll=${g.latitude},${g.longitude}&q=${encodeURIComponent("Ma voiture")}`;
+      // Au quotidien › Aller à la voiture: walking directions in Plans.
+      $("walk-car").href = `https://maps.apple.com/?daddr=${g.latitude},${g.longitude}&dirflg=w`;
+      $("walk-car").dataset.ready = "1";
     } else if ($("loc-desc").textContent === "—") {
       $("loc-desc").textContent = "Disponible quand la voiture est réveillée";
     }
@@ -2211,6 +2214,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     } catch (error) {
       toast(error.message);
     }
+  });
+  $("walk-car").addEventListener("click", (event) => {
+    if ($("walk-car").dataset.ready) return;
+    event.preventDefault();
+    toast("Position de la voiture inconnue : actualisez quand elle est réveillée.", true);
   });
   $("fuel-auto").addEventListener("change", () => {
     $("fuel-price").readOnly = false;
