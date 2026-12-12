@@ -73,7 +73,7 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 @keyframes hbglow{50%{box-shadow:0 0 12px rgba(47,211,107,.6)}}
 .hb-pct{font-size:34px;font-weight:600;line-height:1;color:var(--accent-ink)}
 .hb-bolt{color:#2fd36b;animation:hbglow 1.4s ease-in-out infinite;border-radius:50%}
-.hb-bolt[hidden],#hc-amps[hidden],#hc-charge[hidden]{display:none}
+.hb-bolt[hidden],#hc-amps[hidden]{display:none}
 .hb.low .hb-pct,.hb.low .hb-bolt{color:var(--amber)}
 .hb.low .hb-fill{background-color:var(--amber);box-shadow:none}
 .hb-sub{margin:8px 0 0;color:var(--mute);font-size:15px;line-height:1.35}
@@ -564,7 +564,6 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <div class="d hc-detail" id="hc-detail">—</div>
     <div class="climit"><div class="climit-fill" id="hc-fill"></div><input type="range" id="hc-limit-in" min="50" max="100" step="1" value="80" aria-label="Limite de charge"></div>
     <div class="stepper" id="hc-amps"><button type="button" class="st" id="hc-amps-minus" aria-label="Moins d'ampères">‹</button><output id="hc-amps-out">— A</output><button type="button" class="st" id="hc-amps-plus" aria-label="Plus d'ampères">›</button></div>
-    <div class="two"><button type="button" class="btn" id="hc-charge" data-run="chargeToggle" data-label="charge2">Démarrer la recharge</button><button type="button" class="btn" data-run="portToggle" data-label="port">Ouvrir la trappe</button></div>
   </div>
   <div id="notes"></div>
   <p class="stamp" id="stamp"></p>
@@ -597,8 +596,6 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="tile" data-run="lockToggle" data-tile="locked"><span class="ico" data-lockico></span><span class="lab" data-label="lock">Verrouiller</span><span class="hint">Portes</span></button>
     <button type="button" class="tile" data-run="climateToggle" data-tile="climate"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></span><span class="lab" data-label="climate">Climatisation</span><span class="hint">Marche / arrêt</span></button>
     <button type="button" class="tile" data-run="warmup"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21c-2-3 2-5 0-8s2-5 0-8M16 21c-2-3 2-5 0-8s2-5 0-8M12 21c-2-3 2-5 0-8"/></svg></span><span class="lab">Préparer</span><span class="hint">Clim, siège, volant</span></button>
-    <button type="button" class="tile" data-run="homelink"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M10 13v8M14 13v8"/></svg></span><span class="lab">Portail</span><span class="hint">HomeLink</span></button>
-    <button type="button" class="tile" data-run="ventToggle"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 11h16"/><path d="M9 15h6"/></svg></span><span class="lab" data-label="vent2">Entrouvrir les vitres</span><span class="hint">Vitres</span></button>
     <button type="button" class="tile" data-run="chargeToggle" data-tile="charge"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><span class="lab" data-label="charge">Lancer la recharge</span><span class="hint">Recharge</span></button>
     <button type="button" class="tile" data-run="sentryToggle" data-tile="sentry"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" fill="currentColor"/></svg></span><span class="lab">Sentinelle</span><span class="hint">Surveillance</span></button>
   </div>
