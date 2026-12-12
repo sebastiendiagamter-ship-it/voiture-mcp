@@ -82,6 +82,8 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .car-photo[hidden],.car-shadow[hidden]{display:none}
 .cable{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .cable[hidden]{display:none}
+.wallbox{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.wallbox[hidden]{display:none}
 .cable path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .cable-shadow{stroke:rgba(0,0,0,.6);stroke-width:4.5;transform:translateY(1.6px);filter:blur(1.2px)}
 .cable-line{stroke:#3fae6a;stroke-width:2.2;filter:drop-shadow(0 0 2px rgba(63,174,106,.45))}
@@ -529,6 +531,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       </g>
     </svg>
     <div id="carshadow" class="car-shadow" hidden></div>
+    <svg class="wallbox" id="wallbox" viewBox="0 0 390 202" preserveAspectRatio="none" hidden aria-hidden="true"></svg>
     <img id="carphoto" class="car-photo" alt="" hidden>
     <svg class="cable" id="cable" viewBox="0 0 390 202" preserveAspectRatio="none" hidden aria-hidden="true"><path class="cable-shadow" id="cable-shadow" d=""/><path class="cable-line" id="cable-line" d=""/><path class="cable-flow" id="cable-flow" d=""/><path class="cable-plug" id="cable-plug" d=""/></svg>
     <div class="scanner" id="scanner" hidden aria-hidden="true"><i class="sc1"></i><i class="sc2"></i><i class="sc3"></i></div>
