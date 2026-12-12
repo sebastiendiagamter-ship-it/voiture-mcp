@@ -3983,7 +3983,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // and sends the pictures to the server once per photo; the widget picks
   // the one that matches the car.
   const WIDGET_ART_KEY = "voiture.widget-art";
-  const WIDGET_ART_STYLE = "3";
+  const WIDGET_ART_STYLE = "4";
   const widgetScene = { photo: null, shadow: null, cable: "", plug: "", port: null, scanner: null, sent: "" };
   /** KIT's red LED bar across the front, frozen mid-sweep. */
   function drawScanner(ctx, scale) {
@@ -4221,11 +4221,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // height of the port: the cable hangs from the port, lies on the floor a
   // little, and climbs to the charger. All in scene units (390 × 202).
   function wallboxAt(px, py, ground) {
-    const w = 17;
-    const h = 34;
-    const x = Math.min(px + 17, 390 - w - 5);
-    const top = Math.max(14, Math.min(py - 20, ground - 74));
-    return { x, top, w, h, base: ground - 5, outX: x + w / 2 - 1, outY: top + h + 3 };
+    const w = 18;
+    const h = 30;
+    // Room on the right for the side faces seen in three quarters.
+    const x = Math.min(px + 17, 390 - w - 9);
+    const top = Math.max(14, Math.min(py - 22, ground - 78));
+    return { x, top, w, h, base: ground - 5, outX: x + w * 0.3, outY: top + h + 3 };
   }
   function wallCablePath(px, py, ground, box) {
     // A heavy cable with some slack, on the floor the rear wheel stands on:
@@ -4247,55 +4248,108 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   function rounded(x, y, w, h, r) {
     return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y} Z`;
   }
+  // A charging post as made for homes and car parks, seen like the car in
+  // three quarters: a white box with a dark glass front, a status light and
+  // a lightning sign, on a brushed-metal post bolted to a base plate, with
+  // the empty holster of the connector on the post's side. Front faces lit
+  // from the left, side faces in shade, a soft shadow on the floor.
   function wallboxShapes(box, charging) {
     const { x, top, w, h, base, outX } = box;
-    const mid = x + w / 2;
-    const ledY = top + h * 0.42;
-    const glass = { x: x + 2.2, y: top + 3, w: w - 5.6, h: h - 9 };
-    const post = { x: mid + 2.2, w: 4.4 };
+    const d = 5; // depth of the side faces
+    const up = 2.4; // how much they climb going back
+    const r = 3.5;
+    const post = { x: x + w / 2 - 3.2, w: 6.4, top: top + h - 1 };
+    const pd = 2.6;
+    const glass = { x: x + 2.4, y: top + 3, w: w - 4.8, h: h - 9.5 };
+    const ledY = glass.y + glass.h * 0.7;
+    const grad = (linear, stops) => ({ linear, stops });
     return [
-      // Its shadow on the floor.
+      // Shadow on the floor, thrown back and to the right.
       {
-        d: rounded(mid - 9, base - 2.2, 18, 4.4, 2.2),
-        fill: { radial: [mid + 1, base, 9], stops: [[0, "rgba(0,0,0,.75)"], [1, "rgba(0,0,0,0)"]] },
+        d: `M${x - 6} ${base} Q${x + w / 2} ${base - 4.5} ${x + w + 16} ${base - 2.5} Q${x + w / 2 + 6} ${base + 3.5} ${x - 6} ${base} Z`,
+        fill: "rgba(0,0,0,.6)",
+        blur: 2.2,
       },
-      // The post it stands on, and its foot.
+      // Base plate: top face, front edge, side.
       {
-        d: `M${post.x} ${top + h - 2} H${post.x + post.w} V${base} H${post.x} Z`,
-        fill: { linear: [post.x, 0, post.x + post.w, 0], stops: [[0, "#d8dce1"], [0.5, "#9fa5ad"], [1, "#5f656d"]] },
-      },
-      {
-        d: rounded(post.x - 2.2, base - 1.6, post.w + 4.4, 2.4, 1),
-        fill: { linear: [post.x - 2.2, 0, post.x + post.w + 2.2, 0], stops: [[0, "#b7bcc3"], [1, "#4c5259"]] },
-      },
-      // The body: white, rounded, lit from the left; its right side darker.
-      {
-        d: rounded(x, top, w, h, 5),
-        fill: { linear: [x, 0, x + w, 0], stops: [[0, "#ffffff"], [0.35, "#eef0f3"], [0.8, "#c6cbd2"], [1, "#9ea4ac"]] },
-      },
-      { d: `M${x + w - 0.6} ${top + 5} V${top + h - 5}`, stroke: "rgba(0,0,0,.25)", width: 0.8 },
-      // The dark glass front, with a reflection.
-      {
-        d: rounded(glass.x, glass.y, glass.w, glass.h, 3),
-        fill: { linear: [0, glass.y, 0, glass.y + glass.h], stops: [[0, "#343a42"], [1, "#0f1216"]] },
+        d: `M${post.x - 5} ${base - 2.4} L${post.x + post.w + 5} ${base - 2.4} L${post.x + post.w + 5 + pd} ${base - 2.4 - up / 2} L${post.x - 5 + pd} ${base - 2.4 - up / 2} Z`,
+        fill: "#c9ced4",
       },
       {
-        d: `M${glass.x + 1} ${glass.y + 1} H${glass.x + glass.w * 0.65} L${glass.x + 1} ${glass.y + glass.h * 0.55} Z`,
-        fill: "rgba(255,255,255,.13)",
+        d: `M${post.x - 5} ${base - 2.4} H${post.x + post.w + 5} V${base} H${post.x - 5} Z`,
+        fill: grad([post.x - 5, 0, post.x + post.w + 5, 0], [[0, "#aeb3ba"], [1, "#6a7078"]]),
       },
-      // The status light.
       {
-        d: `M${mid - 3.2} ${ledY} H${mid + 1.8}`,
+        d: `M${post.x + post.w + 5} ${base - 2.4} L${post.x + post.w + 5 + pd} ${base - 2.4 - up / 2} V${base - up / 2} L${post.x + post.w + 5} ${base} Z`,
+        fill: "#555b63",
+      },
+      // The post: brushed metal in front, darker side.
+      {
+        d: `M${post.x} ${post.top} H${post.x + post.w} V${base - 2.4} H${post.x} Z`,
+        fill: grad(
+          [post.x, 0, post.x + post.w, 0],
+          [
+            [0, "#9da3ab"],
+            [0.25, "#f3f5f7"],
+            [0.55, "#c4c9cf"],
+            [1, "#8a9098"],
+          ],
+        ),
+      },
+      {
+        d: `M${post.x + post.w} ${post.top} L${post.x + post.w + pd} ${post.top - up / 2} V${base - 2.4 - up / 2} L${post.x + post.w} ${base - 2.4} Z`,
+        fill: grad([0, post.top, 0, base], [[0, "#6b7179"], [1, "#4b5057"]]),
+      },
+      // The connector's holster on the side of the post (empty: in the car).
+      {
+        d: `M${post.x + post.w + 0.6} ${post.top + 12} l3.2 -1.4 v7 l-3.2 1.4 Z`,
+        fill: "#2a2d33",
+      },
+      { d: `M${post.x + post.w + 1.6} ${post.top + 13.2} v5`, stroke: "rgba(255,255,255,.25)", width: 0.5 },
+      // The box: side face in shade, top face catching the light.
+      {
+        d: `M${x + w} ${top + r} L${x + w + d} ${top + r - up} V${top + h - r - up} Q${x + w + d} ${top + h - up} ${x + w + d - r * 0.6} ${top + h - up + 0.4} L${x + w - r} ${top + h} Q${x + w} ${top + h} ${x + w} ${top + h - r} Z`,
+        fill: grad([0, top, 0, top + h], [[0, "#a7adb5"], [1, "#6f757d"]]),
+      },
+      {
+        d: `M${x + r} ${top} H${x + w - r} Q${x + w} ${top} ${x + w + 0.6} ${top + 0.6} L${x + w + d} ${top + r - up} Q${x + w + d - 0.6} ${top - up} ${x + w + d - r} ${top - up} H${x + r + d} Q${x + d} ${top - up} ${x + r} ${top} Z`,
+        fill: "#f7f9fb",
+      },
+      // Front: white, lit from the left, a little darker towards the bottom.
+      {
+        d: rounded(x, top, w, h, r),
+        fill: grad([x, 0, x + w, 0], [[0, "#ffffff"], [0.45, "#eef1f4"], [1, "#c9ced5"]]),
+      },
+      {
+        d: rounded(x, top, w, h, r),
+        fill: grad([0, top, 0, top + h], [[0.6, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,.12)"]]),
+      },
+      { d: `M${x + 1.1} ${top + r} V${top + h - r}`, stroke: "rgba(255,255,255,.9)", width: 0.7 },
+      // Dark glass front with a reflection, the lightning sign and the light.
+      {
+        d: rounded(glass.x, glass.y, glass.w, glass.h, 2.2),
+        fill: grad([0, glass.y, 0, glass.y + glass.h], [[0, "#3a4049"], [1, "#0c0f13"]]),
+      },
+      {
+        d: `M${glass.x + 0.8} ${glass.y + 0.8} H${glass.x + glass.w * 0.55} L${glass.x + 0.8} ${glass.y + glass.h * 0.5} Z`,
+        fill: "rgba(255,255,255,.12)",
+      },
+      {
+        d: `M${x + w / 2 + 0.8} ${glass.y + 3} l-2.6 4.2 h2 l-1 3.4 l2.8 -4.4 h-2 Z`,
+        fill: "rgba(225,230,236,.85)",
+      },
+      {
+        d: `M${glass.x + 2.5} ${ledY} H${glass.x + glass.w - 2.5}`,
         stroke: charging ? "#7dffb0" : "#3fae6a",
-        width: 1.3,
+        width: 1.2,
         glow: charging ? "#2fc26a" : "rgba(63,174,106,.6)",
       },
-      // The base, and the gland the cable comes out of.
+      // Bottom of the box and the gland the cable comes out of.
       {
-        d: rounded(x + 1.5, top + h - 4.5, w - 3, 4.5, 1.5),
-        fill: { linear: [0, top + h - 4.5, 0, top + h], stops: [[0, "#4a4f57"], [1, "#24272c"]] },
+        d: rounded(x + 1.4, top + h - 4.6, w - 2.8, 4.6, 1.6),
+        fill: grad([0, top + h - 4.6, 0, top + h], [[0, "#4a4f57"], [1, "#22252a"]]),
       },
-      { d: rounded(outX - 2, top + h - 0.5, 4, 4, 1), fill: "#1d2024" },
+      { d: rounded(outX - 1.8, top + h - 0.6, 3.6, 4, 1.2), fill: "#1a1c20" },
     ];
   }
   function wallboxSvg(box, charging) {
