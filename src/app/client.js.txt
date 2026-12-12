@@ -2508,10 +2508,13 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     openBorne();
   }
 
-  // A charger's sheet: what Tesla says (stalls free), what OpenStreetMap
-  // knows of the station, toilets, coffee and food within 300 m, photos of
-  // the place from Wikimedia Commons (/app/borne).
-  const borne = { site: null, seq: 0 };
+  // A charger's sheet, opened as soon as a charger is touched: photos of the
+  // place first (street level, then from the sky), then whether there are
+  // toilets, coffee and something to eat, then all that is known of the
+  // station. Tesla gives the stalls free; /app/borne the rest.
+  const borne = { site: null, seq: 0, urls: [] };
+  const PIN_SVG =
+    '<svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path d="M13 31s11-10.2 11-18A11 11 0 0 0 2 13c0 7.8 11 18 11 18z" fill="#e8262a" stroke="#fff" stroke-width="1.6"/><path d="M14.5 6 8.5 14.5h4l-1 6.5 6-8.5h-4z" fill="#fff"/></svg>';
   $("site-info").addEventListener("click", () => openBorne());
   $("borne-x").addEventListener("click", () => $("borne-sheet").classList.remove("open"));
   $("borne-sheet").addEventListener("click", (event) => {
@@ -2520,6 +2523,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   $("borne-go").addEventListener("click", () => {
     $("borne-sheet").classList.remove("open");
     $("site-go").click();
+  });
+  $("borne-photos").addEventListener("scroll", () => {
+    const box = $("borne-photos");
+    const n = Math.round(box.scrollLeft / Math.max(1, box.clientWidth));
+    $("borne-dots").querySelectorAll("i").forEach((dot, i) => dot.classList.toggle("on", i === n));
   });
   async function borneRequest(body) {
     const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
@@ -2535,7 +2543,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
     }
     if (!response.ok) throw new Error("Les informations autour de la borne n'ont pas pu être chargées.");
-    return response.json();
+    return response;
   }
   /** OpenStreetMap opening hours, in French ("Mo-Sa 07:00-19:00" → "lun-sam 07h00-19h00"). */
   function hoursFr(hours) {
@@ -2549,114 +2557,255 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       .replace(/(\d{2}):(\d{2})/g, "$1h$2")
       .replace(/;\s*/g, " ; ");
   }
-  const meters = (m) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`);
-  function borneFacts(site, station) {
+  /** Whether a place is open now from its OpenStreetMap hours: true, false, or null when unsure. */
+  function openNow(hours, now = new Date()) {
+    if (!hours) return null;
+    const text = hours.trim();
+    if (text === "24/7" || text.startsWith("24 h")) return true;
+    const order = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+    const today = order[now.getDay()];
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    let answer = null;
+    for (const raw of text.split(";")) {
+      const rule = raw.trim();
+      if (!rule) continue;
+      const match = /^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?)+)?\s*(.*)$/.exec(rule);
+      if (!match) return null;
+      const [, dayPart, timePart] = match;
+      let applies = !dayPart;
+      for (const span of (dayPart || "").split(",").filter(Boolean)) {
+        const [a, b = a] = span.split("-");
+        const from = order.indexOf(a);
+        const to = order.indexOf(b);
+        const day = order.indexOf(today);
+        if (from <= to ? day >= from && day <= to : day >= from || day <= to) applies = true;
+      }
+      if (!applies) continue;
+      if (/^(off|closed)$/.test(timePart)) {
+        answer = false;
+        continue;
+      }
+      const spans = timePart.split(",");
+      let open = false;
+      for (const span of spans) {
+        const t = /^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/.exec(span.trim());
+        if (!t) return null;
+        const start = Number(t[1]) * 60 + Number(t[2]);
+        let end = Number(t[3]) * 60 + Number(t[4]);
+        if (end <= start) end += 24 * 60;
+        if ((minutes >= start && minutes < end) || (minutes + 24 * 60 >= start && minutes + 24 * 60 < end)) open = true;
+      }
+      answer = open;
+    }
+    return answer;
+  }
+  const meters = (m) =>
+    m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`;
+  const walk = (m) => `${Math.max(1, Math.round(m / 75))} min à pied`;
+  const monthYear = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+
+  // Photos: the street-level ones come through /app/borne (their hosts
+  // vary), the view from the sky is IGN's aerial photo around the charger.
+  function borneSlides(slides) {
+    const box = $("borne-photos");
+    box.replaceChildren(...slides);
+    box.scrollLeft = 0;
+    const dots = $("borne-dots");
+    dots.replaceChildren(...slides.map((_, i) => el("i", i === 0 ? "on" : "")));
+    dots.hidden = slides.length < 2;
+  }
+  function slide(tag, credit, page) {
+    const fig = el("figure", "borne-slide");
+    if (tag) fig.append(el("span", "borne-tag", tag));
+    if (credit) {
+      const cap = el("figcaption", "");
+      if (page) {
+        const link = el("a", "", credit);
+        link.href = page;
+        link.target = "_blank";
+        link.rel = "noopener";
+        cap.append(link);
+      } else cap.textContent = credit;
+      fig.append(cap);
+    }
+    return fig;
+  }
+  function skySlide(lat, lon) {
+    const fig = slide("Vue du ciel", "Photo aérienne © IGN", "https://geoservices.ign.fr/");
+    const tiles = el("div", "borne-tiles");
+    fig.prepend(tiles);
+    const pin = el("div", "borne-pin");
+    pin.innerHTML = PIN_SVG;
+    fig.append(pin);
+    // Laid out once the sheet is open and its width known.
+    requestAnimationFrame(() => {
+      const w = fig.clientWidth || 390;
+      const h = fig.clientHeight || 250;
+      const z = 18;
+      const n = 256 * 2 ** z;
+      const px = ((lon + 180) / 360) * n;
+      const s = Math.sin((lat * Math.PI) / 180);
+      const py = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+      const left = px - w / 2;
+      const top = py - h / 2;
+      for (let tx = Math.floor(left / 256); tx * 256 < left + w; tx++) {
+        for (let ty = Math.floor(top / 256); ty * 256 < top + h; ty++) {
+          const img = document.createElement("img");
+          img.alt = "";
+          img.src = `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX=${z}&TILECOL=${tx}&TILEROW=${ty}&FORMAT=image/jpeg`;
+          img.style.left = `${Math.round(tx * 256 - left)}px`;
+          img.style.top = `${Math.round(ty * 256 - top)}px`;
+          tiles.append(img);
+        }
+      }
+    });
+    return fig;
+  }
+  function photoSlide(photo, index, lat, lon, seq) {
+    const when = photo.date ? monthYear.format(new Date(`${photo.date}T12:00:00`)) : "";
+    const tag = photo.source === "Panoramax" ? `Vue de la rue${when ? ` · ${when}` : ""}` : `Photo${when ? ` · ${when}` : ""}`;
+    const fig = slide(tag, `© ${photo.author}${photo.licence ? ` · ${photo.licence}` : ""} · ${photo.source}`, photo.page);
+    const wait = el("div", "borne-wait", "Photo en cours de chargement…");
+    fig.prepend(wait);
+    borneRequest({ lat, lng: lon, photo: index })
+      .then((response) => response.blob())
+      .then((blob) => {
+        if (seq !== borne.seq) return;
+        const url = URL.createObjectURL(blob);
+        borne.urls.push(url);
+        const img = document.createElement("img");
+        img.alt = "Photo du lieu";
+        img.addEventListener("load", () => {
+          if (photo.pano) {
+            // A 360° panorama: show about 110° of it, turned to the charger.
+            const w = fig.clientWidth || 390;
+            const h = fig.clientHeight || 250;
+            const iw = (w * 360) / 110;
+            const ih = iw / 2;
+            img.className = "pano";
+            img.style.width = `${iw}px`;
+            img.style.height = `${ih}px`;
+            img.style.left = `${Math.round(Math.min(0, Math.max(w - iw, w / 2 - photo.x * iw)))}px`;
+            img.style.top = `${Math.round((h - ih) / 2)}px`;
+          }
+          wait.remove();
+        });
+        img.src = url;
+        fig.prepend(img);
+      })
+      .catch(() => fig.remove());
+    return fig;
+  }
+
+  function borneFacts(site, info) {
+    const station = info?.station;
     const facts = [];
-    const add = (label, value) => {
-      if (value) facts.push([label, value]);
+    const add = (label, value, wide = false) => {
+      if (value) facts.push([label, value, wide]);
     };
     if (num(site.available_stalls) && num(site.total_stalls)) add("Libres maintenant", `${site.available_stalls} sur ${site.total_stalls}`);
     else if (num(site.total_stalls)) add("Bornes", String(site.total_stalls));
     else if (station?.stalls) add("Bornes", String(station.stalls));
     if (station?.powerKw) add("Puissance", `${station.powerKw.toLocaleString("fr-FR")} kW max`);
+    if (num(site.distance_miles)) add("Distance", km(site.distance_miles));
     add("Horaires", station?.hours?.includes("24 h") ? station.hours : hoursFr(station?.hours));
     add("Exploitant", station?.operator);
+    add("Réseau", station?.network);
+    add("Tarif", station?.fee);
     add("Paiement", station?.payment);
-    add("Distance", num(site.distance_miles) ? km(site.distance_miles) : "");
+    add("Stationnement", station?.parking);
+    if (station?.covered !== null && station?.covered !== undefined) add("Abri", station.covered ? "Bornes couvertes" : "En plein air");
+    add("Adresse", info?.address, true);
     const box = $("borne-facts");
     box.replaceChildren();
-    for (const [label, value] of facts) {
-      const cell = document.createElement("div");
-      const b = document.createElement("b");
-      b.textContent = label;
-      cell.append(b, document.createTextNode(value));
+    for (const [label, value, wide] of facts) {
+      const cell = el("div", wide ? "wide" : "");
+      cell.append(el("b", "", label), document.createTextNode(value));
       box.append(cell);
     }
   }
-  function borneSection(title, places, none) {
-    const sec = document.createElement("div");
-    sec.className = "borne-sec";
-    const h = document.createElement("h4");
-    const tag = document.createElement("span");
-    tag.className = places.length ? "borne-yes" : "borne-no";
-    tag.textContent = places.length ? "Oui" : "Rien de connu";
-    h.append(document.createTextNode(title), tag);
-    sec.append(h);
+  const NEEDS = [
+    ["toilets", "🚻", "Toilettes", "Aucunes toilettes recensées à moins de 300 m."],
+    ["coffee", "☕", "Café", "Pas de café ni de boulangerie recensés à moins de 300 m."],
+    ["food", "🥐", "Grignoter, boire", "Pas de restaurant ni de commerce recensés à moins de 300 m."],
+  ];
+  function borneChips(info) {
+    const box = $("borne-chips");
+    box.replaceChildren();
+    for (const [key, icon, title] of NEEDS) {
+      const places = info ? info[key] || [] : null;
+      const chip = el("div", "borne-chip");
+      chip.append(el("b", "", icon));
+      if (!places) {
+        chip.append(el("strong", "", "…"), document.createTextNode(title));
+      } else if (!places.length) {
+        chip.append(el("strong", "", "Non"), document.createTextNode(title));
+      } else {
+        const open = places.find((place) => openNow(place.hours) !== false);
+        chip.classList.add(open ? "yes" : "shut");
+        chip.append(el("strong", "", open ? `Oui · ${meters(open.meters)}` : "Fermé"), document.createTextNode(title));
+      }
+      box.append(chip);
+    }
+  }
+  function borneSection(icon, title, places, none) {
+    const sec = el("div", "borne-sec");
+    sec.append(el("h4", "", `${icon} ${title}`));
     if (!places.length) {
-      const p = document.createElement("p");
-      p.className = "borne-sub";
-      p.textContent = none;
-      sec.append(p);
+      sec.append(el("p", "borne-sub", none));
       return sec;
     }
     const ul = document.createElement("ul");
     for (const place of places) {
       const li = document.createElement("li");
-      const what = document.createElement("div");
-      what.textContent = place.name;
-      const more = document.createElement("small");
-      more.textContent = [place.name === place.kind ? "" : place.kind, hoursFr(place.hours)].filter(Boolean).join(" · ");
-      if (more.textContent) what.append(more);
-      const far = document.createElement("span");
-      far.textContent = meters(place.meters);
+      const what = el("div", "", place.name);
+      const more = [place.name === place.kind ? "" : place.kind, hoursFr(place.hours)].filter(Boolean).join(" · ");
+      if (more) what.append(el("small", "", more));
+      const open = openNow(place.hours);
+      if (open !== null) what.append(el("span", `borne-open ${open ? "y" : "n"}`, open ? "Ouvert" : "Fermé"));
+      const far = el("div", "borne-far", meters(place.meters));
+      far.append(el("small", "", walk(place.meters)));
       li.append(what, far);
       ul.append(li);
     }
     sec.append(ul);
     return sec;
   }
-  function bornePhotos(photos) {
-    const box = $("borne-photos");
-    box.replaceChildren();
-    box.hidden = !photos.length;
-    for (const photo of photos) {
-      const fig = document.createElement("figure");
-      const img = document.createElement("img");
-      img.src = photo.thumb;
-      img.alt = "Photo du lieu";
-      img.loading = "lazy";
-      img.referrerPolicy = "no-referrer";
-      img.addEventListener("error", () => fig.remove());
-      const cap = document.createElement("figcaption");
-      const link = document.createElement("a");
-      link.href = photo.page;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.textContent = `© ${photo.author}${photo.licence ? ` · ${photo.licence}` : ""}`;
-      cap.append(link);
-      fig.append(img, cap);
-      box.append(fig);
-    }
-  }
   async function openBorne() {
     if (!borne.site) return;
     const { site, lat, lon } = borne.site;
     const seq = ++borne.seq;
+    for (const url of borne.urls.splice(0)) URL.revokeObjectURL(url);
     $("borne-name").textContent = site.name || site.kind || "Borne";
     $("borne-sub").textContent = [site.kind, site.site_closed ? "fermé en ce moment" : ""].filter(Boolean).join(" · ");
     $("borne-street").href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`;
-    bornePhotos([]);
-    borneFacts(site, null);
-    const around = $("borne-around");
-    around.replaceChildren();
-    const wait = document.createElement("p");
-    wait.className = "borne-sub";
-    wait.textContent = "Recherche de ce qu'il y a autour…";
-    around.append(wait);
     $("borne-sheet").classList.add("open");
+    $("borne-sheet").querySelector(".borne-box").scrollTop = 0;
+    borneSlides([skySlide(lat, lon)]);
+    borneFacts(site, null);
+    borneChips(null);
+    const around = $("borne-around");
+    around.replaceChildren(el("p", "borne-sub", "Recherche de ce qu'il y a autour…"));
     try {
-      const info = await borneRequest({ lat, lng: lon });
+      const info = await (await borneRequest({ lat, lng: lon })).json();
       if (seq !== borne.seq) return;
-      borneFacts(site, info.station);
-      bornePhotos(info.photos || []);
-      around.replaceChildren(
-        borneSection("Toilettes", info.toilets || [], "Aucunes toilettes recensées à moins de 300 m."),
-        borneSection("Café", info.coffee || [], "Pas de café ni de boulangerie recensés à moins de 300 m."),
-        borneSection("Grignoter, boire", info.food || [], "Pas de restaurant ni de commerce recensés à moins de 300 m."),
-      );
+      const photos = info.photos || [];
+      const street = photos.map((photo, i) => [photo, i]).filter(([photo]) => photo.source === "Panoramax");
+      const other = photos.map((photo, i) => [photo, i]).filter(([photo]) => photo.source !== "Panoramax");
+      borneSlides([
+        ...street.map(([photo, i]) => photoSlide(photo, i, lat, lon, seq)),
+        skySlide(lat, lon),
+        ...other.map(([photo, i]) => photoSlide(photo, i, lat, lon, seq)),
+      ]);
+      $("borne-sub").textContent = [site.kind, info.address, site.site_closed ? "fermé en ce moment" : ""]
+        .filter(Boolean)
+        .join(" · ");
+      borneFacts(site, info);
+      borneChips(info);
+      around.replaceChildren(...NEEDS.map(([key, icon, title, none]) => borneSection(icon, title, info[key] || [], none)));
     } catch (error) {
       if (seq !== borne.seq) return;
-      wait.textContent = error.message;
+      around.replaceChildren(el("p", "borne-sub", error.message));
     }
   }
   // The Recharge tab's own little map: the car (blue) and the chargers found,

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { handleAppBorne, kindOf } from "../src/app/borne";
+import { bearing, handleAppBorne, kindOf, readPanoramax } from "../src/app/borne";
 
 const AT = { lat: 44.79, lng: -0.55 };
 const ELEMENTS = [
@@ -15,6 +15,9 @@ const ELEMENTS = [
       capacity: "28",
       "socket:tesla_supercharger:output": "250 kW",
       opening_hours: "24/7",
+      "parking:fee": "no",
+      "addr:street": "Avenue de Bordeaux",
+      "addr:city": "Bègles",
     },
   },
   { type: "node", lat: 44.7905, lon: -0.5505, tags: { amenity: "toilets" } },
@@ -36,6 +39,22 @@ describe("a charger's sheet", () => {
     for (const key of listed.keys) await env.OAUTH_KV.delete(key.name);
   });
 
+  it("turns street photos towards the charger", () => {
+    expect(Math.round(bearing({ lat: 44, lng: 0 }, { lat: 44.01, lng: 0 }))).toBe(0);
+    expect(Math.round(bearing({ lat: 44, lng: 0 }, { lat: 44, lng: 0.01 }))).toBe(90);
+    const feature = (azimuth: number, fov: number) => ({
+      geometry: { coordinates: [0, 44] as [number, number] },
+      assets: { sd: { href: "https://p.example/sd.jpg" } },
+      properties: { "view:azimuth": azimuth, "pers:interior_orientation": { field_of_view: fov } },
+    });
+    const east = { lat: 44, lng: 0.0005 };
+    // A panorama facing north: the charger (east) is three quarters across.
+    expect(readPanoramax([feature(0, 360)], east)[0]?.x).toBeCloseTo(0.75, 2);
+    // A flat photo facing west shows nothing of a charger to the east.
+    expect(readPanoramax([feature(270, 90)], east)).toEqual([]);
+    expect(readPanoramax([feature(80, 90)], east)).toHaveLength(1);
+  });
+
   it("names what is around", () => {
     expect(kindOf({ amenity: "toilets", access: "customers" })?.kind).toBe("Toilettes (clients)");
     expect(kindOf({ amenity: "vending_machine", vending: "coffee" })?.list).toBe("coffee");
@@ -48,6 +67,27 @@ describe("a charger's sheet", () => {
       calls += 1;
       const url = new URL(String(input));
       if (url.hostname === "overpass-api.de") return Response.json({ elements: ELEMENTS });
+      if (url.hostname === "nominatim.openstreetmap.org")
+        return Response.json({ address: { road: "Rue X", postcode: "33130", town: "Bègles" } });
+      if (url.hostname === "api.panoramax.xyz")
+        return Response.json({
+          features: [
+            {
+              geometry: { coordinates: [-0.55, 44.7897] },
+              assets: { sd: { href: "https://panoramax.openstreetmap.fr/derivates/a/sd.jpg" } },
+              providers: [{ name: "cquest" }],
+              links: [{ rel: "via", href: "https://panoramax.openstreetmap.fr" }],
+              properties: {
+                license: "CC-BY-SA-4.0",
+                datetime: "2026-04-21T09:58:13Z",
+                "view:azimuth": 0,
+                "pers:interior_orientation": { field_of_view: 360 },
+              },
+            },
+          ],
+        });
+      if (url.hostname === "panoramax.openstreetmap.fr")
+        return new Response(new Uint8Array([255, 216, 255]), { headers: { "Content-Type": "image/jpeg" } });
       return Response.json({
         query: {
           pages: {
@@ -78,24 +118,52 @@ describe("a charger's sheet", () => {
     expect(borne.station).toEqual({
       name: "Superchargeur Bègles",
       operator: "Tesla",
+      network: null,
       powerKw: 250,
       stalls: 28,
       hours: "24 h/24, 7 j/7",
       payment: null,
+      fee: null,
+      parking: "Gratuit",
+      covered: null,
+      address: "Avenue de Bordeaux, Bègles",
     });
+    expect(borne.address).toBe("Avenue de Bordeaux, Bègles");
     expect((borne.toilets as { kind: string }[]).map((p) => p.kind)).toEqual(["Toilettes", "Toilettes sur place"]);
     expect((borne.coffee as { name: string }[]).map((p) => p.name)).toEqual(["Le Comptoir", "Fournil"]);
     expect((borne.food as { name: string }[]).map((p) => p.name)).toEqual(["Total", "McDonald's"]);
-    expect(borne.photos).toEqual([
+    const photos = borne.photos as { source: string; pano: boolean; x: number }[];
+    expect(photos[0]).toMatchObject({ source: "Panoramax", pano: true, author: "cquest", date: "2026-04-21" });
+    // Taken 33 m south of the charger, facing north: the charger is mid-image.
+    expect(photos[0]?.x).toBeCloseTo(0.5, 1);
+    expect(photos.slice(1)).toEqual([
       {
-        thumb: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/B.jpg/640px-B.jpg",
+        src: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/B.jpg/640px-B.jpg",
         page: "https://commons.wikimedia.org/wiki/File:B.jpg",
         author: "Jean",
         licence: "CC BY-SA 4.0",
+        source: "Wikimedia Commons",
+        date: null,
+        pano: false,
+        x: 0.5,
+        meters: null,
       },
     ]);
     await ask();
-    expect(calls).toBe(2);
+    expect(calls).toBe(4);
+    const photo = await handleAppBorne(
+      new Request("https://tesla-mcp.example/app/borne", { method: "POST", body: JSON.stringify({ ...AT, photo: 0 }) }),
+      env,
+      fetcher,
+    );
+    expect(photo.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(new Uint8Array(await photo.arrayBuffer())).toEqual(new Uint8Array([255, 216, 255]));
+    const none = await handleAppBorne(
+      new Request("https://tesla-mcp.example/app/borne", { method: "POST", body: JSON.stringify({ ...AT, photo: 9 }) }),
+      env,
+      fetcher,
+    );
+    expect(none.status).toBe(404);
     const bad = await handleAppBorne(
       new Request("https://tesla-mcp.example/app/borne", { method: "POST", body: '{"lat":"x"}' }),
       env,
