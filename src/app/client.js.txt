@@ -245,11 +245,6 @@
     }
 
     // Menu lines, like the car's app: the live state under each title.
-    $("m-climate").textContent = k.is_climate_on
-      ? `En marche · ${deg(k.driver_temp_setting)}`
-      : num(k.inside_temp)
-        ? `Intérieur ${deg(k.inside_temp)}`
-        : "Arrêtée";
     let chargeText = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
     if (charging && num(c.charger_power)) chargeText += ` · ${c.charger_power} kW`;
     $("m-charge").textContent = num(c.battery_level) ? `${c.battery_level} % · ${chargeText}` : chargeText;
@@ -362,9 +357,6 @@
     $("now-title").textContent = m.now_playing_title || "—";
     $("now-src").textContent =
       [m.now_playing_station, m.now_playing_artist].filter(Boolean).join(" · ") || "Rien en lecture";
-    $("m-media").textContent =
-      [m.now_playing_title, m.now_playing_station || m.now_playing_artist].filter(Boolean).join(" · ") ||
-      "Rien en lecture";
     if (num(m.audio_volume) && notFocused("vol-in")) {
       const vol = Math.min(10, Math.round(m.audio_volume * 2) / 2);
       $("vol-in").value = String(vol);
@@ -373,8 +365,10 @@
 
     // Contrôles
     setLabel("trunk", v.rt ? "Fermer" : "Ouvrir");
+    setLabel("trunk2", v.rt ? "Fermer le haillon" : "Ouvrir le haillon");
     const windowsOpen = [v.fd_window, v.fp_window, v.rd_window, v.rp_window].some((w) => num(w) && w > 0);
     setLabel("vent", windowsOpen ? "Fermer" : "Aérer");
+    setLabel("vent2", windowsOpen ? "Fermer les vitres" : "Entrouvrir les vitres");
     const shut = [
       v.locked === true ? "Verrouillée" : v.locked === false ? "Déverrouillée" : "",
       v.ft ? "frunk ouvert" : "",
@@ -384,7 +378,7 @@
     ].filter(Boolean);
     $("ctl-desc").textContent = shut.join(" · ");
     fitControls();
-    $("m-controls").textContent = shut.join(" · ") || "Ouvrants, verrou, klaxon";
+    $("m-controls").textContent = shut.join(" · ") || "Ouvrants, climat, média";
     $("m-controls").classList.toggle("warn", v.locked === false || Boolean(v.ft || v.rt) || windowsOpen);
 
     renderLocation(g);
@@ -2294,26 +2288,31 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     // A sideways swipe never moves the page: only vertical scrolling is let
     // through, except on the map and the sliders, which need sideways moves.
     // On a menu page, a swipe from left to right follows the finger and goes
-    // back to the previous screen, like the iPhone's own back gesture.
+    // back to the previous screen, like the iPhone's own back gesture. On the
+    // home page the same swipe opens « Au quotidien », the everyday commands,
+    // and from there a swipe from right to left comes back home.
     let touchStart = null;
     let swipe = null;
-    const swipeView = () => {
+    const swipeView = (dir) => {
       const view = document.querySelector(".view.show");
-      return view && view.id !== "v-home" && !$("lockscreen").classList.contains("open") ? view : null;
+      if (!view || $("lockscreen").classList.contains("open")) return null;
+      if (view.id === "v-home") return dir > 0 ? { view, dir, go: () => openPage("daily") } : null;
+      if (view.id === "v-daily") return dir < 0 ? { view, dir, go: () => $("back").click() } : null;
+      return dir > 0 ? { view, dir, go: () => $("back").click() } : null;
     };
-    const endSwipe = (back) => {
+    const endSwipe = (done) => {
       if (!swipe) return;
-      const { view } = swipe;
+      const { view, dir, go } = swipe;
       swipe = null;
       view.style.transition = "transform .18s ease-out, opacity .18s ease-out";
-      view.style.transform = back ? "translateX(100%)" : "";
-      view.style.opacity = back ? "0" : "";
+      view.style.transform = done ? `translateX(${dir * 100}%)` : "";
+      view.style.opacity = done ? "0" : "";
       setTimeout(() => {
         view.style.transition = "";
         view.style.transform = "";
         view.style.opacity = "";
-        if (back) $("back").click();
-      }, back ? 170 : 190);
+        if (done) go();
+      }, done ? 170 : 190);
     };
     document.addEventListener(
       "touchstart",
@@ -2339,14 +2338,14 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         const dy = t.clientY - touchStart.y;
         if (!swipe && Math.abs(dx) <= Math.abs(dy)) return;
         event.preventDefault();
-        if (!swipe && dx > 8) {
-          const view = swipeView();
-          if (view) swipe = { view, dx: 0 };
+        if (!swipe && Math.abs(dx) > 8) {
+          const found = swipeView(Math.sign(dx));
+          if (found) swipe = { ...found, dx: 0 };
         }
         if (swipe) {
-          swipe.dx = Math.max(0, dx);
+          swipe.dx = Math.max(0, dx * swipe.dir);
           swipe.view.style.transition = "none";
-          swipe.view.style.transform = `translateX(${swipe.dx}px)`;
+          swipe.view.style.transform = `translateX(${swipe.dx * swipe.dir}px)`;
           swipe.view.style.opacity = String(Math.max(0.35, 1 - swipe.dx / window.innerWidth));
         }
       },
@@ -3027,10 +3026,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     };
   }
   /** One charger on the big map, with its card. */
-  /** From the Recharge page, the big map is on Localisation › Recharge. */
+  /** From Recharge › Bornes, the chargers are shown on the big map (Trajets). */
   function toBigMap() {
     if ($("v-location").classList.contains("show")) return;
-    document.querySelector('[data-loctab="charge"]').click();
     openPage("location");
   }
   function focusSite(site) {
@@ -3307,7 +3305,6 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       $("loc-route").hidden = tab.dataset.loctab !== "route";
       $("loc-agenda").hidden = tab.dataset.loctab !== "agenda";
       $("loc-recent").hidden = tab.dataset.loctab !== "recent";
-      $("loc-charge").hidden = tab.dataset.loctab !== "charge";
       $("loc-carnet").hidden = tab.dataset.loctab !== "carnet";
       if (tab.dataset.loctab === "carnet") loadCarnet();
       // The list just chosen is under the screen's edge: show half of it.
@@ -3483,12 +3480,6 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const text = next ? `${DAY_LONG[next.getDay()]} ${hm(next)}` : "";
     $("c-next").textContent = next ? `La recharge commencera à ${hm(next)} le ${DAY_LONG[next.getDay()]}` : "";
     $("sch-next").textContent = text ? `Prochain planning : ${text}` : "Aucune recharge programmée";
-    const count = sched.charge.filter((item) => item.enabled).length + sched.pre.filter((item) => item.enabled).length;
-    $("m-schedule").textContent = text
-      ? `Recharge ${text}`
-      : count
-        ? `${count} programmation${count > 1 ? "s" : ""} active${count > 1 ? "s" : ""}`
-        : "Recharge et pré-conditionnement";
   }
 
   async function saveSchedule(kind, item) {
@@ -5929,12 +5920,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ];
       showSites(sites, true);
       const placed = sites.filter((s) => s.location && num(s.location.lat) && num(s.location.long));
-      // Shown twice: Localisation › Recharge and the Recharge page.
-      for (const [mapId, listId] of [
-        ["charge-map", "chargers"],
-        ["charge-map-home", "chargers-home"],
-      ])
-        chargerList(placed, mapId, listId);
+      // Recharge › Bornes; the big map shows them too.
+      chargerList(placed, "charge-map-home", "chargers-home");
       return null;
     },
     async navTo(button) {
@@ -6523,16 +6510,59 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   // swipe back both return home.
   const PAGE_TITLES = {
     home: "Statut",
-    controls: "Contrôles",
-    location: "Localisation",
-    schedule: "Planifier",
-    climate: "Climatisation",
+    daily: "Au quotidien",
+    controls: "Commandes",
+    climate: "Commandes",
+    media: "Commandes",
+    location: "Trajets",
     charge: "Recharge",
-    media: "Média",
+    bornes: "Recharge",
+    suivi: "Recharge",
     security: "Sécurité",
     vehicle: "Véhicule",
     settings: "Réglages",
+    notifs: "Réglages",
+    raccourcis: "Réglages",
   };
+  // Pages that share a menu entry, reached by the tabs under the title.
+  const PAGE_GROUPS = [
+    [
+      ["controls", "Ouvrants"],
+      ["climate", "Climat"],
+      ["media", "Média"],
+    ],
+    [
+      ["charge", "Maintenant"],
+      ["bornes", "Bornes"],
+      ["suivi", "Suivi"],
+    ],
+    [
+      ["settings", "Appli"],
+      ["notifs", "Notifications"],
+      ["raccourcis", "Widget et Siri"],
+    ],
+  ];
+  // Names of pages before the menu was reorganised.
+  const PAGE_ALIASES = { schedule: "charge" };
+  function groupTabs(page) {
+    const group = PAGE_GROUPS.find((tabs) => tabs.some(([name]) => name === page));
+    const bar = $("group-tabs");
+    bar.hidden = !group;
+    if (!group) return;
+    bar.replaceChildren(
+      ...group.map(([name, label]) => {
+        const button = el("button", name === page ? "sel" : "", label);
+        button.type = "button";
+        button.addEventListener("click", () => {
+          if (name === page) return;
+          // A tab replaces the page in the history: back still goes home.
+          history.replaceState({ page: name }, "", `#${name}`);
+          showPage(name);
+        });
+        return button;
+      }),
+    );
+  }
 
   // Notes about the day's trips open Localisation › Trajet on today
   // (#trajet, or a message from the service worker when the app is open).
@@ -6564,8 +6594,10 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       document.querySelector('[data-loctab="agenda"]').click();
       name = "location";
     }
+    name = PAGE_ALIASES[name] || name;
     const page = PAGE_TITLES[name] ? name : "home";
     $("tabtitle").textContent = PAGE_TITLES[page];
+    groupTabs(page);
     $("back").hidden = page === "home";
     $("refresh").hidden = page !== "home";
     for (const view of document.querySelectorAll(".view")) {
@@ -6586,8 +6618,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       renderMap((d && d.drive_state) || {});
       loadSites();
     }
-    if (page === "charge") loadCharges();
-    if (page === "settings") {
+    if (page === "charge" || page === "bornes" || page === "suivi") loadCharges();
+    if (page === "settings" || page === "notifs" || page === "raccourcis") {
       showVoix();
       loadPush();
       loadWatch();

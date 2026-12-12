@@ -35,6 +35,20 @@ header h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.08em;text-tran
 .icon-btn.spin svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .view{display:none}.view.show{display:block}
+.home-dots{display:flex;justify-content:center;gap:8px;margin:6px 0 -4px}
+.home-dots button,.home-dots span{width:7px;height:7px;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.28)}
+.home-dots span.on{background:#fff}
+.home-dots button{position:relative}
+.home-dots button::after{content:"";position:absolute;inset:-12px}
+.daily{margin-top:10px}
+.daily .tile{min-height:104px}
+.daily .tile .lab{font-size:15px;font-weight:700}
+.daily-hint{text-align:center;margin:10px 0 0}
+#v-daily.show.slide{animation:slidefromleft .16s cubic-bezier(.2,.8,.2,1)}
+@keyframes slidefromleft{from{transform:translateX(-24px);opacity:.4}to{transform:none;opacity:1}}
+.group-tabs{margin:14px 0 2px}
+.group-tabs[hidden]{display:none}
+.group-tabs button{font-size:11px;padding:10px 2px}
 .view.show.slide{animation:slidein .16s cubic-bezier(.2,.8,.2,1)}
 @keyframes slidein{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}
 .menu{margin-top:22px;border-top:1px solid var(--line)}
@@ -504,8 +518,10 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   </div>
   <button type="button" class="icon-btn" id="mic" aria-label="Commande vocale"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
 </header>
+<nav class="seg group-tabs" id="group-tabs" hidden aria-label="Sous-menu"></nav>
 
 <section class="view show" id="v-home">
+  <div class="home-dots"><button type="button" data-page="daily" aria-label="Au quotidien"></button><span class="on" aria-hidden="true"></span></div>
   <div class="hb" id="hb" aria-live="polite">
     <div class="hb-top"><span class="hb-cell"><i class="hb-fill" id="hb-fill"></i></span><b class="hb-pct" id="home-batt">-- %</b><svg class="hb-bolt" id="hb-bolt" hidden width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><button type="button" class="tpms" id="tpms" hidden aria-label="Pression des pneus basse : voir Véhicule"><svg width="26" height="23" viewBox="0 0 48 42" aria-hidden="true"><path fill="currentColor" d="M10 2h6v8c-8 7-11 14-10 21 1 4 3 7 6 10H8C3 35 1 29 2 23c1-7 3-11 8-15zM38 2h-6v8c8 7 11 14 10 21-1 4-3 7-6 10h4c5-6 7-12 6-18-1-7-3-11-8-15z"/><path fill="currentColor" d="M8 38h32v3h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2h-4v-2h-3v2H8z"/><path fill="currentColor" d="M21.6 8h4.8l-1 17h-2.8zM24 28.5a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z"/></svg></button></div>
     <p class="hb-sub" id="hb-sub">—</p>
@@ -553,15 +569,12 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <div id="notes"></div>
   <p class="stamp" id="stamp"></p>
   <nav class="menu" aria-label="Menu">
-    <button type="button" class="mrow" data-page="controls"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M3 13l2-6h14l2 6v4H3z"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/></svg></span><span class="m-txt"><span class="m-t">Contrôles</span><span class="m-s" id="m-controls">Ouvrants, verrou, klaxon</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-    <button type="button" class="mrow" data-page="climate"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></span><span class="m-txt"><span class="m-t">Climatisation</span><span class="m-s" id="m-climate">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-    <button type="button" class="mrow" data-page="location"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 20 21l-8-4-8 4z"/></svg></span><span class="m-txt"><span class="m-t">Localisation et trajets</span><span class="m-s" id="m-location">Carte, trajet du jour, agenda, retour maison</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="controls"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M3 13l2-6h14l2 6v4H3z"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/></svg></span><span class="m-txt"><span class="m-t">Commandes</span><span class="m-s" id="m-controls">Ouvrants, climat, média</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="location"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 20 21l-8-4-8 4z"/></svg></span><span class="m-txt"><span class="m-t">Trajets</span><span class="m-s" id="m-location">Carte, trajet du jour, agenda, retour maison</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     <button type="button" class="mrow" data-page="charge"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><span class="m-txt"><span class="m-t">Recharge</span><span class="m-s" id="m-charge">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-    <button type="button" class="mrow" data-page="schedule"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M19 3l3 3"/></svg></span><span class="m-txt"><span class="m-t">Planifier</span><span class="m-s" id="m-schedule">Recharge et pré-conditionnement</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     <button type="button" class="mrow" data-page="security"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="m-txt"><span class="m-t">Sécurité</span><span class="m-s" id="m-security">—</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-    <button type="button" class="mrow" data-page="media"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><span class="m-txt"><span class="m-t">Média</span><span class="m-s" id="m-media">Lecture et volume</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-    <button type="button" class="mrow" data-page="vehicle"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></span><span class="m-txt"><span class="m-t">Véhicule</span><span class="m-s" id="m-vehicle">Logiciel, pneus, alertes</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-    <button type="button" class="mrow" data-page="settings"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><span class="m-txt"><span class="m-t">Réglages</span><span class="m-s" id="m-settings">Face ID, Apple Watch, photo</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="vehicle"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></span><span class="m-txt"><span class="m-t">Véhicule</span><span class="m-s" id="m-vehicle">Pneus, logiciel, alertes</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button type="button" class="mrow" data-page="settings"><span class="m-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><span class="m-txt"><span class="m-t">Réglages</span><span class="m-s" id="m-settings">Appli, notifications, widget et Siri</span></span><svg class="m-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
   </nav>
   <h2 style="margin-top:22px">Raccourcis</h2>
   <div class="grid round">
@@ -574,6 +587,22 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   </div>
 </section>
 
+
+<section class="view" id="v-daily">
+  <p class="small daily-hint">Vos commandes de tous les jours. Glissez vers la gauche pour revenir au statut.</p>
+  <div class="grid daily">
+    <button type="button" class="tile" data-run="trunkToggle" data-tile="trunk"><span class="ico"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.3 17.2H3.4c-.5 0-.9-.4-.9-.9v-1.6c0-.6.3-1.1.9-1.3l5.2-1.3 2.1-2.6c.6-.6 1.4-1 2.3-1h3.4"/><path d="M8.6 17.2h6.8M19.6 17.2h.9c.6 0 1-.4 1-1v-3h-2.2M16.9 9.4 21.6 7.2"/><circle cx="6.45" cy="17" r="2.15"/><circle cx="17.5" cy="17" r="2.15"/></svg></span><span class="lab" data-label="trunk2">Ouvrir le haillon</span><span class="hint">Coffre arrière</span></button>
+    <button type="button" class="tile" data-run="frunkOpen" data-tile="frunk"><span class="ico"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.3 17.2H3.4c-.5 0-.9-.4-.9-.9v-1.6c0-.6.3-1.1.9-1.3l.6-.2"/><path d="M8.6 17.2h6.8M19.6 17.2h.9c.6 0 1-.4 1-1v-1.7c0-.9-.3-1.7-.9-2.3l-1.9-2.1c-.6-.7-1.5-1.1-2.4-1.1h-3.7c-.9 0-1.7.4-2.3 1l-2.1 2.6"/><path d="M4 13.2l5.1-.6M9.1 12.2 4.6 8.8"/><circle cx="6.45" cy="17" r="2.15"/><circle cx="17.5" cy="17" r="2.15"/></svg></span><span class="lab">Ouvrir le coffre avant</span><span class="hint">Frunk</span></button>
+    <button type="button" class="tile" data-run="portToggle"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v5M17 3v5"/><path d="M5 8h14v3a7 7 0 0 1-14 0z"/><path d="M12 18v3"/></svg></span><span class="lab" data-label="port">Ouvrir la trappe</span><span class="hint">Prise de recharge</span></button>
+    <button type="button" class="tile" data-run="lockToggle" data-tile="locked"><span class="ico" data-lockico></span><span class="lab" data-label="lock">Verrouiller</span><span class="hint">Portes</span></button>
+    <button type="button" class="tile" data-run="climateToggle" data-tile="climate"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12c0-4 2-7 5-7 1 3-1 6-5 7zM12 12c4 0 7 2 7 5-3 1-6-1-7-5zM12 12c0 4-2 7-5 7-1-3 1-6 5-7zM12 12c-4 0-7-2-7-5 3-1 6 1 7 5z"/></svg></span><span class="lab" data-label="climate">Climatisation</span><span class="hint">Marche / arrêt</span></button>
+    <button type="button" class="tile" data-run="warmup"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21c-2-3 2-5 0-8s2-5 0-8M16 21c-2-3 2-5 0-8s2-5 0-8M12 21c-2-3 2-5 0-8"/></svg></span><span class="lab">Préparer</span><span class="hint">Clim, siège, volant</span></button>
+    <button type="button" class="tile" data-run="homelink"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M10 13v8M14 13v8"/></svg></span><span class="lab">Portail</span><span class="hint">HomeLink</span></button>
+    <button type="button" class="tile" data-run="ventToggle"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 11h16"/><path d="M9 15h6"/></svg></span><span class="lab" data-label="vent2">Entrouvrir les vitres</span><span class="hint">Vitres</span></button>
+    <button type="button" class="tile" data-run="chargeToggle" data-tile="charge"><span class="ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span><span class="lab" data-label="charge">Lancer la recharge</span><span class="hint">Recharge</span></button>
+    <button type="button" class="tile" data-run="sentryToggle" data-tile="sentry"><span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" fill="currentColor"/></svg></span><span class="lab">Sentinelle</span><span class="hint">Surveillance</span></button>
+  </div>
+</section>
 
 <section class="view" id="v-controls">
   <div class="topcar">
@@ -635,7 +664,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="loc-grab" id="loc-grab" aria-label="Agrandir ou réduire le panneau"></button>
     <div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div>
     <div class="search"><input type="text" id="dest" placeholder="Naviguer" autocomplete="off" aria-label="Destination"><button type="button" class="btn primary" data-run="sendDest">Envoyer</button></div>
-    <div class="seg loc-tabs"><button type="button" class="sel" data-loctab="route">Trajet</button><button type="button" data-loctab="agenda">Agenda</button><button type="button" data-loctab="recent">Récents</button><button type="button" data-loctab="charge">Recharge</button><button type="button" data-loctab="carnet">Carnet</button></div>
+    <div class="seg loc-tabs"><button type="button" class="sel" data-loctab="route">Trajet</button><button type="button" data-loctab="agenda">Agenda</button><button type="button" data-loctab="recent">Récents</button><button type="button" data-loctab="carnet">Carnet</button></div>
     <div id="loc-route">
       <div class="next" id="route-card"><p class="empty">Chargement de l'agenda…</p></div>
       <h2>Retour à la maison</h2>
@@ -649,39 +678,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     </div>
     <div class="list" id="loc-recent" hidden><p class="empty">Chargement…</p></div>
     <div id="loc-carnet" hidden><p class="d carnet-note">Trajets des 30 derniers jours, retrouvés à partir des relevés de la voiture : heures et lieux à un quart d'heure près. Touchez un trajet pour le voir sur la carte.</p><div class="list" id="carnet-list"><p class="empty">Chargement…</p></div></div>
-    <div id="loc-charge" hidden>
-      <div class="mini-map" id="charge-map" hidden></div>
-      <div class="list" id="chargers"><p class="empty">Touchez « Chercher les bornes ».</p></div>
-      <button type="button" class="btn wide" data-run="findChargers">Chercher les bornes</button>
-    </div>
   </div>
-</section>
-
-<section class="view" id="v-schedule">
-  <div class="sch-head"><div><div class="t">Pré-conditionner</div><div class="d">Régler la climatisation et pré-conditionner la batterie</div></div><button type="button" class="plus" data-sched-new="pre" aria-label="Ajouter un pré-conditionnement">+</button></div>
-  <div class="card list sch-list" id="sch-pre"><p class="empty">—</p></div>
-  <div class="sch-head"><div><div class="t">Recharge</div><div class="d" id="sch-next">—</div></div><button type="button" class="plus" data-sched-new="charge" aria-label="Ajouter une recharge">+</button></div>
-  <div class="card list sch-list" id="sch-charge"><p class="empty">—</p></div>
-  <p class="small">Les programmations s'appliquent à l'endroit où se trouve la voiture quand vous les créez.</p>
-  <h2>Départ programmé</h2>
-  <div class="card">
-    <div class="d" id="dep-desc">—</div>
-    <label class="f" for="dep-time">Heure de départ</label><input type="time" id="dep-time" value="07:30">
-    <label class="f" for="dep-pre">Chauffer ou refroidir l'habitacle</label>
-    <select id="dep-pre"><option value="weekdays">En semaine</option><option value="all_week">Tous les jours</option><option value="off">Non</option></select>
-    <label class="f" for="dep-offpeak">Recharger en heures creuses</label>
-    <select id="dep-offpeak"><option value="off">Non</option><option value="weekdays">En semaine</option><option value="all_week">Tous les jours</option></select>
-    <label class="f" for="dep-offpeak-end">Fin des heures creuses</label><input type="time" id="dep-offpeak-end" value="06:00">
-    <div class="two"><button type="button" class="btn primary" data-run="depSet">Programmer</button><button type="button" class="btn" data-run="depClear">Annuler le départ</button></div>
-  </div>
-  <h2>Heure de début de charge</h2>
-  <div class="card">
-    <div class="d" id="startat-desc">—</div>
-    <label class="f" for="startat-time">Commencer la recharge à</label><input type="time" id="startat-time" value="23:00">
-    <div class="two"><button type="button" class="btn primary" data-run="startAtSet">Activer</button><button type="button" class="btn" data-run="startAtOff">Désactiver</button></div>
-  </div>
-  <h2>Tout effacer</h2>
-  <div class="card"><div class="two" style="margin-top:0"><button type="button" class="btn" data-run="clearCharge" data-confirm>Toutes les recharges</button><button type="button" class="btn" data-run="clearPre" data-confirm>Tous les pré-conditionnements</button></div></div>
 </section>
 
 <section class="view" id="v-climate">
@@ -749,6 +746,43 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="btn wide" data-run="nearestSc">Superchargeur le plus proche</button>
   </div>
   <p class="small">Glissez le curseur pour régler la limite ; ‹ › règlent l'intensité. Les deux s'appliquent tout seuls.</p>
+  <h2>Programmer</h2>
+  <div class="sch-head"><div><div class="t">Pré-conditionner</div><div class="d">Régler la climatisation et pré-conditionner la batterie</div></div><button type="button" class="plus" data-sched-new="pre" aria-label="Ajouter un pré-conditionnement">+</button></div>
+  <div class="card list sch-list" id="sch-pre"><p class="empty">—</p></div>
+  <div class="sch-head"><div><div class="t">Recharge</div><div class="d" id="sch-next">—</div></div><button type="button" class="plus" data-sched-new="charge" aria-label="Ajouter une recharge">+</button></div>
+  <div class="card list sch-list" id="sch-charge"><p class="empty">—</p></div>
+  <p class="small">Les programmations s'appliquent à l'endroit où se trouve la voiture quand vous les créez.</p>
+  <h2>Départ programmé</h2>
+  <div class="card">
+    <div class="d" id="dep-desc">—</div>
+    <label class="f" for="dep-time">Heure de départ</label><input type="time" id="dep-time" value="07:30">
+    <label class="f" for="dep-pre">Chauffer ou refroidir l'habitacle</label>
+    <select id="dep-pre"><option value="weekdays">En semaine</option><option value="all_week">Tous les jours</option><option value="off">Non</option></select>
+    <label class="f" for="dep-offpeak">Recharger en heures creuses</label>
+    <select id="dep-offpeak"><option value="off">Non</option><option value="weekdays">En semaine</option><option value="all_week">Tous les jours</option></select>
+    <label class="f" for="dep-offpeak-end">Fin des heures creuses</label><input type="time" id="dep-offpeak-end" value="06:00">
+    <div class="two"><button type="button" class="btn primary" data-run="depSet">Programmer</button><button type="button" class="btn" data-run="depClear">Annuler le départ</button></div>
+  </div>
+  <h2>Heure de début de charge</h2>
+  <div class="card">
+    <div class="d" id="startat-desc">—</div>
+    <label class="f" for="startat-time">Commencer la recharge à</label><input type="time" id="startat-time" value="23:00">
+    <div class="two"><button type="button" class="btn primary" data-run="startAtSet">Activer</button><button type="button" class="btn" data-run="startAtOff">Désactiver</button></div>
+  </div>
+  <h2>Tout effacer</h2>
+  <div class="card"><div class="two" style="margin-top:0"><button type="button" class="btn" data-run="clearCharge" data-confirm>Toutes les recharges</button><button type="button" class="btn" data-run="clearPre" data-confirm>Tous les pré-conditionnements</button></div></div>
+</section>
+
+<section class="view" id="v-bornes">
+  <div class="card" id="bornes-box">
+    <div class="t">Bornes à proximité</div>
+    <div class="mini-map" id="charge-map-home" hidden></div>
+    <div class="list" id="chargers-home"><p class="empty">Touchez « Chercher les bornes ».</p></div>
+    <button type="button" class="btn wide" data-run="findChargers">Chercher les bornes</button>
+  </div>
+</section>
+
+<section class="view" id="v-suivi">
   <div class="card" id="cost-box">
     <div class="t">Coût des recharges</div>
     <div class="cost-grid">
@@ -773,22 +807,6 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     </div>
     <button type="button" class="btn wide" id="cost-save" style="margin-top:10px">Enregistrer les prix</button>
   </div>
-  <div class="card" id="bat-box">
-    <div class="t">Santé de la batterie</div>
-    <div class="cost-grid">
-      <div><small>À 100 %</small><b id="bat-now">—</b><span id="bat-trend"></span></div>
-      <div><small>Au repos, 7 j</small><b id="bat-idle-week">—</b><span id="bat-idle-week-k"></span></div>
-      <div><small>Au repos, 30 j</small><b id="bat-idle-month">—</b><span id="bat-idle-month-k"></span></div>
-    </div>
-    <svg class="bat-chart" id="bat-chart" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <div class="d" id="bat-note">—</div>
-  </div>
-  <div class="card" id="bornes-box">
-    <div class="t">Bornes à proximité</div>
-    <div class="mini-map" id="charge-map-home" hidden></div>
-    <div class="list" id="chargers-home"><p class="empty">Touchez « Chercher les bornes ».</p></div>
-    <button type="button" class="btn wide" data-run="findChargers">Chercher les bornes</button>
-  </div>
   <div class="card" id="bilan-box">
     <div class="bilan-head">
       <button type="button" class="btn" id="bilan-prev" aria-label="Mois précédent">‹</button>
@@ -812,6 +830,16 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
       <div class="two"><label class="btn" for="bilan-band-file">Choisir le bandeau</label><button type="button" class="btn" id="bilan-band-del">Retirer le bandeau</button></div>
       <input type="file" id="bilan-band-file" accept="image/png,image/jpeg,image/webp" hidden>
     </details>
+  </div>
+  <div class="card" id="bat-box">
+    <div class="t">Santé de la batterie</div>
+    <div class="cost-grid">
+      <div><small>À 100 %</small><b id="bat-now">—</b><span id="bat-trend"></span></div>
+      <div><small>Au repos, 7 j</small><b id="bat-idle-week">—</b><span id="bat-idle-week-k"></span></div>
+      <div><small>Au repos, 30 j</small><b id="bat-idle-month">—</b><span id="bat-idle-month-k"></span></div>
+    </div>
+    <svg class="bat-chart" id="bat-chart" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div class="d" id="bat-note">—</div>
   </div>
 </section>
 
@@ -875,6 +903,9 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <button type="button" class="btn wide" style="background:#5a1f26" data-run="eraseData" data-confirm>Effacer les données</button>
   </div>
 
+  <h2>Partager la voiture</h2>
+  <div class="card list" id="shares"><p class="empty">Touchez « Voir les accès ».</p></div>
+  <div class="two"><button type="button" class="btn" data-run="loadShares">Voir les accès</button><button type="button" class="btn primary" data-run="shareCreate" data-confirm>Créer un lien (24 h)</button></div>
 </section>
 
 <section class="view" id="v-vehicle">
@@ -900,9 +931,6 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <h2>Superchargeurs payés</h2>
   <div class="card list" id="history"><p class="empty">Touchez « Afficher l'historique ».</p></div>
   <button type="button" class="btn wide" data-run="loadHistory">Afficher l'historique</button>
-  <h2>Partager la voiture</h2>
-  <div class="card list" id="shares"><p class="empty">Touchez « Voir les accès ».</p></div>
-  <div class="two"><button type="button" class="btn" data-run="loadShares">Voir les accès</button><button type="button" class="btn primary" data-run="shareCreate" data-confirm>Créer un lien (24 h)</button></div>
   <h2>Informations</h2>
   <div class="grid info-grid">
     <button type="button" class="btn" data-info="tesla_vehicle_release_notes">Notes de mise à jour</button>
@@ -934,52 +962,6 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <input type="password" id="faceid-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MCP_BEARER_TOKEN">
     <div class="two"><button type="button" class="btn" data-run="faceIdReset" data-confirm>Tout supprimer</button><button type="button" class="btn" data-run="lockNow">Verrouiller maintenant</button></div>
   </div>
-  <h2>Notifications</h2>
-  <div class="card" id="push-box">
-    <div class="t">Alertes sur cet iPhone</div>
-    <div class="d" id="push-desc">—</div>
-    <div class="push-list">
-      <div class="srow"><div class="s-txt"><div class="t">Recharge terminée</div></div><button type="button" class="switch" data-push="charge_done" aria-label="Recharge terminée"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Recharge interrompue</div></div><button type="button" class="switch" data-push="charge_stopped" aria-label="Recharge interrompue"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Restée déverrouillée</div></div><button type="button" class="switch" data-push="unlocked" aria-label="Restée déverrouillée"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Porte, coffre ou vitre ouverts</div></div><button type="button" class="switch" data-push="open" aria-label="Porte, coffre ou vitre ouverts"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Brancher la voiture le soir</div><div class="d">Entre 19 h et 22 h, à la maison : si les RDV de demain laisseraient moins de 15 % au retour, ou sous 25 %</div></div><button type="button" class="switch" data-push="battery_low" aria-label="Brancher la voiture le soir"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Pression des pneus basse</div></div><button type="button" class="switch" data-push="tires" aria-label="Pression des pneus basse"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Préparer le départ</div><div class="d">20 min avant le premier rendez-vous du jour : habitacle chauffé et adresse envoyée au GPS</div></div><button type="button" class="switch" data-push="departure" aria-label="Préparer le départ"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Tournée du matin</div><div class="d">Vers 7 h : les RDV du jour, les km et l'heure de départ ; touche pour ouvrir le trajet</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="tournee" aria-label="Tournée du matin : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="tournee_perso" aria-label="Tournée du matin : RDV perso"></button></div></div>
-      <div class="srow"><div class="s-txt"><div class="t">Pars maintenant</div><div class="d">Un quart d'heure avant l'heure de départ pour le RDV suivant, avec le trafic si possible</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="leave" aria-label="Pars maintenant : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="leave_perso" aria-label="Pars maintenant : RDV perso"></button></div></div>
-      <div class="srow"><div class="s-txt"><div class="t">GPS vers le RDV suivant</div><div class="d">Quand tu montes dans la voiture, l'adresse du prochain RDV part dans le GPS</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="nav" aria-label="GPS vers le RDV suivant : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="nav_perso" aria-label="GPS vers le RDV suivant : RDV perso"></button></div></div>
-      <div class="srow"><div class="s-txt"><div class="t">Récap du lundi matin</div><div class="d">Km, recharges et leur coût, perte au repos de la semaine passée</div></div><button type="button" class="switch" data-push="recap" aria-label="Récap du lundi matin"></button></div>
-      <div class="srow"><div class="s-txt"><div class="t">Bilan du mois</div><div class="d">Le 1er à 9 h : km, CO₂ évité et coût du mois passé, image à partager dans Recharge</div></div><button type="button" class="switch" data-push="bilan" aria-label="Bilan du mois"></button></div>
-    </div>
-    <div class="two"><button type="button" class="btn primary" id="push-on">Activer</button><button type="button" class="btn" id="push-test" data-run="pushTest">Envoyer un test</button></div>
-    <button type="button" class="btn wide" id="push-off" data-run="pushOff" hidden>Désactiver sur cet iPhone</button>
-  </div>
-  <div class="card" id="watch-box">
-    <div class="t">Siri, CarPlay et Apple Watch</div>
-    <div class="d" id="watch-desc">« Dis Siri, KIT » : Siri prend votre commande et lit la réponse, depuis l'iPhone, CarPlay ou la montre, avec un raccourci.</div>
-    <div id="watch-code" hidden>
-      <label class="f" for="watch-token">Adresse du raccourci (avec votre code) : copiez-la, elle ne sera plus affichée</label>
-      <input type="text" id="watch-token" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button type="button" class="btn wide" id="watch-copy">Copier l'adresse</button>
-    </div>
-    <div class="two"><button type="button" class="btn" data-run="watchRevoke" data-confirm>Révoquer</button><button type="button" class="btn primary" data-run="watchCreate" data-confirm id="watch-create">Créer un code</button></div>
-  </div>
-  <div class="card" id="widget-box">
-    <div class="t">Widget de l'écran d'accueil</div>
-    <div class="d">Batterie, autonomie, recharge, verrou et températures sur l'écran d'accueil ou l'écran verrouillé, avec l'app gratuite Scriptable :</div>
-    <ol class="d" style="margin:6px 0 0;padding-left:18px">
-      <li>Touchez « Copier le script ».</li>
-      <li>Dans Scriptable : <b>+</b>, collez, puis nommez le script « KIT Voiture ». Déjà là ? Ouvrez-le, sélectionnez tout et collez par-dessus.</li>
-      <li>Écran d'accueil : appui long › <b>+</b> › Scriptable › taille › « Ajouter ». Touchez le widget › Script : « KIT Voiture ».</li>
-    </ol>
-    <button type="button" class="btn primary wide" id="widget-copy" style="margin-top:10px">Copier le script</button>
-    <div class="d" id="widget-msg" role="status"></div>
-    <div class="d" id="widget-art-status" style="margin-top:8px">—</div>
-    <button type="button" class="btn wide" id="widget-art-redraw" style="margin-top:6px">Redessiner les images du widget</button>
-    <textarea id="widget-text" readonly hidden rows="6" style="width:100%;margin-top:8px;font-size:11px"></textarea>
-    <div class="d" style="margin-top:6px">Le script contient le code d'accès du widget : ne le partagez pas. Le recopier remplace l'ancien code ; la mise en page se met à jour toute seule.</div>
-  </div>
   <div class="card">
     <div class="srow" style="border-bottom:0;padding:0"><div class="s-txt"><div class="t">Écouter dès l'ouverture</div><div class="d">Après Face ID, l'appli écoute aussitôt : dites « KIT » puis votre commande</div></div><button type="button" class="switch" id="listen-switch" data-switch="listen" aria-label="Écouter dès l'ouverture"></button></div>
     <div class="t" style="margin-top:14px">Voix de KIT</div>
@@ -1006,6 +988,57 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   </div>
   <h2>Ce téléphone</h2>
   <button type="button" class="btn" style="width:100%" id="logout">Déconnecter ce téléphone</button>
+</section>
+
+<section class="view" id="v-notifs">
+  <div class="card" id="push-box">
+    <div class="t">Alertes sur cet iPhone</div>
+    <div class="d" id="push-desc">—</div>
+    <div class="push-list">
+      <div class="srow"><div class="s-txt"><div class="t">Recharge terminée</div></div><button type="button" class="switch" data-push="charge_done" aria-label="Recharge terminée"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Recharge interrompue</div></div><button type="button" class="switch" data-push="charge_stopped" aria-label="Recharge interrompue"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Restée déverrouillée</div></div><button type="button" class="switch" data-push="unlocked" aria-label="Restée déverrouillée"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Porte, coffre ou vitre ouverts</div></div><button type="button" class="switch" data-push="open" aria-label="Porte, coffre ou vitre ouverts"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Brancher la voiture le soir</div><div class="d">Entre 19 h et 22 h, à la maison : si les RDV de demain laisseraient moins de 15 % au retour, ou sous 25 %</div></div><button type="button" class="switch" data-push="battery_low" aria-label="Brancher la voiture le soir"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Pression des pneus basse</div></div><button type="button" class="switch" data-push="tires" aria-label="Pression des pneus basse"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Préparer le départ</div><div class="d">20 min avant le premier rendez-vous du jour : habitacle chauffé et adresse envoyée au GPS</div></div><button type="button" class="switch" data-push="departure" aria-label="Préparer le départ"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Tournée du matin</div><div class="d">Vers 7 h : les RDV du jour, les km et l'heure de départ ; touche pour ouvrir le trajet</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="tournee" aria-label="Tournée du matin : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="tournee_perso" aria-label="Tournée du matin : RDV perso"></button></div></div>
+      <div class="srow"><div class="s-txt"><div class="t">Pars maintenant</div><div class="d">Un quart d'heure avant l'heure de départ pour le RDV suivant, avec le trafic si possible</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="leave" aria-label="Pars maintenant : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="leave_perso" aria-label="Pars maintenant : RDV perso"></button></div></div>
+      <div class="srow"><div class="s-txt"><div class="t">GPS vers le RDV suivant</div><div class="d">Quand tu montes dans la voiture, l'adresse du prochain RDV part dans le GPS</div></div><div class="pp"><span>Pro</span><button type="button" class="switch" data-push="nav" aria-label="GPS vers le RDV suivant : RDV pro"></button><span>Perso</span><button type="button" class="switch" data-push="nav_perso" aria-label="GPS vers le RDV suivant : RDV perso"></button></div></div>
+      <div class="srow"><div class="s-txt"><div class="t">Récap du lundi matin</div><div class="d">Km, recharges et leur coût, perte au repos de la semaine passée</div></div><button type="button" class="switch" data-push="recap" aria-label="Récap du lundi matin"></button></div>
+      <div class="srow"><div class="s-txt"><div class="t">Bilan du mois</div><div class="d">Le 1er à 9 h : km, CO₂ évité et coût du mois passé, image à partager dans Recharge</div></div><button type="button" class="switch" data-push="bilan" aria-label="Bilan du mois"></button></div>
+    </div>
+    <div class="two"><button type="button" class="btn primary" id="push-on">Activer</button><button type="button" class="btn" id="push-test" data-run="pushTest">Envoyer un test</button></div>
+    <button type="button" class="btn wide" id="push-off" data-run="pushOff" hidden>Désactiver sur cet iPhone</button>
+  </div>
+</section>
+
+<section class="view" id="v-raccourcis">
+  <div class="card" id="watch-box">
+    <div class="t">Siri, CarPlay et Apple Watch</div>
+    <div class="d" id="watch-desc">« Dis Siri, KIT » : Siri prend votre commande et lit la réponse, depuis l'iPhone, CarPlay ou la montre, avec un raccourci.</div>
+    <div id="watch-code" hidden>
+      <label class="f" for="watch-token">Adresse du raccourci (avec votre code) : copiez-la, elle ne sera plus affichée</label>
+      <input type="text" id="watch-token" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="button" class="btn wide" id="watch-copy">Copier l'adresse</button>
+    </div>
+    <div class="two"><button type="button" class="btn" data-run="watchRevoke" data-confirm>Révoquer</button><button type="button" class="btn primary" data-run="watchCreate" data-confirm id="watch-create">Créer un code</button></div>
+  </div>
+  <div class="card" id="widget-box">
+    <div class="t">Widget de l'écran d'accueil</div>
+    <div class="d">Batterie, autonomie, recharge, verrou et températures sur l'écran d'accueil ou l'écran verrouillé, avec l'app gratuite Scriptable :</div>
+    <ol class="d" style="margin:6px 0 0;padding-left:18px">
+      <li>Touchez « Copier le script ».</li>
+      <li>Dans Scriptable : <b>+</b>, collez, puis nommez le script « KIT Voiture ». Déjà là ? Ouvrez-le, sélectionnez tout et collez par-dessus.</li>
+      <li>Écran d'accueil : appui long › <b>+</b> › Scriptable › taille › « Ajouter ». Touchez le widget › Script : « KIT Voiture ».</li>
+    </ol>
+    <button type="button" class="btn primary wide" id="widget-copy" style="margin-top:10px">Copier le script</button>
+    <div class="d" id="widget-msg" role="status"></div>
+    <div class="d" id="widget-art-status" style="margin-top:8px">—</div>
+    <button type="button" class="btn wide" id="widget-art-redraw" style="margin-top:6px">Redessiner les images du widget</button>
+    <textarea id="widget-text" readonly hidden rows="6" style="width:100%;margin-top:8px;font-size:11px"></textarea>
+    <div class="d" style="margin-top:6px">Le script contient le code d'accès du widget : ne le partagez pas. Le recopier remplace l'ancien code ; la mise en page se met à jour toute seule.</div>
+  </div>
 </section>
 
 <div class="sheet" id="borne-sheet">
