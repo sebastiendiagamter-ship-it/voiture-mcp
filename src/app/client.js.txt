@@ -1988,7 +1988,18 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       [0.86, 0.4],
       0.08,
     );
-    place([0.565, 0.405], [0.745, 0.385], [0.565, 0.735], 200, 140, () => {
+    // Front door: label, logo, phone number. In perspective the door's lines
+    // climb more steeply towards the back the lower they are (window sill,
+    // then the crease, then the sill), so each line of the block is laid on
+    // its own slope, read off the photo.
+    const DOOR = { x0: 0.565, x1: 0.745, top: 0.405, height: 0.33 };
+    /** One row of the door block, its top at `y` in the 200 × 140 design,
+     * climbing `rise` (in fractions of the car's height) across the door. */
+    const doorRow = (y, rise, paint) => {
+      const top = DOOR.top + (y / 140) * DOOR.height;
+      place([DOOR.x0, top], [DOOR.x1, top - rise], [DOOR.x0, top + DOOR.height], 200, 140, paint);
+    };
+    doorRow(0, 0.034, () => {
       ctx.fillStyle = BILAN_ORANGE;
       ctx.beginPath();
       ctx.roundRect(22, 0, 176, 22, 11);
@@ -1998,21 +2009,23 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("Diagnostics immobiliers", 110, 11.5, 166);
-      let y = 34;
-      if (logo?.naturalWidth) {
-        const w = 190;
-        const h = (w * logo.naturalHeight) / logo.naturalWidth;
-        ctx.drawImage(logo, 0, y, w, h);
-        y += h + 8;
-      }
-      if (brand?.line2) {
+    });
+    let y = 34;
+    if (logo?.naturalWidth) {
+      const w = 190;
+      const h = (w * logo.naturalHeight) / logo.naturalWidth;
+      doorRow(y, 0.04, () => ctx.drawImage(logo, 0, 0, w, h));
+      y += h + 8;
+    }
+    if (brand?.line2) {
+      doorRow(y, 0.034 + (y / 140) * 0.03, () => {
         ctx.fillStyle = BILAN_ORANGE;
         ctx.font = '800 26px "KIT Display", sans-serif';
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText(brand.line2.replace(/[.]/g, " "), 2, y, 196);
-      }
-    });
+        ctx.fillText(brand.line2.replace(/[.]/g, " "), 2, 0, 196);
+      });
+    }
     // Only on the car itself, then multiplied with it.
     ctx.globalCompositeOperation = "destination-in";
     ctx.setTransform(transform.k, 0, 0, transform.k, transform.ox, transform.oy);
