@@ -219,7 +219,6 @@
     if (charging && num(c.charger_voltage)) hcDetail.push(`${c.charger_voltage} V`);
     $("hc-detail").textContent = hcDetail.join(" · ") || (pluggedIn ? "Câble branché" : "Branchez le câble pour recharger.");
     $("hc-amps").hidden = !pluggedIn;
-    $("hc-charge").hidden = !pluggedIn;
     setTile("locked", v.locked === true);
     setTile("frunk", Boolean(v.ft));
     setTile("trunk", Boolean(v.rt));
