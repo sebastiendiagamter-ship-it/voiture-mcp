@@ -9,3 +9,5 @@ keys/
 .env
 .env.*
 public/voix/
+# Documents de passation du routeur de modèles (extraits de conversation)
+.claude/passation/
