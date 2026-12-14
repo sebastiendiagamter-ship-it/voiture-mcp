@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "routeur-modeles-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "sebastiendiagamter-ship-it/routeur-modeles"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "routeur-modeles@routeur-modeles-marketplace": true
+  }
+}
