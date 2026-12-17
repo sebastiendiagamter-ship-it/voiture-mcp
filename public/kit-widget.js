@@ -13,9 +13,42 @@ async function carState() {
   const request = new Request(`${CONF.server}/widget`);
   request.method = "POST";
   request.headers = { Authorization: `Bearer ${CONF.code}` };
-  request.timeoutInterval = 25;
+  request.timeoutInterval = 20;
   const data = await request.loadJSON();
   return { status: request.response.statusCode, data };
+}
+
+// La dernière réponse reçue, gardée sur l'iPhone : sans réseau (tunnel, parking
+// souterrain, 5G faible), le widget la remontre au lieu d'un message d'erreur.
+const LAST_FILE = FileManager.local().joinPath(FileManager.local().documentsDirectory(), "kit-widget-last.json");
+
+function keepLast(data) {
+  try {
+    FileManager.local().writeString(LAST_FILE, JSON.stringify({ savedAt: new Date().toISOString(), data }));
+  } catch {}
+}
+
+function readLast() {
+  try {
+    const fm = FileManager.local();
+    if (!fm.fileExists(LAST_FILE)) return null;
+    const kept = JSON.parse(fm.readString(LAST_FILE));
+    return kept && kept.data && kept.data.ok ? { ...kept.data, offline: kept.savedAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** L'état de la voiture ; un deuxième essai rapide si le premier échoue vite. */
+async function carStateRetry() {
+  const started = Date.now();
+  try {
+    return await carState();
+  } catch (error) {
+    if (Date.now() - started > 8000) throw error;
+    await new Promise((resolve) => Timer.schedule(1500, false, resolve));
+    return await carState();
+  }
 }
 
 function ago(iso) {
@@ -141,6 +174,7 @@ async function carArt(s) {
   const name = `kit-car-${state}-${s.art}.png`;
   const file = fm.joinPath(fm.documentsDirectory(), name);
   if (fm.fileExists(file)) return fm.readImage(file);
+  if (s.offline) return null;
   try {
     const request = new Request(`${CONF.server}/widget?image=${state}`);
     request.method = "POST";
@@ -220,7 +254,12 @@ function batteryBlock(stack, s, barWidth, size, compact) {
 }
 
 function footer(widget, s) {
-  const foot = widget.addText(s.stale ? `Endormie · ${ago(s.at)}` : `À jour · ${ago(s.at) || "à l'instant"}`);
+  const text = s.offline
+    ? `Hors réseau · reçu ${ago(s.offline) || "à l'instant"}`
+    : s.stale
+      ? `Endormie · ${ago(s.at)}`
+      : `À jour · ${ago(s.at) || "à l'instant"}`;
+  const foot = widget.addText(text);
   foot.font = Font.systemFont(10);
   foot.textColor = MUTE;
 }
@@ -439,21 +478,35 @@ const family = config.widgetFamily || "medium";
 const widget = new ListWidget();
 widget.url = `${CONF.server}/app`;
 widget.refreshAfterDate = new Date(Date.now() + 15 * 60000);
+async function render(s) {
+  if (family.startsWith("accessory")) lockScreen(widget, s, family);
+  else await homeScreen(widget, s, family);
+}
+
+let answer = null;
 try {
-  const answer = await carState();
-  if (answer.status === 401) {
+  answer = await carStateRetry();
+} catch {
+  answer = null;
+}
+try {
+  if (answer && answer.status === 401) {
     message(widget, "KIT", "Code refusé : recopiez le script depuis KIT › Réglages › Widget.");
-  } else if (answer.status === 429) {
-    message(widget, "KIT", "Trop d'essais : réessai dans 15 minutes.");
-  } else if (!answer.data || !answer.data.ok) {
-    message(widget, "KIT", "Pas encore de données de la voiture.");
-  } else if (family.startsWith("accessory")) {
-    lockScreen(widget, answer.data, family);
+  } else if (answer && answer.data && answer.data.ok) {
+    keepLast(answer.data);
+    await render(answer.data);
   } else {
-    await homeScreen(widget, answer.data, family);
+    // Réseau absent, serveur lent ou trop d'essais : la dernière réponse reçue,
+    // et un nouvel essai dans 5 minutes.
+    widget.refreshAfterDate = new Date(Date.now() + 5 * 60000);
+    const last = readLast();
+    if (last) await render(last);
+    else if (answer && answer.status === 429) message(widget, "KIT", "Trop d'essais : réessai dans 15 minutes.");
+    else if (answer) message(widget, "KIT", "Pas encore de données de la voiture.");
+    else message(widget, "KIT", "Pas de réseau pour l'instant : nouvel essai dans 5 minutes.");
   }
 } catch (error) {
-  message(widget, "KIT", "Serveur injoignable pour l'instant.");
+  message(widget, "KIT", `Affichage impossible : ${error && error.message ? error.message : error}`);
 }
 if (config.runsInWidget) Script.setWidget(widget);
 else await widget.presentMedium();

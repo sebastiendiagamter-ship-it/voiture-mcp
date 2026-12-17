@@ -332,6 +332,33 @@ async function refuseWatchCode(request: Request, env: Env, widget = false): Prom
  * the last data the car reported, with stale: true. art is the version of
  * the widget's car pictures (null when the app has not drawn them);
  * ?image=libre|branchee|charge answers one of those pictures. */
+/** The value of `work`, or `fallback` if it takes longer than `ms`. */
+function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([work, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+}
+
+/** A widget block computed within `ms`, else the last one computed (null at first). */
+async function lastGood<T>(env: Env, name: string, work: Promise<T>, ms: number): Promise<T | null> {
+  const key = `widget:last-${name}`;
+  const LATE = Symbol("late");
+  const value = await within<T | null | typeof LATE>(
+    work.catch(() => null),
+    ms,
+    LATE,
+  );
+  if (value !== LATE && value !== null) {
+    await env.OAUTH_KV.put(key, JSON.stringify(value), { expirationTtl: 2 * 86400 }).catch(() => {});
+    return value;
+  }
+  if (value === null) return null;
+  const kept = await env.OAUTH_KV.get(key).catch(() => null);
+  try {
+    return kept ? (JSON.parse(kept) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleWatchWidget(
   request: Request,
   env: Env,
@@ -350,9 +377,15 @@ export async function handleWatchWidget(
   }
   const art = await env.OAUTH_KV.get(widgetArtKey("charge"), "arrayBuffer");
   const tools = toolRunner(env);
-  let answer = await tools.call("tesla_vehicle_data", {
-    endpoints: ["charge_state", "climate_state", "vehicle_state", "location_data"],
-  });
+  // The widget gives up after about 20 s: every slow step has its own time limit
+  // and falls back to the last good value, so the answer always comes in time.
+  let answer = await within(
+    tools.call("tesla_vehicle_data", {
+      endpoints: ["charge_state", "climate_state", "vehicle_state", "location_data"],
+    }),
+    8000,
+    { ok: false } as Awaited<ReturnType<typeof tools.call>>,
+  );
   const stale = !answer.ok;
   if (stale) answer = await tools.call("tesla_vehicle_data_cached", {});
   const headers = { "Cache-Control": "no-store" };
@@ -373,11 +406,11 @@ export async function handleWatchWidget(
   const exactKm = odometer === null ? null : odometer * 1.609344;
   const odometerKm = exactKm === null ? null : Math.round(exactKm);
   const [day, month] = await Promise.all([
-    widgetDay(env, { level, rangeKm }, fetcher, wait).catch(() => null),
+    lastGood(env, "day", widgetDay(env, { level, rangeKm }, fetcher, wait), 7000),
     widgetMonth(env).catch(() => null),
   ]);
   // After the day plan: both may ask OpenStreetMap, one lookup at a time.
-  const parking = await widgetParking(env, g, v, exactKm, fetcher, wait).catch(() => null);
+  const parking = await lastGood(env, "parking", widgetParking(env, g, v, exactKm, fetcher, wait), 4000);
   // A fresh position with the odometer: one more reading for the driving log.
   if (!stale && n(g.latitude) !== null && n(g.longitude) !== null && exactKm !== null && level !== null)
     await addTrackPoint(env, [
