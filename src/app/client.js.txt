@@ -2094,7 +2094,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     bilanBands(ctx, 64, 300, [`DE CO₂ ÉVITÉS EN ${month}`], 54, 4, 14, 10);
     ctx.font = '500 34px "KIT Texte", sans-serif';
     ctx.fillStyle = "#e6e6e8";
-    const zone = brand.zone ? ` ${brand.zone}` : "";
+    const place = (brand.zone || "").trim();
+    const zone = !place ? "" : /^(en|à|a|au|aux|dans|sur|de|du|des)\s/i.test(place) ? ` ${place}` : ` en ${place}`;
     ctx.fillText(`${whole(b.km)} km de missions${zone}, 100 % électrique`, 66, 432);
     if (b.cost !== null && b.petrol !== null)
       ctx.fillText(`${bilanEuros(b.cost)} d'électricité au lieu de ${bilanEuros(b.petrol)} d'essence`, 66, 482);
