@@ -346,17 +346,32 @@ async function lastGood<T>(env: Env, name: string, work: Promise<T>, ms: number)
     ms,
     LATE,
   );
+  const kept = await env.OAUTH_KV.get(key).catch(() => null);
+  let last: { at: number; v: T } | null = null;
+  try {
+    const parsed = kept ? JSON.parse(kept) : null;
+    last =
+      parsed && typeof parsed === "object" && "at" in parsed && "v" in parsed
+        ? parsed
+        : parsed
+          ? { at: 0, v: parsed as T }
+          : null;
+  } catch {
+    last = null;
+  }
   if (value !== LATE && value !== null) {
-    await env.OAUTH_KV.put(key, JSON.stringify(value), { expirationTtl: 2 * 86400 }).catch(() => {});
+    // Free KV plan: 1,000 writes a day. The widget refreshes often, so the fallback copy is only
+    // rewritten when it changed and is more than 30 minutes old (a stale copy is only shown when late).
+    const text = JSON.stringify(value);
+    if (!last || (Date.now() - last.at > 30 * 60_000 && JSON.stringify(last.v) !== text)) {
+      await env.OAUTH_KV.put(key, JSON.stringify({ at: Date.now(), v: value }), { expirationTtl: 2 * 86400 }).catch(
+        () => {},
+      );
+    }
     return value;
   }
   if (value === null) return null;
-  const kept = await env.OAUTH_KV.get(key).catch(() => null);
-  try {
-    return kept ? (JSON.parse(kept) as T) : null;
-  } catch {
-    return null;
-  }
+  return last ? last.v : null;
 }
 
 export async function handleWatchWidget(
