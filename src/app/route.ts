@@ -112,15 +112,18 @@ export async function handleAppRoute(
   if (body === null) return Response.json({ error: "too_large" }, { status: 413 });
   let raw: unknown;
   let wantTraffic = false;
+  let wantShape = false;
   let depart: string | undefined;
   try {
     const parsed = JSON.parse(new TextDecoder().decode(body)) as {
       points?: unknown;
       traffic?: unknown;
       depart?: unknown;
+      shape?: unknown;
     };
     raw = parsed.points;
     wantTraffic = parsed.traffic === true;
+    wantShape = parsed.shape === true;
     depart = instant(parsed.depart);
   } catch {
     return Response.json({ error: "bad_request" }, { status: 400 });
@@ -128,6 +131,7 @@ export async function handleAppRoute(
   if (!Array.isArray(raw) || raw.length < 2 || raw.length > MAX_POINTS)
     return Response.json({ error: "bad_points" }, { status: 400 });
   const asked = raw.map(readPoint);
+  if (wantShape) return Response.json(await routeShape(env, asked, fetcher, wait));
   if (wantTraffic) {
     const legs = await trafficLegs(env, raw, asked, depart, fetcher);
     if (legs) return Response.json({ legs, traffic: true });
@@ -173,4 +177,45 @@ export async function freeLegs(
     });
   }
   return { legs, located: coords.map((point) => point !== null) };
+}
+
+/** The trip's line on the map: the points found, joined by the roads (OSRM),
+ * or by straight lines when the router does not answer. */
+export async function routeShape(
+  env: Env,
+  asked: ReturnType<typeof readPoint>[],
+  fetcher: typeof fetch,
+  wait: (ms: number) => Promise<void>,
+): Promise<{ path: [number, number][]; points: (Coords | null)[]; road: boolean }> {
+  let first = true;
+  const pause = async () => {
+    if (!first) await wait(1100);
+    first = false;
+  };
+  const points: (Coords | null)[] = [];
+  for (const point of asked) {
+    if (!point) points.push(null);
+    else if ("address" in point) points.push(await locate(env, point.address, fetcher, pause).catch(() => null));
+    else points.push(point);
+  }
+  const found = points.filter((point): point is Coords => point !== null);
+  const straight = found.map((p): [number, number] => [p.lat, p.lng]);
+  if (found.length < 2) return { path: straight, points, road: false };
+  const path = found.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(";");
+  const response = await fetcher(
+    `https://router.project-osrm.org/route/v1/driving/${path}?overview=simplified&geometries=geojson`,
+    { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(12_000) },
+  ).catch(() => null);
+  const answer = response?.ok
+    ? ((await response.json().catch(() => null)) as {
+        routes?: { geometry?: { coordinates?: [number, number][] } }[];
+      } | null)
+    : null;
+  const line = answer?.routes?.[0]?.geometry?.coordinates;
+  if (!Array.isArray(line) || line.length < 2) return { path: straight, points, road: false };
+  return {
+    path: line.map(([lng, lat]): [number, number] => [Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5]),
+    points,
+    road: true,
+  };
 }

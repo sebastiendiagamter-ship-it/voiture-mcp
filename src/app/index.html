@@ -324,6 +324,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 #map-track-line{fill:none;stroke:#ff3b30;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
 #map-track-a{fill:#34c759;stroke:#fff;stroke-width:2.5}
 #map-track-b{fill:#ff3b30;stroke:#fff;stroke-width:2.5}
+#map-track-stops circle{fill:#0d0d10;stroke:#fff;stroke-width:2.5}
+#map-track-stops circle.charge{fill:#f5b000}
 .carnet-note{margin:4px 2px 8px}
 .loc-tabs button{padding-left:1px;padding-right:1px;letter-spacing:0;white-space:nowrap;hyphens:none}
 #charge-map-home{height:300px}
@@ -667,7 +669,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   <div class="map" id="map">
     <div class="map-tiles" id="map-tiles"></div>
     <div class="map-sites" id="map-sites"></div>
-    <svg class="map-track" id="map-track" hidden aria-hidden="true"><path id="map-track-glow"/><path id="map-track-line"/><circle id="map-track-a" r="7"/><circle id="map-track-b" r="7"/></svg>
+    <svg class="map-track" id="map-track" hidden aria-hidden="true"><path id="map-track-glow"/><path id="map-track-line"/><circle id="map-track-a" r="7"/><circle id="map-track-b" r="7"/><g id="map-track-stops"></g></svg>
     <div class="map-car" id="map-car" hidden><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 21l-8-4-8 4z" fill="var(--accent)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
     <p class="map-empty" id="map-empty">Position inconnue : actualisez quand la voiture est réveillée.</p>
     <a class="map-btn" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener" ><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg><span class="vh">Ouvrir dans Plans</span></a>
