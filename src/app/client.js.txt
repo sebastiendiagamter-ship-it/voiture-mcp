@@ -3015,7 +3015,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       }
     }
     for (const site of map.sites) {
+      site.el.hidden = Boolean(map.track);
       site.el.style.transform = `translate(${site.w[0] * ws - left}px,${site.w[1] * ws - top}px)`;
+    }
+    for (const pin of map.tripPins || []) {
+      pin.el.hidden = !map.track;
+      pin.el.style.transform = `translate(${pin.w[0] * ws - left}px,${pin.w[1] * ws - top}px)`;
     }
     const track = $("map-track");
     track.hidden = !map.track;
@@ -3031,6 +3036,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       $("map-track-b").setAttribute("cy", b[1]);
       // The stops of a planned trip: Superchargers in yellow.
       $("map-track-stops").innerHTML = (map.trackStops || [])
+        .filter((stop) => !stop.charge)
         .map(
           (stop) =>
             `<circle class="${stop.charge ? "charge" : ""}" r="6" cx="${(stop.w[0] * ws - left).toFixed(1)}" cy="${(stop.w[1] * ws - top).toFixed(1)}"/>`,
@@ -3075,10 +3081,13 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       ...(data.destination_charging || []).map((s) => ({ ...s, kind: "Borne" })),
     ]);
   }
+  const SC_PIN =
+    '<svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path d="M13 31s11-10.2 11-18A11 11 0 0 0 2 13c0 7.8 11 18 11 18z" fill="#e8262a" stroke="#fff" stroke-width="1.6"/><path d="M14.5 6 8.5 14.5h4l-1 6.5 6-8.5h-4z" fill="#fff"/></svg>';
   function showSites(sites, fit = false) {
     sitesAt = Date.now();
     const layer = $("map-sites");
-    layer.replaceChildren();
+    // The pins of a trip shown stay.
+    layer.replaceChildren(...(map.tripPins || []).map((pin) => pin.el));
     map.sites = [];
     for (const site of sites) {
       const lat = site.location && site.location.lat;
@@ -3089,8 +3098,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       pin.type = "button";
       pin.setAttribute("aria-label", `${site.kind} ${site.name || ""}`);
       if (sc) {
-        pin.innerHTML =
-          '<svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path d="M13 31s11-10.2 11-18A11 11 0 0 0 2 13c0 7.8 11 18 11 18z" fill="#e8262a" stroke="#fff" stroke-width="1.6"/><path d="M14.5 6 8.5 14.5h4l-1 6.5 6-8.5h-4z" fill="#fff"/></svg>';
+        pin.innerHTML = SC_PIN;
         if (num(site.available_stalls) && num(site.total_stalls)) {
           pin.append(el("span", "site-n", String(site.available_stalls)));
         }
@@ -3875,6 +3883,19 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   function showPath(path, title, detail, stops) {
     map.track = path.map(([lat, lng]) => toWorld(lat, lng));
     map.trackStops = stops.map((stop) => ({ ...stop, w: toWorld(stop.lat, stop.lng) }));
+    // The trip's Superchargers with the same pin as on the map.
+    for (const pin of map.tripPins || []) pin.el.remove();
+    map.tripPins = map.trackStops
+      .filter((stop) => stop.charge)
+      .map((stop) => {
+        const pin = el("button", "site sc trip");
+        pin.type = "button";
+        pin.setAttribute("aria-label", `Superchargeur ${stop.name || ""}`);
+        pin.innerHTML = SC_PIN;
+        if (stop.name) pin.addEventListener("click", () => toast(stop.address ? `${stop.name} · ${stop.address}` : stop.name));
+        $("map-sites").append(pin);
+        return { el: pin, w: stop.w };
+      });
     const xs = map.track.map((p) => p[0]);
     const ys = map.track.map((p) => p[1]);
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -3899,6 +3920,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   $("track-x").addEventListener("click", () => {
     map.track = null;
     map.trackStops = [];
+    for (const pin of map.tripPins || []) pin.el.remove();
+    map.tripPins = [];
     $("track-card").hidden = true;
     paintMap();
   });
@@ -6754,7 +6777,14 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       const marks = [];
       (answer.points || []).forEach((point, i) => {
         if (!point || i === 0 || i === stops.length) return;
-        marks.push({ lat: point.lat, lng: point.lng, charge: Boolean(stops[i - 1].charge) });
+        const stop = stops[i - 1];
+        marks.push({
+          lat: point.lat,
+          lng: point.lng,
+          charge: Boolean(stop.charge),
+          name: stop.charge ? stop.site.name : "",
+          address: stop.charge ? stop.site.address || "" : "",
+        });
       });
       const legs = (route.timing && route.timing.legs) || [];
       const km = Math.round(legs.filter(Boolean).reduce((total, leg) => total + leg.km, 0));
