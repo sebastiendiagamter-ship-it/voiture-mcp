@@ -1133,13 +1133,12 @@
   const CHARGE_STOP_MIN = 30;
   /** Battery kept in reserve: arriving at a Supercharger, and at the end of the day (%). */
   const ARRIVE_CHARGER = 10;
-  /** Charging past 80 % gets slow: the plan stops there. */
-  const CHARGE_MAX = 80;
   /** Minutes per percent at a Supercharger, by band of 10 % (Model Y, estimate). */
-  const CHARGE_CURVE = [0.35, 0.35, 0.38, 0.38, 0.5, 0.5, 0.7, 0.9, 1.4, 2.5];
+  // The same curve as the server's plan: about 27 min from 10 to 80 %.
+  const CHARGE_CURVE = [0.25, 0.25, 0.28, 0.28, 0.36, 0.36, 0.5, 0.65, 1.0, 1.8];
   function chargeMinutes(from, to) {
     if (!(to > from)) return 0;
-    let minutes = 3; // plugging in, starting the session
+    let minutes = 5; // leaving the road, parking, plugging in
     for (let p = Math.max(0, Math.floor(from)); p < Math.min(100, Math.ceil(to)); p++)
       minutes += CHARGE_CURVE[Math.min(9, Math.floor(p / 10))];
     return Math.round(minutes);
@@ -1245,9 +1244,9 @@
         if (stops[next].charge) break;
       }
       const reserve = next < stops.length ? ARRIVE_CHARGER : route.endLevel;
-      // To the end of the trip with a high arrival wanted, up to 100 %.
-      const cap = next >= stops.length && route.endLevel > 50 ? 100 : CHARGE_MAX;
-      const target = Math.min(cap, Math.ceil(km / kmpp + reserve + 2));
+      // Just what the plan needs to the next stop (the server chose the stops
+      // so that this is the quickest), up to 100 %.
+      const target = Math.min(100, Math.ceil(km / kmpp + reserve + 2));
       const to = Math.max(arrive, target);
       level = to;
       return { arrive, chargeTo: to, minutes: chargeMinutes(arrive, to) };

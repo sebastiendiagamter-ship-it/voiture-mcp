@@ -58,17 +58,45 @@ describe("Superchargers for a long leg", () => {
     }
   });
 
-  it("chooses the farthest stations in reach, until the rest fits in one charge", async () => {
-    const { chooseStops } = await import("../src/app/superchargeurs");
-    const site = (alongKm: number, offKm = 0.5) => ({ name: `S${alongKm}`, lat: 0, lng: 0, alongKm, offKm });
-    // 680 km, 3.3 km per percent, leaving with 100 %: 297 km to arrive with 10 %.
-    const plan = chooseStops({ km: 680 }, [site(150), site(280), site(300), site(420), site(540)], 100, 3.3, 15);
+  it("finds the quickest stops: little detour, short charges at a low level", async () => {
+    const { optimizeStops } = await import("../src/app/superchargeurs");
+    const site = (alongKm: number, detourKm = 1) => ({
+      name: `S${alongKm}-${detourKm}`,
+      lat: 0,
+      lng: 0,
+      alongKm,
+      offKm: detourKm / 2,
+      detourKm,
+    });
+    const road = { km: 680, minutes: 400 };
+    const sites = [site(150), site(280), site(300), site(420), site(540), site(600, 46), site(590, 3)];
+    // Leaving with 100 %, 3.3 km per percent, 60 % wanted at the end.
+    const plan = optimizeStops(road, sites, 100, 3.3, 60);
     expect(plan.complete).toBe(true);
-    expect(plan.stops.map((s) => s.alongKm)).toEqual([280, 420, 540]);
-    // Nothing needed when the battery is enough.
-    expect(chooseStops({ km: 200 }, [site(100)], 90, 3.3, 15)).toEqual({ stops: [], complete: true });
-    // No station in reach.
-    expect(chooseStops({ km: 680 }, [site(400)], 60, 3.3, 15).complete).toBe(false);
+    const names = plan.stops.map((s) => s.name);
+    // The station with a 46 km detour is never chosen: the one next to it is.
+    expect(names).not.toContain("S600-46");
+    expect(names).toContain("S590-3");
+    for (const stop of plan.stops) {
+      expect(stop.arrive).toBeGreaterThanOrEqual(12);
+      expect(stop.chargeTo).toBeLessThanOrEqual(100);
+    }
+    // The last charge covers the end with 60 % left.
+    const last = plan.stops[plan.stops.length - 1];
+    expect(last && last.chargeTo - (680 - last.alongKm) / 3.3).toBeGreaterThanOrEqual(59);
+    // Nothing needed when the battery is enough; nothing in reach.
+    expect(optimizeStops({ km: 200 }, [site(100)], 90, 3.3, 15)).toMatchObject({ stops: [], complete: true });
+    expect(optimizeStops({ km: 680 }, [site(400)], 60, 3.3, 15).complete).toBe(false);
+  });
+
+  it("prefers several short charges to one long one when that is quicker", async () => {
+    const { optimizeStops, chargeMinutes } = await import("../src/app/superchargeurs");
+    expect(chargeMinutes(10, 50)).toBeLessThan(chargeMinutes(50, 90));
+    const site = (alongKm: number) => ({ name: `S${alongKm}`, lat: 0, lng: 0, alongKm, offKm: 0.2, detourKm: 1 });
+    const plan = optimizeStops({ km: 600, minutes: 360 }, [100, 200, 300, 400, 500].map(site), 100, 3.3, 20);
+    expect(plan.complete).toBe(true);
+    // No charge above 80 % on the way: going past it is slow.
+    for (const stop of plan.stops) expect(stop.chargeTo).toBeLessThanOrEqual(85);
   });
 
   it("plans the stops along the road from OSRM and OpenStreetMap", async () => {
