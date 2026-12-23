@@ -1119,6 +1119,7 @@
       ? Number(store.get("voiture.trajet-batterie"))
       : null,
     autoCharge: store.get("voiture.trajet-recharge") !== "0",
+    endReach: null,
     settingsOpen: false,
     // The departure time worked out to be on time at the first appointment.
     autoDepart: store.get("voiture.trajet-auto") !== "0",
@@ -1213,6 +1214,9 @@
     }
     return stops;
   }
+  /** The battery wanted at the end: the level chosen, or the best the
+   * Superchargers on the way allow when that one cannot be reached. */
+  const endGoal = () => (route.endReach !== null && route.endReach < route.endLevel ? route.endReach : route.endLevel);
   /** The battery when leaving (%): the one chosen, else the car's now. */
   function departLevel() {
     const c = charge();
@@ -1251,8 +1255,9 @@
       kmpp = sum(fast, "km") / sum(fast, "used");
       basis = `${fast.length} trajet${fast.length > 1 ? "s" : ""} sur voie rapide`;
     } else if (sum(usable, "km") >= 60) {
-      kmpp = sum(usable, "km") / sum(usable, "used") / 1.15;
-      basis = `${usable.length} trajets récents, +15 % pour l'autoroute`;
+      // Short winter trips already cost much (heating): little more for the motorway.
+      kmpp = sum(usable, "km") / sum(usable, "used") / 1.05;
+      basis = `${usable.length} trajets récents, +5 % pour l'autoroute`;
     }
     if (!kmpp) return;
     route.consumption = { kmpp, basis };
@@ -1277,7 +1282,7 @@
         km += legs[next] ? legs[next].km : 0;
         if (stops[next].charge) break;
       }
-      const reserve = next < stops.length ? ARRIVE_CHARGER : route.endLevel;
+      const reserve = next < stops.length ? ARRIVE_CHARGER : endGoal();
       // Just what the plan needs to the next stop (the server chose the stops
       // so that this is the quickest), up to 100 %.
       const target = Math.min(100, Math.ceil(km / kmpp + reserve + 2));
@@ -1378,6 +1383,10 @@
       if (response.ok) {
         const answer = await response.json();
         sites = Array.isArray(answer.sites) ? answer.sites : [];
+        if (low.end && answer.complete && typeof answer.endLevel === "number" && answer.endLevel < route.endLevel) {
+          route.endReach = answer.endLevel;
+          route.planInfo = `${route.endLevel} % à l'arrivée n'est pas possible avec les Superchargeurs du trajet : au mieux ${answer.endLevel} %.`;
+        }
         if (!answer.complete)
           note = sites.length
             ? `Pas assez de Superchargeurs trouvés pour aller jusqu'à ${low.place} : partez avec plus de batterie.`
@@ -1394,6 +1403,7 @@
     if (route.chargesFor !== tripFor) return renderRoute();
     for (const site of sites) route.charges.push({ ...site, before: low.before });
     route.planNote = note;
+    if (note) route.planInfo = "";
     renderRoute();
   }
   async function loadTimings(stops, stays) {
@@ -1704,6 +1714,8 @@
       route.charges = [];
       route.asked = new Set();
       route.planNote = "";
+      route.endReach = null;
+      route.planInfo = "";
       route.autoTries = 0;
       if (route.autoDepart) route.time = "";
     }
@@ -1729,7 +1741,7 @@
     const lowAt = levels
       ? levels.findIndex(
           (level, i) =>
-            !stops[i].charge && level.arrive < (i === stops.length - 1 ? route.endLevel : ARRIVE_CHARGER),
+            !stops[i].charge && level.arrive < (i === stops.length - 1 ? endGoal() : ARRIVE_CHARGER),
         )
       : -1;
     route.low = null;
@@ -1987,6 +1999,7 @@
     }
 
     if (route.planning) box.append(el("p", "note", "Recherche des Superchargeurs sur le trajet…"));
+    else if (route.planInfo && !route.planNote) box.append(el("p", "note amber", route.planInfo));
     else if (route.planNote) {
       box.append(el("p", "note amber", route.planNote));
       const again = el("button", "btn wide", "Chercher de nouveau les Superchargeurs");
@@ -6869,6 +6882,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     async retryCharges() {
       route.asked = new Set();
       route.planNote = "";
+      route.planInfo = "";
+      route.endReach = null;
       renderRoute();
       return "Recherche des Superchargeurs relancée.";
     },

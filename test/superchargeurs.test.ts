@@ -219,3 +219,43 @@ describe("Supercharger addresses", () => {
     expect(addressOf({})).toBe("");
   });
 });
+
+describe("Superchargers when the level asked at the end is out of reach", () => {
+  it("gives the best level reachable", async () => {
+    const listed = await env.OAUTH_KV.list({ prefix: "sc:" });
+    for (const key of listed.keys) await env.OAUTH_KV.delete(key.name);
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === "router.project-osrm.org")
+        return Response.json({
+          routes: [
+            {
+              distance: 400_000,
+              duration: 14_400,
+              geometry: {
+                coordinates: [
+                  [0, 45],
+                  [0, 48.6],
+                ],
+              },
+            },
+          ],
+        });
+      if (url.pathname.endsWith("/interpreter"))
+        return Response.json({
+          elements: [{ type: "node", lat: 47.2, lon: 0.0, tags: { name: "Tesla Supercharger Milieu" } }],
+        });
+      return Response.json({ ok: true, placeId: "" });
+    }) as typeof fetch;
+    // 80 % at the end would need a station near the end: the plan says what it can do.
+    const answer = (await (
+      await post(
+        { from: { lat: 45, lng: 0 }, to: { lat: 48.6, lng: 0 }, level: 100, kmPerPercent: 3, endLevel: 80 },
+        fetcher,
+      )
+    ).json()) as { sites: { name: string }[]; complete: boolean; endLevel: number };
+    expect(answer.complete).toBe(true);
+    expect(answer.endLevel).toBeLessThan(80);
+    expect(answer.sites.map((s) => s.name)).toEqual(["Tesla Supercharger Milieu"]);
+  });
+});
