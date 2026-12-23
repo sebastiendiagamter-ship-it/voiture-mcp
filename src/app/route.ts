@@ -14,6 +14,7 @@ import { readBoundedBody } from "../body";
 import type { Env } from "../env";
 import { callScript } from "./agenda";
 import { cleanAddress } from "./home";
+import { tollFreeVias } from "./peages";
 
 export const APP_ROUTE_PATH = "/app/route";
 const MAX_BODY_BYTES = 8_192;
@@ -113,6 +114,7 @@ export async function handleAppRoute(
   let raw: unknown;
   let wantTraffic = false;
   let wantShape = false;
+  let wantTollFree = false;
   let depart: string | undefined;
   try {
     const parsed = JSON.parse(new TextDecoder().decode(body)) as {
@@ -120,10 +122,12 @@ export async function handleAppRoute(
       traffic?: unknown;
       depart?: unknown;
       shape?: unknown;
+      tollFree?: unknown;
     };
     raw = parsed.points;
     wantTraffic = parsed.traffic === true;
     wantShape = parsed.shape === true;
+    wantTollFree = parsed.tollFree === true;
     depart = instant(parsed.depart);
   } catch {
     return Response.json({ error: "bad_request" }, { status: 400 });
@@ -131,6 +135,24 @@ export async function handleAppRoute(
   if (!Array.isArray(raw) || raw.length < 2 || raw.length > MAX_POINTS)
     return Response.json({ error: "bad_points" }, { status: 400 });
   const asked = raw.map(readPoint);
+  // {points: [from, to], tollFree: true} → the points to drive through to skip
+  // the tolls worth skipping (see peages.ts).
+  if (wantTollFree) {
+    const [a, b] = await Promise.all(
+      asked
+        .slice(0, 2)
+        .map((point) =>
+          !point
+            ? null
+            : "address" in point
+              ? locate(env, point.address, fetcher, () => wait(1100)).catch(() => null)
+              : point,
+        ),
+    );
+    if (!a || !b) return Response.json({ error: "not_found" }, { status: 404 });
+    const answer = await tollFreeVias(env, a, b, fetcher, wait);
+    return answer ? Response.json(answer) : Response.json({ error: "unavailable" }, { status: 502 });
+  }
   if (wantShape) return Response.json(await routeShape(env, asked, fetcher, wait));
   if (wantTraffic) {
     const legs = await trafficLegs(env, raw, asked, depart, fetcher);
