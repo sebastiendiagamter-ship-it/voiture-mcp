@@ -1958,7 +1958,7 @@
         `btn wide route-warm${done ? " done" : ""}`,
         done
           ? later
-            ? `✓ Préchauffage programmé pour ${route.time.replace(":", " h ")}`
+            ? `✓ Préchauffage à ${route.time.replace(":", " h ")}`
             : "✓ Préchauffage lancé"
           : later
             ? `🔥 Préchauffer pour ${route.time.replace(":", " h ")}`
