@@ -1088,7 +1088,7 @@
       : null,
     autoCharge: store.get("voiture.trajet-recharge") !== "0",
     // Battery wanted at the end of the trip (%).
-    endLevel: ["10", "20", "30", "40", "50"].includes(store.get("voiture.trajet-arrivee"))
+    endLevel: ["10", "20", "30", "40", "50", "60", "70", "80", "90", "100"].includes(store.get("voiture.trajet-arrivee"))
       ? Number(store.get("voiture.trajet-arrivee"))
       : 20,
     low: null,
@@ -1209,7 +1209,9 @@
         if (stops[next].charge) break;
       }
       const reserve = next < stops.length ? ARRIVE_CHARGER : route.endLevel;
-      const target = Math.min(CHARGE_MAX, Math.ceil(km / kmpp + reserve + 2));
+      // To the end of the trip with a high arrival wanted, up to 100 %.
+      const cap = next >= stops.length && route.endLevel > 50 ? 100 : CHARGE_MAX;
+      const target = Math.min(cap, Math.ceil(km / kmpp + reserve + 2));
       const to = Math.max(arrive, target);
       level = to;
       return { arrive, chargeTo: to, minutes: chargeMinutes(arrive, to) };
@@ -1431,7 +1433,7 @@
     wrap.append(battery);
     wrap.append(el("div", "route-label", "Batterie à l'arrivée, au moins"));
     const arrival = el("div", "seg route-arrival");
-    for (const value of [10, 20, 30, 40, 50]) {
+    for (const value of [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]) {
       const chip = el("button", route.endLevel === value ? "sel" : "", `${value} %`);
       chip.type = "button";
       chip.addEventListener("click", () => {
