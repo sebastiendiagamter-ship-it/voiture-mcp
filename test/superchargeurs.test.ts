@@ -2,6 +2,14 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleAppSuperchargers } from "../src/app/superchargeurs";
 
+// The national list needs a believable size: stations far away, in Corsica.
+const corsica = Array.from({ length: 160 }, (_, index) => ({
+  type: "node",
+  lat: 41.5 + index * 0.01,
+  lon: 9.3,
+  tags: { name: `Tesla Supercharger Corse ${index}` },
+}));
+
 const post = (body: unknown, fetcher: typeof fetch) =>
   handleAppSuperchargers(
     new Request("https://tesla-mcp.example/app/superchargeurs", { method: "POST", body: JSON.stringify(body) }),
@@ -124,6 +132,8 @@ describe("Superchargers for a long leg", () => {
             { type: "node", lat: 47.4, lon: 0.02, tags: { name: "Tesla Supercharger B" } },
             { type: "node", lat: 48.9, lon: 0.0, tags: { name: "Tesla Supercharger C" } },
             { type: "node", lat: 47.0, lon: 0.5, tags: { name: "Trop loin de la route" } },
+
+            ...corsica,
           ],
         });
       if (url.hostname === "script.google.com")
@@ -156,6 +166,8 @@ describe("Superchargers when a service is down", () => {
           elements: [
             { type: "node", lat: 47.0, lon: 0.15, tags: { name: "Tesla Supercharger Près de la ligne" } },
             { type: "node", lat: 47.1, lon: 0.0, tags: { name: "Tesla Destination Charger Hôtel" } },
+
+            ...corsica,
           ],
         });
       }
@@ -169,7 +181,7 @@ describe("Superchargers when a service is down", () => {
     overpassUp = false;
     const { allSuperchargers } = await import("../src/app/superchargeurs");
     const later = await allSuperchargers(env, fetcher, Date.now() + 40 * 86_400_000);
-    expect(later).toHaveLength(1);
+    expect(later).toHaveLength(1 + corsica.length);
   });
 });
 
@@ -201,6 +213,8 @@ describe("Which stations are Superchargers", () => {
     expect(isSupercharger({ operator: "Tesla", capacity: "2" })).toBe(false);
     expect(isSupercharger({ name: "Tesla Destination Charger", operator: "Tesla", capacity: "6" })).toBe(false);
     expect(isSupercharger({ name: "Ionity" })).toBe(false);
+    // Only « brand=Tesla, name=<town> »: a Supercharger.
+    expect(isSupercharger({ brand: "Tesla", name: "Bourg-Achard", "brand:wikidata": "Q17089620" })).toBe(true);
   });
 });
 
@@ -243,7 +257,7 @@ describe("Superchargers when the level asked at the end is out of reach", () => 
         });
       if (url.pathname.endsWith("/interpreter"))
         return Response.json({
-          elements: [{ type: "node", lat: 47.2, lon: 0.0, tags: { name: "Tesla Supercharger Milieu" } }],
+          elements: [{ type: "node", lat: 47.2, lon: 0.0, tags: { name: "Tesla Supercharger Milieu" } }, ...corsica],
         });
       return Response.json({ ok: true, placeId: "" });
     }) as typeof fetch;

@@ -244,11 +244,13 @@ export function isSupercharger(tags: Record<string, string>): boolean {
   if (/destination/i.test(said)) return false;
   if (/supercharg/i.test(said)) return true;
   if (Object.keys(tags).some((key) => key.startsWith("socket:tesla_supercharger"))) return true;
+  // Wikidata's « Tesla Supercharger » brand, often the only sure tag.
+  if (tags["brand:wikidata"] === "Q17089620") return true;
   // Tesla's own station with several stalls.
   return /tesla/i.test(said) && Number(tags.capacity) >= 4;
 }
 
-const ALL_SITES_KEY = "sc:fr:v3";
+const ALL_SITES_KEY = "sc:fr:v4";
 const ALL_SITES_FRESH_MS = 30 * 86_400_000;
 
 /** The address of a station from its OpenStreetMap tags; "" when none. */
@@ -277,7 +279,7 @@ async function refreshSuperchargers(env: Env, fetcher: typeof fetch, now: number
   const query =
     // Tagged in many ways in France: brand « Tesla Supercharger », name
     // « Superchargeur Tesla … », operator Tesla.
-    '[out:json][timeout:90][bbox:41.2,-5.6,51.3,9.9];(nwr["amenity"="charging_station"]["brand"~"Tesla",i];nwr["amenity"="charging_station"]["operator"~"Tesla",i];nwr["amenity"="charging_station"]["name"~"Supercharg",i];);out center 3000;';
+    '[out:json][timeout:90][bbox:41.2,-5.6,51.3,9.9];(nwr["amenity"="charging_station"]["brand"~"Tesla",i];nwr["amenity"="charging_station"]["operator"~"Tesla",i];nwr["amenity"="charging_station"]["name"~"Supercharg",i];nwr["amenity"="charging_station"]["brand:wikidata"="Q17089620"];);out tags center;';
   const ask = async (server: string) => {
     const response = await fetcher(server, {
       method: "POST",
@@ -287,8 +289,11 @@ async function refreshSuperchargers(env: Env, fetcher: typeof fetch, now: number
     });
     if (!response.ok) throw new Error(String(response.status));
     const answer = (await response.json()) as {
+      remark?: string;
       elements?: { lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[];
     };
+    // A cut answer (timeout, memory) would keep a partial list for a month.
+    if (answer.remark && /error|timed out|out of memory/i.test(answer.remark)) throw new Error(answer.remark);
     if (!answer.elements?.length) throw new Error("no elements");
     return answer.elements;
   };
@@ -310,6 +315,8 @@ async function refreshSuperchargers(env: Env, fetcher: typeof fetch, now: number
     const address = addressOf(tags);
     sites.push({ name, lat: at.lat, lng: at.lon, ...(address && { address }) });
   }
+  // Far fewer than the few hundred stations around France: a broken answer.
+  if (sites.length < 150) return null;
   await env.OAUTH_KV.put(ALL_SITES_KEY, JSON.stringify({ at: now, sites }), { expirationTtl: 180 * 86_400 }).catch(
     () => {},
   );
@@ -524,6 +531,18 @@ async function planSites(
   // The level asked at the end, or the best one reachable (5 % less each try).
   let reached = endLevel;
   let plan = optimizeStops(road, placed, level, kmPerPercent, reached);
+  if (!plan.complete && sites) {
+    // Out of reach with the list: OpenStreetMap's search along the road may
+    // know stations the list missed (tagged another way).
+    const more = await sitesBySearch(env, road, fetcher, wait).catch(() => []);
+    for (const site of more) {
+      if (placed.some((other) => kmBetween(other, site) < 0.5)) continue;
+      const on = placeOnRoad(road, site);
+      const extra = { ...site, ...on, detourKm: detourKm(road, site, on.alongKm) };
+      if (extra.offKm <= 35 && extra.detourKm <= 60) placed.push(extra);
+    }
+    plan = optimizeStops(road, placed, level, kmPerPercent, reached);
+  }
   while (!plan.complete && reached > ARRIVE_MIN) {
     reached = Math.max(ARRIVE_MIN, reached - 5);
     plan = optimizeStops(road, placed, level, kmPerPercent, reached);
