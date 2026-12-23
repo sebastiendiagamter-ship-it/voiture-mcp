@@ -250,7 +250,7 @@ export function isSupercharger(tags: Record<string, string>): boolean {
   return /tesla/i.test(said) && Number(tags.capacity) >= 4;
 }
 
-const ALL_SITES_KEY = "sc:fr:v4";
+const ALL_SITES_KEY = "sc:fr:v5";
 const ALL_SITES_FRESH_MS = 30 * 86_400_000;
 
 /** The address of a station from its OpenStreetMap tags; "" when none. */
@@ -262,7 +262,7 @@ export function addressOf(tags: Record<string, string>): string {
 }
 
 type KeptSites = { at: number; sites: Site[] };
-const DOWN_KEY = "sc:fr:down";
+const DOWN_KEY = "sc:fr:down:v5";
 
 /** The list of stations kept, and whether it is less than a month old. */
 async function keptSuperchargers(env: Env, now: number): Promise<{ sites: Site[]; fresh: boolean } | null> {
@@ -271,15 +271,61 @@ async function keptSuperchargers(env: Env, now: number): Promise<{ sites: Site[]
   return { sites: kept.sites, fresh: now - kept.at < ALL_SITES_FRESH_MS };
 }
 
+type Element = { lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
+const CSV_TAGS = [
+  "name",
+  "name:fr",
+  "brand",
+  "operator",
+  "network",
+  "brand:wikidata",
+  "capacity",
+  "addr:full",
+  "addr:housenumber",
+  "addr:street",
+  "addr:postcode",
+  "addr:city",
+];
+
+/** Overpass's JSON answer; a cut answer (timeout, memory) throws, so that a
+ * partial list is never kept for a month. */
+function elementsOfJson(text: string): Element[] {
+  const answer = JSON.parse(text) as { remark?: string; elements?: Element[] };
+  if (answer.remark && /error|timed out|out of memory/i.test(answer.remark)) throw new Error(answer.remark);
+  return answer.elements ?? [];
+}
+
+/** Overpass's table: a header line, then one station a line, tab-separated. */
+export function elementsOfCsv(text: string): Element[] {
+  if (/runtime error|timed out|out of memory/i.test(text.slice(-2000))) throw new Error("overpass cut");
+  const lines = text.split("\n").filter((line) => line.trim());
+  const header = (lines.shift() ?? "").split("\t");
+  const elements: Element[] = [];
+  for (const line of lines) {
+    const cells = line.split("\t");
+    const tags: Record<string, string> = {};
+    let lat = Number.NaN;
+    let lon = Number.NaN;
+    header.forEach((name, index) => {
+      const value = (cells[index] ?? "").trim();
+      if (name === "@lat") lat = Number(value);
+      else if (name === "@lon") lon = Number(value);
+      else if (value) tags[name] = value;
+    });
+    if (Number.isFinite(lat) && Number.isFinite(lon)) elements.push({ lat, lon, tags });
+  }
+  return elements;
+}
+
 /** Every Tesla Supercharger in France and around, asked again to OpenStreetMap
  * (Overpass) and kept; null when Overpass turns the Worker away (then not
  * asked again for an hour). */
 async function refreshSuperchargers(env: Env, fetcher: typeof fetch, now: number): Promise<Site[] | null> {
   if (await env.OAUTH_KV.get(DOWN_KEY).catch(() => null)) return null;
-  const query =
-    // Tagged in many ways in France: brand « Tesla Supercharger », name
-    // « Superchargeur Tesla … », operator Tesla.
-    '[out:json][timeout:90][bbox:41.2,-5.6,51.3,9.9];(nwr["amenity"="charging_station"]["brand"~"Tesla",i];nwr["amenity"="charging_station"]["operator"~"Tesla",i];nwr["amenity"="charging_station"]["name"~"Supercharg",i];nwr["amenity"="charging_station"]["brand:wikidata"="Q17089620"];);out tags center;';
+  // Tagged in many ways in France: brand « Tesla Supercharger », name
+  // « Superchargeur Tesla … », operator Tesla. Asked as a small table (CSV):
+  // a few hundred kB, quick to read, where JSON with every tag weighs MB.
+  const query = `[out:csv(::lat,::lon,${CSV_TAGS.map((tag) => `"${tag}"`).join(",")};true;"\t")][timeout:90][bbox:41.2,-5.6,51.3,9.9];(nwr["amenity"="charging_station"]["brand"~"Tesla|Supercharg",i];nwr["amenity"="charging_station"]["operator"~"Tesla",i];nwr["amenity"="charging_station"]["network"~"Tesla|Supercharg",i];nwr["amenity"="charging_station"]["name"~"Supercharg",i];nwr["amenity"="charging_station"]["brand:wikidata"="Q17089620"];);out center;`;
   const ask = async (server: string) => {
     const response = await fetcher(server, {
       method: "POST",
@@ -288,14 +334,10 @@ async function refreshSuperchargers(env: Env, fetcher: typeof fetch, now: number
       signal: AbortSignal.timeout(60_000),
     });
     if (!response.ok) throw new Error(String(response.status));
-    const answer = (await response.json()) as {
-      remark?: string;
-      elements?: { lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[];
-    };
-    // A cut answer (timeout, memory) would keep a partial list for a month.
-    if (answer.remark && /error|timed out|out of memory/i.test(answer.remark)) throw new Error(answer.remark);
-    if (!answer.elements?.length) throw new Error("no elements");
-    return answer.elements;
+    const text = await response.text();
+    const elements = text.trimStart().startsWith("{") ? elementsOfJson(text) : elementsOfCsv(text);
+    if (!elements.length) throw new Error("no elements");
+    return elements;
   };
   let elements: Awaited<ReturnType<typeof ask>>;
   try {

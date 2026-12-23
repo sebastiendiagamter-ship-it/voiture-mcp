@@ -273,3 +273,17 @@ describe("Superchargers when the level asked at the end is out of reach", () => 
     expect(answer.sites.map((s) => s.name)).toEqual(["Tesla Supercharger Milieu"]);
   });
 });
+
+describe("Overpass's table of stations", () => {
+  it("reads the header, the coordinates and the tags", async () => {
+    const { elementsOfCsv } = await import("../src/app/superchargeurs");
+    const text =
+      "@lat\t@lon\tname\tbrand\tbrand:wikidata\n" +
+      "49.3550\t0.8150\tBourg-Achard\tTesla\tQ17089620\n" +
+      "bad\t0\tRien\t\t\n";
+    expect(elementsOfCsv(text)).toEqual([
+      { lat: 49.355, lon: 0.815, tags: { name: "Bourg-Achard", brand: "Tesla", "brand:wikidata": "Q17089620" } },
+    ]);
+    expect(() => elementsOfCsv("@lat\t@lon\nruntime error: Query timed out")).toThrow();
+  });
+});
