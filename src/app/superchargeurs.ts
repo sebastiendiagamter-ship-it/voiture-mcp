@@ -194,7 +194,17 @@ export function straightRoad(from: Coords, to: Coords): Road {
   return { points, along: points.map((_p, k) => (crow * 1.25 * k) / steps), km: crow * 1.25, approx: true };
 }
 
-const ALL_SITES_KEY = "sc:fr:v2";
+/** A Supercharger, not a Tesla charger at a hotel or a car park. */
+export function isSupercharger(tags: Record<string, string>): boolean {
+  const said = `${tags.name ?? ""} ${tags.brand ?? ""} ${tags.network ?? ""} ${tags.operator ?? ""}`;
+  if (/destination/i.test(said)) return false;
+  if (/supercharg/i.test(said)) return true;
+  if (Object.keys(tags).some((key) => key.startsWith("socket:tesla_supercharger"))) return true;
+  // Tesla's own station with several stalls.
+  return /tesla/i.test(said) && Number(tags.capacity) >= 4;
+}
+
+const ALL_SITES_KEY = "sc:fr:v3";
 const ALL_SITES_FRESH_MS = 30 * 86_400_000;
 
 /** Every Tesla Supercharger in France and around (OpenStreetMap), asked at
@@ -206,7 +216,9 @@ export async function allSuperchargers(env: Env, fetcher: typeof fetch, now = Da
   } | null;
   if (kept && now - kept.at < ALL_SITES_FRESH_MS && kept.sites.length) return kept.sites;
   const query =
-    '[out:json][timeout:60][bbox:41.2,-5.6,51.3,9.9];(nwr["amenity"="charging_station"]["brand"~"Supercharger",i];nwr["amenity"="charging_station"]["name"~"Supercharger",i];);out center 2000;';
+    // Tagged in many ways in France: brand « Tesla Supercharger », name
+    // « Superchargeur Tesla … », operator Tesla.
+    '[out:json][timeout:90][bbox:41.2,-5.6,51.3,9.9];(nwr["amenity"="charging_station"]["brand"~"Tesla",i];nwr["amenity"="charging_station"]["operator"~"Tesla",i];nwr["amenity"="charging_station"]["name"~"Supercharg",i];);out center 3000;';
   const ask = async (server: string) => {
     const response = await fetcher(server, {
       method: "POST",
@@ -233,7 +245,7 @@ export async function allSuperchargers(env: Env, fetcher: typeof fetch, now = Da
     const at = element.center ?? (element.lat !== undefined ? { lat: element.lat, lon: element.lon ?? 0 } : null);
     if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lon)) continue;
     const tags = element.tags ?? {};
-    if (/destination/i.test(`${tags.name ?? ""} ${tags.brand ?? ""}`)) continue;
+    if (!isSupercharger(tags)) continue;
     const name = (tags.name || tags["name:fr"] || "Superchargeur Tesla").slice(0, 80);
     if (sites.some((site) => kmBetween(site, { lat: at.lat, lng: at.lon }) < 0.3)) continue;
     sites.push({ name, lat: at.lat, lng: at.lon });
@@ -268,7 +280,9 @@ export function chooseStops(
     at = choice.alongKm;
     // A high arrival wanted: the last charge may go up to 100 %.
     const lastCap = endLevel > 50 ? 100 : CHARGE_MAX;
-    battery = (road.km - at) / kmPerPercent <= lastCap - endLevel ? lastCap : CHARGE_MAX;
+    // Back from the station to the road, then the rest of the way.
+    const back = (choice.offKm * 1.3) / kmPerPercent;
+    battery = ((road.km - at) / kmPerPercent <= lastCap - endLevel - back ? lastCap : CHARGE_MAX) - back;
   }
   return { stops, complete: false };
 }
@@ -336,7 +350,8 @@ async function planSites(
   const stations = sites ?? (await sitesBySearch(road, fetcher, wait).catch(() => null));
   if (!stations?.length) return Response.json({ error: "unavailable" }, { status: 502 });
   // Along a straight line the motorway can be some way off.
-  const corridor = road.approx ? 25 : 6;
+  // Tesla's planner goes up to some 20 km off the fastest road for a station.
+  const corridor = road.approx ? 35 : 25;
   const placed = stations
     .map((site) => ({ ...site, ...placeOnRoad(road, site) }))
     .filter((site) => site.offKm <= corridor);
