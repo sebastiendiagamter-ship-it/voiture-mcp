@@ -163,3 +163,15 @@ describe("Superchargers from the search when Overpass is down", () => {
     expect(answer.sites.map((s) => s.name)).toEqual(["Tesla Supercharger Châtellerault"]);
   });
 });
+
+describe("Which stations are Superchargers", () => {
+  it("knows the French ways of tagging them", async () => {
+    const { isSupercharger } = await import("../src/app/superchargeurs");
+    expect(isSupercharger({ name: "Superchargeur Tesla Bourg-Achard" })).toBe(true);
+    expect(isSupercharger({ brand: "Tesla Supercharger", name: "Bourg-Achard" })).toBe(true);
+    expect(isSupercharger({ operator: "Tesla", capacity: "12" })).toBe(true);
+    expect(isSupercharger({ operator: "Tesla", capacity: "2" })).toBe(false);
+    expect(isSupercharger({ name: "Tesla Destination Charger", operator: "Tesla", capacity: "6" })).toBe(false);
+    expect(isSupercharger({ name: "Ionity" })).toBe(false);
+  });
+});
