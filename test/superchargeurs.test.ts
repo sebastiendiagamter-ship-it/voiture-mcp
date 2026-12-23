@@ -175,3 +175,19 @@ describe("Which stations are Superchargers", () => {
     expect(isSupercharger({ name: "Ionity" })).toBe(false);
   });
 });
+
+describe("Supercharger addresses", () => {
+  it("reads the address from OpenStreetMap's tags", async () => {
+    const { addressOf } = await import("../src/app/superchargeurs");
+    expect(
+      addressOf({
+        "addr:housenumber": "2",
+        "addr:street": "Rue du Commerce",
+        "addr:postcode": "27310",
+        "addr:city": "Bourg-Achard",
+      }),
+    ).toBe("2 Rue du Commerce, 27310 Bourg-Achard");
+    expect(addressOf({ "addr:full": "Aire de Vouillé, A10" })).toBe("Aire de Vouillé, A10");
+    expect(addressOf({})).toBe("");
+  });
+});

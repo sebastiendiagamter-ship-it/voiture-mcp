@@ -1794,6 +1794,7 @@
         : `Recharge ≈ ${CHARGE_STOP_MIN} min`;
       text.append(
         el("span", "route-title", stop.site.name),
+        ...(stop.site.address ? [el("span", "route-place", stop.site.address)] : []),
         el(
           "span",
           "route-place",
@@ -6785,7 +6786,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
           title: stop.ev || stop.charge ? `🚗 Trajet → ${to}` : "🚗 Retour à la maison",
           start: new Date(leave).toISOString(),
           end: new Date(eta.arrive).toISOString(),
-          place: stop.charge ? `${stop.site.name} (${stop.point.lat}, ${stop.point.lng})` : stop.place,
+          place: stop.charge
+            ? stop.site.address
+              ? `${stop.site.name}, ${stop.site.address}`
+              : `${stop.site.name} (${stop.point.lat}, ${stop.point.lng})`
+            : stop.place,
           notes: notes.join(" · "),
           alarm: 10,
         });
@@ -6794,7 +6799,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
             title: `⚡ Recharge · ${stop.site.name}`,
             start: new Date(eta.arrive).toISOString(),
             end: new Date(eta.leave).toISOString(),
-            place: `${stop.site.name} (${stop.point.lat}, ${stop.point.lng})`,
+            place: stop.site.address
+              ? `${stop.site.name}, ${stop.site.address}`
+              : `${stop.site.name} (${stop.point.lat}, ${stop.point.lng})`,
             notes: battery && battery.minutes ? `De ${Math.max(0, battery.arrive)} à ${battery.chargeTo} % · ≈ ${battery.minutes} min` : "",
           });
       });
