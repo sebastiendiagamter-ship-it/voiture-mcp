@@ -1222,7 +1222,41 @@
   function kmPerPercent() {
     const c = charge();
     if (!num(c.battery_range) || !num(c.battery_level) || c.battery_level <= 0) return null;
-    return ((c.battery_range * 1.609344) / c.battery_level) * 0.9;
+    const rated = (c.battery_range * 1.609344) / c.battery_level;
+    const real = route.consumption;
+    // The car's own figure in recent weeks, kept within reason of its rated range.
+    if (real && num(real.kmpp)) return Math.min(rated * 1.05, Math.max(rated * 0.55, real.kmpp));
+    return rated * 0.9;
+  }
+  /** Km per percent from the trips of the Carnet: the owner's real
+   * consumption (this season, his way of driving). Motorway trips (75 km/h or
+   * more on average) when there are enough of them, otherwise every trip with
+   * 15 % more for the motorway. */
+  async function loadConsumption() {
+    if (route.consumptionAt && Date.now() - route.consumptionAt < 30 * 60_000) return;
+    route.consumptionAt = Date.now();
+    let trips = [];
+    try {
+      ({ trips } = await carnetRequest({}));
+    } catch {
+      return;
+    }
+    const usable = (trips || []).filter((t) => num(t.km) && num(t.used) && t.km >= 10 && t.used >= 3);
+    const speed = (t) => t.km / Math.max(1, (new Date(t.end) - new Date(t.start)) / 3_600_000);
+    const fast = usable.filter((t) => speed(t) >= 75);
+    const sum = (list, key) => list.reduce((total, t) => total + t[key], 0);
+    let kmpp = null;
+    let basis = "";
+    if (sum(fast, "km") >= 100) {
+      kmpp = sum(fast, "km") / sum(fast, "used");
+      basis = `${fast.length} trajet${fast.length > 1 ? "s" : ""} sur voie rapide`;
+    } else if (sum(usable, "km") >= 60) {
+      kmpp = sum(usable, "km") / sum(usable, "used") / 1.15;
+      basis = `${usable.length} trajets récents, +15 % pour l'autoroute`;
+    }
+    if (!kmpp) return;
+    route.consumption = { kmpp, basis };
+    renderRoute();
   }
   /** For each stop: battery on arriving, and at a Supercharger the charge
    * needed (to reach the next one with 10 %, or the end of the day with 15 %,
@@ -1284,6 +1318,36 @@
       return { leg, arrive, late: Math.round((arrive - start) / 60_000) };
     });
   }
+  /** The car's own navigation: next stop (often a Supercharger Tesla added),
+   * battery and time on arriving, traffic delay. Tried a few times, the car
+   * takes some seconds to work out its route. */
+  async function readTeslaRoute(tries) {
+    for (let i = 0; i < tries; i++) {
+      if (i) await sleep(4000);
+      const read = await callTool("tesla_vehicle_data", { endpoints: ["drive_state", "location_data"] }).catch(
+        () => null,
+      );
+      if (read && !read.ok && read.data && read.data.error === "vehicle_asleep") {
+        await wakeAndWait(true).catch(() => {});
+        continue;
+      }
+      const g = (read && read.ok && ((read.data.data || read.data).drive_state || {})) || {};
+      if (typeof g.active_route_destination === "string" && g.active_route_destination) {
+        route.tesla = {
+          destination: g.active_route_destination,
+          energy: num(g.active_route_energy_at_arrival) ? g.active_route_energy_at_arrival : null,
+          minutes: num(g.active_route_minutes_to_arrival) ? g.active_route_minutes_to_arrival : null,
+          km: num(g.active_route_miles_to_arrival) ? g.active_route_miles_to_arrival * 1.609344 : null,
+          traffic: num(g.active_route_traffic_minutes_delay) ? g.active_route_traffic_minutes_delay : 0,
+          at: Date.now(),
+        };
+        return renderRoute();
+      }
+    }
+    route.tesla = { none: true };
+    renderRoute();
+  }
+
   /** The Superchargers for the leg that runs short, asked once for each leg. */
   async function planCharges(low) {
     const kmpp = kmPerPercent();
@@ -1633,6 +1697,7 @@
       departLevel() === null ? null : Math.round(departLevel()),
       route.autoCharge,
       route.endLevel,
+      kmPerPercent() === null ? null : Math.round(kmPerPercent() * 10),
     ]);
     if (route.chargesFor !== tripFor) {
       route.chargesFor = tripFor;
@@ -1643,6 +1708,7 @@
       if (route.autoDepart) route.time = "";
     }
 
+    loadConsumption();
     // The timeline: driving times from the departure place (with the time
     // spent charging), and when each appointment is reached.
     const stops = routeLegsPlan();
@@ -1750,6 +1816,17 @@
       const end = levels && levels[lastAt] ? Math.max(0, levels[lastAt].arrive) : null;
       if (end !== null) parts.push(`${end} % à la fin`);
       sum.append(el("p", "route-sum-facts", parts.join(" · ")));
+      const kmpp = kmPerPercent();
+      if (kmpp)
+        sum.append(
+          el(
+            "p",
+            "route-sum-small",
+            route.consumption
+              ? `Ta consommation réelle : ${kmpp.toFixed(1).replace(".", ",")} km par % (${route.consumption.basis}).`
+              : `Consommation estimée : ${kmpp.toFixed(1).replace(".", ",")} km par % (autonomie de la voiture − 10 %).`,
+          ),
+        );
       sum.append(
         el(
           "p",
@@ -1763,6 +1840,37 @@
       );
     }
     if (sum.childNodes.length) box.append(sum);
+    // What the car itself works out, once the trip is sent.
+    if (route.tesla) {
+      const t = route.tesla;
+      const card = el("div", "route-tesla");
+      card.append(el("p", "route-tesla-head", "Calcul de la voiture (Tesla)"));
+      if (t.loading) card.append(el("p", "", "Lecture du trajet calculé par la voiture…"));
+      else if (t.none) card.append(el("p", "", "Pas encore de trajet en cours dans la voiture."));
+      else {
+        const arrive = t.minutes !== null ? hm(new Date(t.at + t.minutes * 60_000)) : "";
+        card.append(
+          el("p", "route-tesla-big", `Prochaine étape : ${t.destination}`),
+          el(
+            "p",
+            "",
+            [
+              arrive ? `arrivée ${arrive}` : "",
+              t.energy !== null ? `avec ${Math.round(t.energy)} %` : "",
+              t.km !== null ? `${Math.round(t.km)} km` : "",
+              t.traffic ? `trafic +${Math.round(t.traffic)} min` : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+        );
+      }
+      const again = el("button", "btn", "Actualiser le calcul de la voiture");
+      again.type = "button";
+      again.dataset.run = "refreshTesla";
+      card.append(again);
+      box.append(card);
+    }
     const etaLine = (eta) => {
       if (!eta || !eta.leg) return null;
       const parts = [`≈ ${eta.leg.minutes} min · ${String(eta.leg.km).replace(".", ",")} km`];
@@ -6729,6 +6837,15 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     },
     // A one-time preconditioning at the chosen departure time, where the
     // car is parked: the cabin is ready when the trip starts.
+    async refreshTesla() {
+      // Asleep, the car is woken (the owner asked for it) to read its plan.
+      if (carState === "asleep") await wakeAndWait();
+      route.tesla = { loading: true };
+      renderRoute();
+      await readTeslaRoute(4);
+      if (!route.tesla || !route.tesla.destination) throw new Error("La voiture n'a pas de trajet en cours.");
+      return "Calcul de la voiture mis à jour.";
+    },
     async warmNow() {
       if (!climate().is_climate_on) await command("tesla_climate_start");
       return "Préchauffage lancé : la voiture chauffe l'habitacle.";
@@ -6882,6 +6999,10 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         .slice(0, 20);
       if (!ids.length) throw new Error("Aucune étape trouvée sur Google Maps.");
       await command("tesla_navigation_send_waypoints", { place_ids: ids });
+      // The car now works out its own plan: read it as soon as it shows.
+      route.tesla = { loading: true };
+      renderRoute();
+      readTeslaRoute(8);
       return `Trajet de ${ids.length} étape${ids.length > 1 ? "s" : ""} envoyé à la voiture.`;
     },
     async homeSave() {
