@@ -2149,9 +2149,8 @@
     }
 
     if (route.planning) box.append(el("p", "note", "Recherche des Superchargeurs sur le trajet…"));
-    else if (route.planInfo && !route.planNote) box.append(el("p", "note amber", route.planInfo));
-    else if (route.planNote) {
-      box.append(el("p", "note amber", route.planNote));
+    else if (route.planInfo || route.planNote) {
+      box.append(el("p", "note amber", route.planNote || route.planInfo));
       const again = el("button", "btn wide", "Chercher de nouveau les Superchargeurs");
       again.type = "button";
       again.dataset.run = "retryCharges";
@@ -7034,6 +7033,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       return `Voiture préparée pour un départ à ${route.time.replace(":", " h ")} : l'habitacle sera à température.`;
     },
     async retryCharges() {
+      route.charges = [];
       route.asked = new Set();
       route.planNote = "";
       route.planInfo = "";
