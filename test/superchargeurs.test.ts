@@ -110,3 +110,56 @@ describe("Superchargers for a long leg", () => {
     expect(answer.sites[0]?.placeId).toBe("ChIJN1t_tDeuEmsRUsoyG83frY4");
   });
 });
+
+describe("Superchargers when a service is down", () => {
+  beforeEach(async () => {
+    const listed = await env.OAUTH_KV.list({ prefix: "sc:" });
+    for (const key of listed.keys) await env.OAUTH_KV.delete(key.name);
+  });
+
+  it("follows a straight line when the router fails, and keeps the last list of stations", async () => {
+    let overpassUp = true;
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === "router.project-osrm.org") return new Response("busy", { status: 503 });
+      if (url.pathname.endsWith("/interpreter")) {
+        if (!overpassUp) return new Response("busy", { status: 429 });
+        return Response.json({
+          elements: [
+            { type: "node", lat: 47.0, lon: 0.15, tags: { name: "Tesla Supercharger Près de la ligne" } },
+            { type: "node", lat: 47.1, lon: 0.0, tags: { name: "Tesla Destination Charger Hôtel" } },
+          ],
+        });
+      }
+      return Response.json({ ok: true, placeId: "" });
+    }) as typeof fetch;
+    const ask = { from: { lat: 45, lng: 0 }, to: { lat: 48.5, lng: 0 }, level: 100, kmPerPercent: 3.5 };
+    const first = (await (await post(ask, fetcher)).json()) as { sites: { name: string }[]; complete: boolean };
+    expect(first.sites.map((s) => s.name)).toEqual(["Tesla Supercharger Près de la ligne"]);
+    expect(first.complete).toBe(true);
+    // Overpass down a month later: the list kept is used.
+    overpassUp = false;
+    const { allSuperchargers } = await import("../src/app/superchargeurs");
+    const later = await allSuperchargers(env, fetcher, Date.now() + 40 * 86_400_000);
+    expect(later).toHaveLength(1);
+  });
+});
+
+describe("Superchargers from the search when Overpass is down", () => {
+  it("asks Nominatim along the road", async () => {
+    const listed = await env.OAUTH_KV.list({ prefix: "sc:" });
+    for (const key of listed.keys) await env.OAUTH_KV.delete(key.name);
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === "router.project-osrm.org" || url.pathname.endsWith("/interpreter"))
+        return new Response("busy", { status: 503 });
+      if (url.hostname === "nominatim.openstreetmap.org")
+        return Response.json([{ lat: "47.0", lon: "0.1", name: "Tesla Supercharger Châtellerault" }]);
+      return Response.json({ ok: true, placeId: "" });
+    }) as typeof fetch;
+    const answer = (await (
+      await post({ from: { lat: 45, lng: 0 }, to: { lat: 48.5, lng: 0 }, level: 100, kmPerPercent: 3.5 }, fetcher)
+    ).json()) as { sites: { name: string }[] };
+    expect(answer.sites.map((s) => s.name)).toEqual(["Tesla Supercharger Châtellerault"]);
+  });
+});

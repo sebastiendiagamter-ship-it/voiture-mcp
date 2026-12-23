@@ -1717,7 +1717,14 @@
     }
 
     if (route.planning) box.append(el("p", "note", "Recherche des Superchargeurs sur le trajet…"));
-    else if (route.planNote) box.append(el("p", "note amber", route.planNote));
+    else if (route.planNote) {
+      box.append(el("p", "note amber", route.planNote));
+      const again = el("button", "btn wide", "Chercher de nouveau les Superchargeurs");
+      again.type = "button";
+      again.dataset.run = "retryCharges";
+      again.style.marginBottom = "8px";
+      box.append(again);
+    }
     if (route.low && !route.planning) {
       const left = Math.max(0, route.low.level);
       if (!route.autoCharge || route.planNote)
@@ -6539,6 +6546,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         longitude: g.longitude,
       });
       return `Voiture préparée pour un départ à ${route.time.replace(":", " h ")} : l'habitacle sera à température.`;
+    },
+    async retryCharges() {
+      route.asked = new Set();
+      route.planNote = "";
+      renderRoute();
+      return "Recherche des Superchargeurs relancée.";
     },
     async dropCharger() {
       route.charges = [];
