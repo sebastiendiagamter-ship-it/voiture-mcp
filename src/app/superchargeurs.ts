@@ -266,7 +266,9 @@ export function chooseStops(
     if (!choice) return { stops, complete: false };
     stops.push(choice);
     at = choice.alongKm;
-    battery = CHARGE_MAX;
+    // A high arrival wanted: the last charge may go up to 100 %.
+    const lastCap = endLevel > 50 ? 100 : CHARGE_MAX;
+    battery = (road.km - at) / kmPerPercent <= lastCap - endLevel ? lastCap : CHARGE_MAX;
   }
   return { stops, complete: false };
 }
@@ -323,7 +325,7 @@ async function planSites(
   const level = Math.max(0, Math.min(100, ask.level));
   const kmPerPercent = Math.max(0.5, Math.min(10, ask.kmPerPercent));
   const endLevel =
-    typeof ask.endLevel === "number" && Number.isFinite(ask.endLevel) ? Math.max(0, Math.min(50, ask.endLevel)) : 15;
+    typeof ask.endLevel === "number" && Number.isFinite(ask.endLevel) ? Math.max(0, Math.min(100, ask.endLevel)) : 15;
   // The road and the stations at the same time; a straight line if the router fails.
   const [found, sites] = await Promise.all([
     roadBetween(from, to, fetcher).catch(() => null),
