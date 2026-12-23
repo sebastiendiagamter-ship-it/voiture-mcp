@@ -1594,7 +1594,7 @@
     for (const [key, label] of [
       ["now", "Maintenant"],
       ["auto", "Pour être à l'heure"],
-      ["time", "À une heure"],
+      ["time", "Autre heure"],
     ]) {
       if (key === "now" && !today) continue;
       const mode = route.when === "now" ? "now" : route.autoDepart ? "auto" : "time";
@@ -1647,7 +1647,7 @@
     const tolls = el("div", "seg route-tolls");
     for (const [on, label] of [
       [false, "Autoroute"],
-      [true, "Éviter les péages (≤ +10 %)"],
+      [true, "Sans péage (≤ +10 %)"],
     ]) {
       const chip = el("button", route.tollFree === on ? "sel" : "", label);
       chip.type = "button";
