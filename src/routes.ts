@@ -301,11 +301,11 @@ async function handleAppTripAgendaRoute(request: Request, env: Env): Promise<Res
   return handleAppTripAgenda(request, env);
 }
 
-async function handleAppSuperchargersRoute(request: Request, env: Env): Promise<Response> {
+async function handleAppSuperchargersRoute(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const auth = await appCookieAuthenticator.authenticate(request, env);
   if (!auth.ok) return auth.response;
   if (!(await unlockValid(request, env))) return Response.json({ error: "locked" }, { status: 403 });
-  return handleAppSuperchargers(request, env);
+  return handleAppSuperchargers(request, env, fetch, undefined, (work) => ctx.waitUntil(work.catch(() => {})));
 }
 
 /** /app/battery: the battery card's figures, behind the same cookie and
@@ -430,7 +430,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext, options:
   // The .ics file: the one-time link from the POST is its only key.
   if (url.pathname === APP_TRIP_AGENDA_PATH && request.method === "GET") return handleTripAgendaFile(url, env);
   if (url.pathname === APP_SUPERCHARGERS_PATH && request.method === "POST")
-    return handleAppSuperchargersRoute(request, env);
+    return handleAppSuperchargersRoute(request, env, ctx);
   if (url.pathname === APP_BILAN_PATH && request.method === "POST") return handleAppBilanRoute(request, env);
   if (url.pathname === APP_CARNET_PATH && request.method === "POST") return handleAppCarnetRoute(request, env);
   if (url.pathname === APP_BORNE_PATH && request.method === "POST") return handleAppBorneRoute(request, env);

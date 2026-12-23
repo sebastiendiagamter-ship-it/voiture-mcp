@@ -26,7 +26,7 @@ const SITES_TTL = 30 * 86_400;
 const MAX_RADIUS_M = 40_000;
 
 type Coords = { lat: number; lng: number };
-export type Site = { name: string; lat: number; lng: number };
+export type Site = { name: string; lat: number; lng: number; address?: string };
 
 /** The Superchargers around a point, from OpenStreetMap. */
 export async function sitesAround(env: Env, center: Coords, radiusM: number, fetcher: typeof fetch): Promise<Site[]> {
@@ -76,6 +76,8 @@ export async function handleAppSuperchargers(
   env: Env,
   fetcher: typeof fetch = fetch,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  // Work that may go on after the answer (the Worker's ctx.waitUntil).
+  later: (work: Promise<unknown>) => void = (work) => void work.catch(() => {}),
 ): Promise<Response> {
   const raw = await readBoundedBody(request, 2_048);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
@@ -90,7 +92,7 @@ export async function handleAppSuperchargers(
   const to = await coords(env, body.to, fetcher, () => wait(1100));
   if (!from || !to) return Response.json({ error: "not_found" }, { status: 404 });
   if (typeof body.level === "number" && typeof body.kmPerPercent === "number")
-    return planSites(env, from, to, body as PlanAsk, fetcher, () => wait(1100));
+    return planSites(env, from, to, body as PlanAsk, fetcher, () => wait(1100), later);
   const span = kmBetween(from, to);
   const middle = { lat: (from.lat + to.lat) / 2, lng: (from.lng + to.lng) / 2 };
   let sites: Site[];
@@ -207,14 +209,29 @@ export function isSupercharger(tags: Record<string, string>): boolean {
 const ALL_SITES_KEY = "sc:fr:v3";
 const ALL_SITES_FRESH_MS = 30 * 86_400_000;
 
-/** Every Tesla Supercharger in France and around (OpenStreetMap), asked at
- * most once a month: a fresh list is kept, the old one used if Overpass fails. */
-export async function allSuperchargers(env: Env, fetcher: typeof fetch, now = Date.now()): Promise<Site[]> {
-  const kept = (await env.OAUTH_KV.get(ALL_SITES_KEY, "json").catch(() => null)) as {
-    at: number;
-    sites: Site[];
-  } | null;
-  if (kept && now - kept.at < ALL_SITES_FRESH_MS && kept.sites.length) return kept.sites;
+/** The address of a station from its OpenStreetMap tags; "" when none. */
+export function addressOf(tags: Record<string, string>): string {
+  if (tags["addr:full"]) return tags["addr:full"].slice(0, 140);
+  const street = [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ");
+  const town = [tags["addr:postcode"], tags["addr:city"]].filter(Boolean).join(" ");
+  return [street, town].filter(Boolean).join(", ").slice(0, 140);
+}
+
+type KeptSites = { at: number; sites: Site[] };
+const DOWN_KEY = "sc:fr:down";
+
+/** The list of stations kept, and whether it is less than a month old. */
+async function keptSuperchargers(env: Env, now: number): Promise<{ sites: Site[]; fresh: boolean } | null> {
+  const kept = (await env.OAUTH_KV.get(ALL_SITES_KEY, "json").catch(() => null)) as KeptSites | null;
+  if (!kept?.sites?.length) return null;
+  return { sites: kept.sites, fresh: now - kept.at < ALL_SITES_FRESH_MS };
+}
+
+/** Every Tesla Supercharger in France and around, asked again to OpenStreetMap
+ * (Overpass) and kept; null when Overpass turns the Worker away (then not
+ * asked again for an hour). */
+async function refreshSuperchargers(env: Env, fetcher: typeof fetch, now: number): Promise<Site[] | null> {
+  if (await env.OAUTH_KV.get(DOWN_KEY).catch(() => null)) return null;
   const query =
     // Tagged in many ways in France: brand « Tesla Supercharger », name
     // « Superchargeur Tesla … », operator Tesla.
@@ -224,7 +241,7 @@ export async function allSuperchargers(env: Env, fetcher: typeof fetch, now = Da
       method: "POST",
       headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ data: query }).toString(),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(60_000),
     });
     if (!response.ok) throw new Error(String(response.status));
     const answer = (await response.json()) as {
@@ -236,9 +253,9 @@ export async function allSuperchargers(env: Env, fetcher: typeof fetch, now = Da
   let elements: Awaited<ReturnType<typeof ask>>;
   try {
     elements = await Promise.any(OVERPASS_SERVERS.map(ask));
-  } catch (error) {
-    if (kept?.sites.length) return kept.sites;
-    throw error;
+  } catch {
+    await env.OAUTH_KV.put(DOWN_KEY, "1", { expirationTtl: 3600 }).catch(() => {});
+    return null;
   }
   const sites: Site[] = [];
   for (const element of elements) {
@@ -248,12 +265,24 @@ export async function allSuperchargers(env: Env, fetcher: typeof fetch, now = Da
     if (!isSupercharger(tags)) continue;
     const name = (tags.name || tags["name:fr"] || "Superchargeur Tesla").slice(0, 80);
     if (sites.some((site) => kmBetween(site, { lat: at.lat, lng: at.lon }) < 0.3)) continue;
-    sites.push({ name, lat: at.lat, lng: at.lon });
+    const address = addressOf(tags);
+    sites.push({ name, lat: at.lat, lng: at.lon, ...(address && { address }) });
   }
   await env.OAUTH_KV.put(ALL_SITES_KEY, JSON.stringify({ at: now, sites }), { expirationTtl: 180 * 86_400 }).catch(
     () => {},
   );
   return sites;
+}
+
+/** Every Tesla Supercharger in France and around (OpenStreetMap), asked at
+ * most once a month: a fresh list is kept, the old one used if Overpass fails. */
+export async function allSuperchargers(env: Env, fetcher: typeof fetch, now = Date.now()): Promise<Site[]> {
+  const kept = await keptSuperchargers(env, now);
+  if (kept?.fresh) return kept.sites;
+  const sites = await refreshSuperchargers(env, fetcher, now);
+  if (sites) return sites;
+  if (kept) return kept.sites;
+  throw new Error("overpass unavailable");
 }
 
 /** The stations to stop at, in order: each time the farthest one reached with
@@ -289,8 +318,9 @@ export function chooseStops(
 
 /** Superchargers found by Nominatim in boxes along the road (one request a
  * second, as its usage policy asks). */
-async function sitesBySearch(road: Road, fetcher: typeof fetch, wait: () => Promise<void>): Promise<Site[]> {
+async function sitesBySearch(env: Env, road: Road, fetcher: typeof fetch, wait: () => Promise<void>): Promise<Site[]> {
   const sites: Site[] = [];
+  let asked = 0;
   const step = Math.max(1, Math.floor(road.points.length / Math.ceil(road.km / 120)));
   for (let i = 0; i < road.points.length - 1; i += step) {
     const a = road.points[i] as Coords;
@@ -302,7 +332,17 @@ async function sitesBySearch(road: Road, fetcher: typeof fetch, wait: () => Prom
       Math.max(a.lng, b.lng) + pad,
       Math.min(a.lat, b.lat) - pad,
     ].join(",");
-    if (i > 0) await wait();
+    const boxKey = `sc:box:v1:${box
+      .split(",")
+      .map((v) => Number(v).toFixed(2))
+      .join(",")}`;
+    const kept = (await env.OAUTH_KV.get(boxKey, "json").catch(() => null)) as Site[] | null;
+    if (kept) {
+      for (const site of kept) if (!sites.some((other) => kmBetween(other, site) < 0.3)) sites.push(site);
+      continue;
+    }
+    if (asked > 0) await wait();
+    asked += 1;
     const url = new URL("https://nominatim.openstreetmap.org/search");
     url.search = new URLSearchParams({
       format: "jsonv2",
@@ -316,14 +356,25 @@ async function sitesBySearch(road: Road, fetcher: typeof fetch, wait: () => Prom
       signal: AbortSignal.timeout(10_000),
     }).catch(() => null);
     if (!response?.ok) continue;
-    const found = (await response.json().catch(() => [])) as { lat?: string; lon?: string; name?: string }[];
+    const found = (await response.json().catch(() => [])) as {
+      lat?: string;
+      lon?: string;
+      name?: string;
+      display_name?: string;
+    }[];
+    const inBox: Site[] = [];
     for (const place of Array.isArray(found) ? found : []) {
       const at = { lat: Number(place.lat), lng: Number(place.lon) };
       if (!Number.isFinite(at.lat) || !Number.isFinite(at.lng)) continue;
       if (/destination/i.test(place.name ?? "")) continue;
-      if (sites.some((site) => kmBetween(site, at) < 0.3)) continue;
-      sites.push({ name: (place.name || "Superchargeur Tesla").slice(0, 80), ...at });
+      // « Tesla Supercharger, 12, Rue…, Ville, Département, Région, 27310, France »:
+      // the street and the town.
+      const parts = (place.display_name ?? "").split(", ").slice(1, 4);
+      const address = parts.join(", ").slice(0, 140);
+      inBox.push({ name: (place.name || "Superchargeur Tesla").slice(0, 80), ...at, ...(address && { address }) });
     }
+    await env.OAUTH_KV.put(boxKey, JSON.stringify(inBox), { expirationTtl: SITES_TTL }).catch(() => {});
+    for (const site of inBox) if (!sites.some((other) => kmBetween(other, site) < 0.3)) sites.push(site);
   }
   return sites;
 }
@@ -335,19 +386,30 @@ async function planSites(
   ask: PlanAsk,
   fetcher: typeof fetch,
   wait: () => Promise<void>,
+  later: (work: Promise<unknown>) => void,
 ): Promise<Response> {
   const level = Math.max(0, Math.min(100, ask.level));
   const kmPerPercent = Math.max(0.5, Math.min(10, ask.kmPerPercent));
   const endLevel =
     typeof ask.endLevel === "number" && Number.isFinite(ask.endLevel) ? Math.max(0, Math.min(100, ask.endLevel)) : 15;
-  // The road and the stations at the same time; a straight line if the router fails.
-  const [found, sites] = await Promise.all([
-    roadBetween(from, to, fetcher).catch(() => null),
-    allSuperchargers(env, fetcher).catch(() => null),
-  ]);
+  // The road and the stations at the same time; a straight line if the router
+  // fails. The list kept answers at once; a list too old is asked again after
+  // the answer. With no list yet, Overpass has 8 s, then OpenStreetMap's search
+  // along the road answers while the list keeps loading.
+  const now = Date.now();
+  const stationsNow = async (): Promise<Site[] | null> => {
+    const kept = await keptSuperchargers(env, now);
+    if (kept) {
+      if (!kept.fresh) later(refreshSuperchargers(env, fetcher, now));
+      return kept.sites;
+    }
+    const loading = refreshSuperchargers(env, fetcher, now).catch(() => null);
+    later(loading);
+    return within(loading, 8_000, null);
+  };
+  const [found, sites] = await Promise.all([roadBetween(from, to, fetcher).catch(() => null), stationsNow()]);
   const road = found ?? straightRoad(from, to);
-  // Overpass turned away and no list kept: OpenStreetMap's search, piece by piece.
-  const stations = sites ?? (await sitesBySearch(road, fetcher, wait).catch(() => null));
+  const stations = sites ?? (await sitesBySearch(env, road, fetcher, wait).catch(() => null));
   if (!stations?.length) return Response.json({ error: "unavailable" }, { status: 502 });
   // Along a straight line the motorway can be some way off.
   // Tesla's planner goes up to some 20 km off the fastest road for a station.
@@ -356,9 +418,19 @@ async function planSites(
     .map((site) => ({ ...site, ...placeOnRoad(road, site) }))
     .filter((site) => site.offKm <= corridor);
   const { stops, complete } = chooseStops(road, placed, level, kmPerPercent, endLevel);
-  const ids = await Promise.all(
-    stops.map((site) => geocode(env, `${site.lat.toFixed(6)},${site.lng.toFixed(6)}`, fetcher).catch(() => "")),
-  );
+  // The car's GPS needs a Google place id (5 s at most), the card an address.
+  const [ids, addresses] = await Promise.all([
+    Promise.all(
+      stops.map((site) =>
+        within(
+          geocode(env, `${site.lat.toFixed(6)},${site.lng.toFixed(6)}`, fetcher).catch(() => ""),
+          5_000,
+          "",
+        ),
+      ),
+    ),
+    addressesOf(env, stops, fetcher, wait),
+  ]);
   return Response.json({
     sites: stops.map((site, i) => ({
       name: site.name,
@@ -367,8 +439,65 @@ async function planSites(
       alongKm: Math.round(site.alongKm),
       detourKm: Math.round(site.offKm * 2 * 1.3),
       placeId: ids[i],
+      address: addresses[i] || "",
     })),
     complete,
     km: Math.round(road.km),
   });
+}
+
+/** The value of `work`, or `fallback` if it takes longer than `ms`. */
+function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([work, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+}
+
+/** The stations' addresses: from OpenStreetMap's tags, else asked to
+ * Nominatim (kept 180 days, one new request a second, 6 s in all at most). */
+async function addressesOf(
+  env: Env,
+  sites: Site[],
+  fetcher: typeof fetch,
+  wait: () => Promise<void>,
+): Promise<string[]> {
+  const found: string[] = sites.map((site) => site.address ?? "");
+  const work = (async () => {
+    let asked = 0;
+    for (const [i, site] of sites.entries()) {
+      if (found[i]) continue;
+      const key = `sc:addr:v1:${site.lat.toFixed(4)},${site.lng.toFixed(4)}`;
+      const kept = await env.OAUTH_KV.get(key).catch(() => null);
+      if (kept !== null) {
+        found[i] = kept;
+        continue;
+      }
+      if (asked > 0) await wait();
+      asked += 1;
+      const url = new URL("https://nominatim.openstreetmap.org/reverse");
+      url.search = new URLSearchParams({
+        format: "jsonv2",
+        lat: String(site.lat),
+        lon: String(site.lng),
+        zoom: "18",
+        addressdetails: "1",
+      }).toString();
+      const response = await fetcher(url, {
+        headers: { "User-Agent": USER_AGENT, "Accept-Language": "fr" },
+        signal: AbortSignal.timeout(5_000),
+      }).catch(() => null);
+      if (!response?.ok) continue;
+      const answer = (await response.json().catch(() => null)) as { address?: Record<string, string> } | null;
+      const a = answer?.address ?? {};
+      const street = [a.house_number, a.road].filter(Boolean).join(" ");
+      const town = [a.postcode, a.city || a.town || a.village || a.municipality].filter(Boolean).join(" ");
+      const address = [street, town].filter(Boolean).join(", ").slice(0, 140);
+      found[i] = address;
+      await env.OAUTH_KV.put(key, address, { expirationTtl: 180 * 86_400 }).catch(() => {});
+    }
+  })();
+  await within(
+    work.catch(() => {}),
+    6_000,
+    undefined,
+  );
+  return found;
 }
