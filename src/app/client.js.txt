@@ -829,7 +829,18 @@
   }
 
   // ---------------------------------------------------------------- trajets (agenda)
+  // The last agenda received, kept on the phone: shown at once, then updated.
+  const AGENDA_KEY = "voiture.agenda";
   const agenda = { events: null, at: 0, busy: false };
+  try {
+    const kept = JSON.parse(store.get(AGENDA_KEY) || "null");
+    if (kept && Array.isArray(kept.events)) {
+      agenda.events = kept.events;
+      agenda.at = Number(kept.at) || 0;
+    }
+  } catch {
+    // nothing kept
+  }
   const AGENDA_ERRORS = {
     bad_key: "Clé de l'agenda refusée : vérifie AGENDA_KEY dans Cloudflare.",
     not_public: "Le script Google n'est pas ouvert : déploie-le avec l'accès « Tout le monde ».",
@@ -897,6 +908,7 @@
     const box = $("agenda");
     box.replaceChildren();
     if (message) box.append(el("p", "note amber", message));
+    else if (agenda.busy && events) box.append(el("p", "note", "Mise à jour de l'agenda…"));
     renderNext(events);
     if (!events) return;
     if (!events.length) box.append(el("p", "empty", "Aucun rendez-vous dans les 7 prochains jours."));
@@ -934,6 +946,8 @@
   async function loadAgenda(force) {
     if (agenda.busy || (!force && agenda.events && Date.now() - agenda.at < 120_000)) return;
     agenda.busy = true;
+    // The agenda kept is shown meanwhile, with a line saying it is being updated.
+    if (agenda.events) renderAgenda(agenda.events, null);
     try {
       const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
       if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
@@ -947,16 +961,26 @@
       if (response.status === 403) return void lockApp(false);
       const data = await response.json().catch(() => ({}));
       if (data.configured === false) {
+        agenda.busy = false;
         return renderAgenda(null, "Agenda pas encore relié : il reste à installer le script Google.");
       }
-      if (data.error) return renderAgenda(agenda.events, AGENDA_ERRORS[data.error] || "Agenda indisponible.");
+      if (data.error) {
+        agenda.busy = false;
+        return renderAgenda(agenda.events, AGENDA_ERRORS[data.error] || "Agenda indisponible.");
+      }
       agenda.events = Array.isArray(data.events) ? data.events : [];
       agenda.at = Date.now();
+      store.set(AGENDA_KEY, JSON.stringify({ at: agenda.at, events: agenda.events }));
+      agenda.busy = false;
       renderAgenda(agenda.events, null);
     } catch {
+      agenda.busy = false;
       renderAgenda(agenda.events, "Pas de connexion internet.");
     } finally {
-      agenda.busy = false;
+      if (agenda.busy) {
+        agenda.busy = false;
+        renderAgenda(agenda.events, null);
+      }
     }
   }
 
@@ -7248,6 +7272,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   });
   $("logout").addEventListener("click", async () => {
     await fetch("/app/session", { method: "DELETE", credentials: "same-origin", headers: { "X-Voiture-App": "1" } });
+    store.set(AGENDA_KEY, null);
     toast("Ce téléphone est déconnecté.");
     lockApp(false);
   });
