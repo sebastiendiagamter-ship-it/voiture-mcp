@@ -1087,13 +1087,16 @@
       ? Number(store.get("voiture.trajet-batterie"))
       : null,
     autoCharge: store.get("voiture.trajet-recharge") !== "0",
+    // Battery wanted at the end of the trip (%).
+    endLevel: ["10", "20", "30", "40", "50"].includes(store.get("voiture.trajet-arrivee"))
+      ? Number(store.get("voiture.trajet-arrivee"))
+      : 20,
     low: null,
   };
   /** Minutes at a Supercharger while the charge needed is not known yet. */
   const CHARGE_STOP_MIN = 30;
   /** Battery kept in reserve: arriving at a Supercharger, and at the end of the day (%). */
   const ARRIVE_CHARGER = 10;
-  const ARRIVE_END = 15;
   /** Charging past 80 % gets slow: the plan stops there. */
   const CHARGE_MAX = 80;
   /** Minutes per percent at a Supercharger, by band of 10 % (Model Y, estimate). */
@@ -1205,7 +1208,7 @@
         km += legs[next] ? legs[next].km : 0;
         if (stops[next].charge) break;
       }
-      const reserve = next < stops.length ? ARRIVE_CHARGER : ARRIVE_END;
+      const reserve = next < stops.length ? ARRIVE_CHARGER : route.endLevel;
       const target = Math.min(CHARGE_MAX, Math.ceil(km / kmpp + reserve + 2));
       const to = Math.max(arrive, target);
       level = to;
@@ -1253,7 +1256,7 @@
       to: low.to,
       level: Math.round(low.startLevel),
       kmPerPercent: Math.round(kmpp * 100) / 100,
-      endLevel: low.end ? ARRIVE_END : ARRIVE_CHARGER,
+      endLevel: low.end ? route.endLevel : ARRIVE_CHARGER,
     };
     const key = JSON.stringify(ask);
     if (route.asked.has(key)) return;
@@ -1426,6 +1429,19 @@
       battery.append(chip);
     }
     wrap.append(battery);
+    wrap.append(el("div", "route-label", "Batterie à l'arrivée, au moins"));
+    const arrival = el("div", "seg route-arrival");
+    for (const value of [10, 20, 30, 40, 50]) {
+      const chip = el("button", route.endLevel === value ? "sel" : "", `${value} %`);
+      chip.type = "button";
+      chip.addEventListener("click", () => {
+        route.endLevel = value;
+        store.set("voiture.trajet-arrivee", value === 20 ? null : String(value));
+        renderRoute();
+      });
+      arrival.append(chip);
+    }
+    wrap.append(arrival);
     const charging = el("div", "seg route-recharge");
     for (const [on, label] of [
       [true, "Recharges incluses"],
@@ -1531,6 +1547,7 @@
       route.originText,
       departLevel() === null ? null : Math.round(departLevel()),
       route.autoCharge,
+      route.endLevel,
     ]);
     if (route.chargesFor !== tripFor) {
       route.chargesFor = tripFor;
@@ -1554,7 +1571,13 @@
       }),
     );
     // Will the battery last the day? The first stop reached under 10 %.
-    const lowAt = levels ? levels.findIndex((level, i) => level.arrive < ARRIVE_CHARGER && !stops[i].charge) : -1;
+    // The end of the trip must keep the battery chosen for the arrival.
+    const lowAt = levels
+      ? levels.findIndex(
+          (level, i) =>
+            !stops[i].charge && level.arrive < (i === stops.length - 1 ? route.endLevel : ARRIVE_CHARGER),
+        )
+      : -1;
     route.low = null;
     if (lowAt >= 0) {
       // From the stop before (or the last Supercharger before it).
@@ -1701,7 +1724,9 @@
           el(
             "p",
             "note amber",
-            left > 0
+            route.low.end && left >= ARRIVE_CHARGER
+              ? `Il resterait ${left} % en arrivant à ${route.low.place}, moins que les ${route.endLevel} % voulus.`
+              : left > 0
               ? `La batterie ne suffit pas : il resterait ${left} % en arrivant à ${route.low.place}.`
               : `La batterie ne suffit pas pour arriver à ${route.low.place}.`,
           ),
