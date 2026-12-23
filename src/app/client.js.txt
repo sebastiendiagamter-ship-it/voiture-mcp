@@ -7457,6 +7457,28 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         if (unlock.token) openTrajet();
       }
     });
+  // Words are never cut in a button: a label too wide for its button gets a
+  // slightly smaller font instead (down to 9 px), checked after each change.
+  const FIT = ".btn, .seg button, .tile .lab, .seat, .lock .big";
+  let fitFrame = 0;
+  function fitLabels() {
+    fitFrame = 0;
+    for (const node of document.querySelectorAll(FIT)) {
+      if (!node.offsetParent) continue;
+      node.style.fontSize = "";
+      let size = Number.parseFloat(getComputedStyle(node).fontSize) || 14;
+      while (node.scrollWidth > node.clientWidth && size > 9) {
+        size -= 0.5;
+        node.style.fontSize = `${size}px`;
+      }
+    }
+  }
+  const askFit = () => {
+    if (!fitFrame) fitFrame = requestAnimationFrame(fitLabels);
+  };
+  new MutationObserver(askFit).observe(document.body, { childList: true, subtree: true, characterData: true });
+  window.addEventListener("resize", askFit);
+
   function showPage(name) {
     // Trajets now lives in Localisation, on its Agenda tab.
     if (name === "trips") {
@@ -7465,6 +7487,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     }
     name = PAGE_ALIASES[name] || name;
     const page = PAGE_TITLES[name] ? name : "home";
+    askFit();
     $("tabtitle").textContent = PAGE_TITLES[page];
     groupTabs(page);
     $("back").hidden = page === "home";
