@@ -46,6 +46,10 @@ function instant(value: unknown): string | null {
 }
 
 /** The events of a script answer, cleaned, capped and sorted by start. */
+/** Events the app itself put in the calendar (a trip saved with « Mon
+ * agenda »): not appointments to plan a trip to. */
+export const TRIP_EVENT = /^(🚗 Trajet →|🚗 Retour à la maison|⚡ Recharge)/u;
+
 export function cleanEvents(answer: unknown): AgendaEvent[] {
   const list = (answer as { events?: unknown } | null)?.events;
   if (!Array.isArray(list)) return [];
@@ -55,6 +59,7 @@ export function cleanEvents(answer: unknown): AgendaEvent[] {
     const raw = item as Record<string, unknown>;
     const start = instant(raw.start);
     if (!start) continue;
+    if (typeof raw.title === "string" && TRIP_EVENT.test(raw.title.trim())) continue;
     events.push({
       title: text(raw.title, 200) || "(sans titre)",
       start,

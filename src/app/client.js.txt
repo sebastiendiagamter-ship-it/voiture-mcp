@@ -1787,20 +1787,25 @@
       const row = el("div", "route-stop route-charge");
       row.append(el("span", "route-dot charge", "⚡"));
       const text = el("span", "route-text");
+      // Arriving with…, how long on site, leaving with…
       const what = level
         ? level.minutes
-          ? `Recharge de ${level.arrive < 0 ? 0 : level.arrive} à ${level.chargeTo} % · ≈ ${level.minutes} min`
-          : "Pas besoin de recharger ici"
+          ? `🔋 Arrivée ${Math.max(0, level.arrive)} % · ${level.minutes} min sur place · départ ${level.chargeTo} %`
+          : `🔋 Arrivée ${Math.max(0, level.arrive)} % : pas besoin de recharger ici`
         : `Recharge ≈ ${CHARGE_STOP_MIN} min`;
       text.append(
         el("span", "route-title", stop.site.name),
         ...(stop.site.address ? [el("span", "route-place", stop.site.address)] : []),
+        el("span", "route-charge-info", what),
         el(
           "span",
           "route-place",
-          `${what}${stop.site.detourKm ? ` · détour ≈ ${stop.site.detourKm} km` : ""}${
-            eta && eta.leave ? ` · reprise ${hm(new Date(eta.leave))}` : ""
-          }`,
+          [
+            eta && eta.arrive && eta.leave ? `sur place de ${hm(new Date(eta.arrive))} à ${hm(new Date(eta.leave))}` : "",
+            stop.site.detourKm ? `détour ≈ ${stop.site.detourKm} km` : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
         ),
       );
       const line = etaLine(eta);
@@ -3892,7 +3897,10 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         pin.type = "button";
         pin.setAttribute("aria-label", `Superchargeur ${stop.name || ""}`);
         pin.innerHTML = SC_PIN;
-        if (stop.name) pin.addEventListener("click", () => toast(stop.address ? `${stop.name} · ${stop.address}` : stop.name));
+        if (stop.name)
+          pin.addEventListener("click", () =>
+            toast([stop.name, stop.info, stop.address].filter(Boolean).join(" · ")),
+          );
         $("map-sites").append(pin);
         return { el: pin, w: stop.w };
       });
@@ -6778,7 +6786,12 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       (answer.points || []).forEach((point, i) => {
         if (!point || i === 0 || i === stops.length) return;
         const stop = stops[i - 1];
+        const level = route.last && route.last.levels ? route.last.levels[i - 1] : null;
         marks.push({
+          info:
+            stop.charge && level && level.minutes
+              ? `arrivée ${Math.max(0, level.arrive)} % · ${level.minutes} min · départ ${level.chargeTo} %`
+              : "",
           lat: point.lat,
           lng: point.lng,
           charge: Boolean(stop.charge),
@@ -6826,13 +6839,19 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         });
         if (stop.charge && eta.leave && eta.leave > eta.arrive)
           events.push({
-            title: `⚡ Recharge · ${stop.site.name}`,
+            title:
+              battery && battery.minutes
+                ? `⚡ Recharge ${Math.max(0, battery.arrive)} → ${battery.chargeTo} % · ${stop.site.name}`
+                : `⚡ Recharge · ${stop.site.name}`,
             start: new Date(eta.arrive).toISOString(),
             end: new Date(eta.leave).toISOString(),
             place: stop.site.address
               ? `${stop.site.name}, ${stop.site.address}`
               : `${stop.site.name} (${stop.point.lat}, ${stop.point.lng})`,
-            notes: battery && battery.minutes ? `De ${Math.max(0, battery.arrive)} à ${battery.chargeTo} % · ≈ ${battery.minutes} min` : "",
+            notes:
+              battery && battery.minutes
+                ? `Arrivée avec ${Math.max(0, battery.arrive)} % · ${battery.minutes} min de recharge · départ avec ${battery.chargeTo} %`
+                : "",
           });
       });
       if (!events.length) throw new Error("Choisissez l'heure de départ pour avoir les horaires du trajet.");
