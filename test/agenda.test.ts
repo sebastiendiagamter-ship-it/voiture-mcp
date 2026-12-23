@@ -121,3 +121,18 @@ describe("agenda", () => {
     expect(await geocode(withAgenda(), "", answering("{}"))).toBe("");
   });
 });
+
+describe("trips saved in the calendar", () => {
+  it("are not taken for appointments", async () => {
+    const { cleanEvents } = await import("../src/app/agenda");
+    const events = cleanEvents({
+      events: [
+        { title: "⚡ Recharge 17 → 71 % · Poitiers Supercharger", start: "2026-12-24T10:00:00Z" },
+        { title: "🚗 Trajet → Etoutteville", start: "2026-12-24T08:00:00Z" },
+        { title: "🚗 Retour à la maison", start: "2026-12-24T19:00:00Z" },
+        { title: "Etoutteville", start: "2026-12-24T16:00:00Z" },
+      ],
+    });
+    expect(events.map((e) => e.title)).toEqual(["Etoutteville"]);
+  });
+});
