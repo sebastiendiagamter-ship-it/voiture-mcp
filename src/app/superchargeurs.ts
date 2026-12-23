@@ -335,7 +335,7 @@ type Placed = Site & { alongKm: number; offKm: number; detourKm: number };
  * charge, where charging is fastest). Every arrival keeps 10 % (+2), the end
  * the level asked. A shortest path over (station, battery on arriving). */
 export function optimizeStops(
-  road: { km: number; minutes?: number },
+  road: { km: number; minutes?: number; points?: Coords[] },
   sites: Placed[],
   level: number,
   kmPerPercent: number,
@@ -343,13 +343,15 @@ export function optimizeStops(
 ): { stops: (Placed & { arrive: number; chargeTo: number; minutes: number })[]; complete: boolean; minutes: number } {
   const perKm = road.minutes && road.km > 0 ? road.minutes / road.km : 0.6;
   // Start, the stations in road order, the end.
-  const nodes: { along: number; detour: number; site: Placed | null }[] = [
-    { along: 0, detour: 0, site: null },
+  const startAt = road.points?.[0];
+  const endAt = road.points?.[road.points.length - 1];
+  const nodes: { along: number; detour: number; site: Placed | null; at: Coords | null }[] = [
+    { along: 0, detour: 0, site: null, at: startAt ?? null },
     ...[...sites]
       .filter((site) => site.alongKm > 5 && site.alongKm < road.km - 5)
       .sort((a, b) => a.alongKm - b.alongKm)
-      .map((site) => ({ along: site.alongKm, detour: site.detourKm, site })),
-    { along: road.km, detour: 0, site: null },
+      .map((site) => ({ along: site.alongKm, detour: site.detourKm, site, at: road.points ? site : null })),
+    { along: road.km, detour: 0, site: null, at: endAt ?? null },
   ];
   const end = nodes.length - 1;
   const best: number[][] = nodes.map(() => new Array(101).fill(Number.POSITIVE_INFINITY));
@@ -367,7 +369,12 @@ export function optimizeStops(
       for (let j = i + 1; j <= end; j++) {
         const there = nodes[j] as (typeof nodes)[number];
         // Half of each station's detour on either side of it.
-        const km = there.along - here.along + here.detour / 2 + there.detour / 2;
+        // Along the road with half of each detour, or straight across when a
+        // station sits on a shorter road (Bourg-Achard to Étoutteville by the
+        // Brotonne bridge rather than back by Rouen): 30 % over the crow's line.
+        const byRoad = there.along - here.along + here.detour / 2 + there.detour / 2;
+        const across = here.at && there.at ? kmBetween(here.at, there.at) * 1.3 : Number.POSITIVE_INFINITY;
+        const km = Math.min(byRoad, Math.max(across, there.along - here.along - 40));
         const need = km / kmPerPercent;
         const keep = j === end ? endLevel : ARRIVE_MIN + MARGIN;
         if ((there.along - here.along) / kmPerPercent > 100) break; // the rest is out of reach
@@ -380,7 +387,8 @@ export function optimizeStops(
           chargeTo = wanted;
           minutes = STOP_MINUTES + chargeMinutes(soc, wanted);
         }
-        const drive = (there.along - here.along) * perKm + ((here.detour + there.detour) / 2) * 1.1;
+        // Side roads to the stations are slower than the motorway.
+        const drive = km * perKm + ((here.detour + there.detour) / 2) * 0.4;
         const arrive = Math.max(0, Math.floor(chargeTo - need));
         const total = time + minutes + drive;
         const target = best[j] as number[];

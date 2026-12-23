@@ -1098,7 +1098,8 @@
   const route = {
     day: "",
     picked: new Set(),
-    home: true,
+    // Back home is not part of the trip unless ticked.
+    home: false,
     origin: "car",
     originText: "",
     // « Pour être à l'heure » unless the owner chose otherwise: the departure
@@ -1122,6 +1123,12 @@
       : null,
     autoCharge: store.get("voiture.trajet-recharge") !== "0",
     endReach: null,
+    // Skip the tolls where the free road costs at most 10 % more time: the
+    // points to drive through, per leg between two real stops.
+    tollFree: store.get("voiture.trajet-peage") === "1",
+    viaCache: new Map(),
+    vias: [],
+    viasLoading: false,
     settingsOpen: false,
     // The departure time worked out to be on time at the first appointment.
     autoDepart: store.get("voiture.trajet-auto") !== "0",
@@ -1184,8 +1191,8 @@
    * asked: what the car and the map apps are sent. */
   function routePlan() {
     return routeLegsPlan().map((stop) =>
-      stop.charge
-        ? { place: `${stop.point.lat},${stop.point.lng}`, placeId: stop.site.placeId || "" }
+      stop.charge || stop.via
+        ? { place: `${stop.point.lat},${stop.point.lng}`, placeId: (stop.site || stop.via).placeId || "" }
         : stop.ev
           ? { place: stop.ev.place, placeId: stop.ev.placeId || "" }
           : { place: home.address, placeId: home.placeId || "" },
@@ -1208,13 +1215,75 @@
       .filter((ev) => route.picked.has(stopKey(ev)))
       .map((ev) => ({ ev, place: ev.place }));
     if (route.home && home.address) stops.push({ ev: null, place: home.address });
+    for (const v of route.tollFree ? route.vias : []) {
+      const at = stops.findIndex((stop) => !stop.via && keyOf(stop) === v.before);
+      if (at >= 0)
+        stops.splice(at, 0, { ev: null, via: v, key: v.key, place: v.name, point: { lat: v.lat, lng: v.lng } });
+    }
     for (const c of route.charges) {
-      const at = stops.findIndex((stop) => !stop.charge && (stop.ev ? stopKey(stop.ev) : "home") === c.before);
+      const at = stops.findIndex((stop) => !stop.charge && keyOf(stop) === c.before);
       // After the Superchargers already placed before the same stop.
       if (at >= 0)
         stops.splice(at, 0, { ev: null, charge: true, site: c, place: c.name, point: { lat: c.lat, lng: c.lng } });
     }
     return stops;
+  }
+  /** A stop's key: an appointment, a point to drive through, or home. */
+  function keyOf(stop) {
+    if (stop.ev) return stopKey(stop.ev);
+    if (stop.via) return stop.key;
+    if (stop.charge) return `charge:${stop.site.lat},${stop.site.lng}`;
+    return "home";
+  }
+  /** The points to drive through to skip tolls, leg by leg (cached). */
+  function loadVias() {
+    if (!route.tollFree) {
+      route.vias = [];
+      route.viasLoading = false;
+      return;
+    }
+    const origin = originPoint();
+    const real = routeStops(route.day)
+      .filter((ev) => route.picked.has(stopKey(ev)))
+      .map((ev) => ({ key: stopKey(ev), point: { address: ev.place } }));
+    if (route.home && home.address) real.push({ key: "home", point: { address: home.address } });
+    if (!origin || !real.length) return;
+    const vias = [];
+    let loading = false;
+    let from = origin;
+    for (const stop of real) {
+      const ask = JSON.stringify([from, stop.point]);
+      const kept = route.viaCache.get(ask);
+      if (kept === undefined) {
+        loading = true;
+        route.viaCache.set(ask, "pending");
+        (async () => {
+          let found = [];
+          try {
+            const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+            if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+            const response = await fetch("/app/route", {
+              method: "POST",
+              credentials: "same-origin",
+              headers,
+              body: JSON.stringify({ points: JSON.parse(ask), tollFree: true }),
+            });
+            if (response.ok) found = (await response.json()).vias || [];
+          } catch {
+            // the motorway then
+          }
+          route.viaCache.set(ask, found);
+          renderRoute();
+        })();
+      } else if (kept === "pending") loading = true;
+      else
+        kept.forEach((v, i) =>
+          vias.push({ ...v, lat: v.via.lat, lng: v.via.lng, before: stop.key, key: `via:${stop.key}:${i}` }),
+        );
+      from = stop.point;
+    }
+    route.vias = vias;
+    route.viasLoading = loading;
   }
   /** The battery wanted at the end: the level chosen, or the best the
    * Superchargers on the way allow when that one cannot be reached. */
@@ -1318,6 +1387,10 @@
         t = arrive + minutes * 60_000;
         return { leg, arrive, leave: t };
       }
+      if (stop.via) {
+        t = arrive;
+        return { leg, arrive };
+      }
       if (!stop.ev) return { leg, arrive };
       const start = new Date(stop.ev.start).getTime();
       const end = new Date(stop.ev.end).getTime();
@@ -1414,7 +1487,9 @@
     const points = [
       origin,
       ...stops.map((stop, i) =>
-        stop.charge
+        stop.via
+          ? stop.point
+          : stop.charge
           ? { ...stop.point, stay: Math.round((stays && num(stays[i]) ? stays[i] : CHARGE_STOP_MIN) / 10) * 10 }
           : stop.ev
             ? { address: stop.place, start: stop.ev.start, end: stop.ev.end }
@@ -1468,7 +1543,9 @@
       el(
         "span",
         "route-settings-sub",
-        `${route.traffic ? "Avec le trafic" : "Sans trafic"} · ${route.autoCharge ? "recharges incluses" : "sans recharge"}`,
+        `${route.traffic ? "Avec le trafic" : "Sans trafic"} · ${route.autoCharge ? "recharges incluses" : "sans recharge"}${
+          route.tollFree ? " · sans péage si ≤ +10 %" : ""
+        }`,
       ),
       el("span", "route-settings-edit", route.settingsOpen ? "Fermer" : "Modifier"),
     );
@@ -1567,6 +1644,21 @@
       traffic.append(chip);
     }
     wrap.append(traffic);
+    const tolls = el("div", "seg route-tolls");
+    for (const [on, label] of [
+      [false, "Autoroute"],
+      [true, "Éviter les péages (≤ +10 %)"],
+    ]) {
+      const chip = el("button", route.tollFree === on ? "sel" : "", label);
+      chip.type = "button";
+      chip.addEventListener("click", () => {
+        route.tollFree = on;
+        store.set("voiture.trajet-peage", on ? "1" : null);
+        renderRoute();
+      });
+      tolls.append(chip);
+    }
+    wrap.append(tolls);
 
     // Battery when leaving: the car's now, or the level it will be charged to.
     wrap.append(el("div", "route-label", "Batterie au départ"));
@@ -1701,7 +1793,10 @@
 
     // The Superchargers were planned for one trip: another day, other stops,
     // another start or battery, and they are planned again.
+    loadVias();
     const tripFor = JSON.stringify([
+      route.tollFree,
+      route.vias.map((v) => v.key),
       route.day,
       [...route.picked].sort(),
       route.home,
@@ -1734,7 +1829,7 @@
     route.last = { stops, schedule, levels, traffic: Boolean(route.timing && route.timing.traffic) };
     const etaOf = new Map();
     stops.forEach((stop, i) =>
-      etaOf.set(stop.charge ? stop.site : stop.ev ? stopKey(stop.ev) : "home", {
+      etaOf.set(stop.charge ? stop.site : keyOf(stop), {
         ...(schedule ? schedule[i] : {}),
         battery: levels ? levels[i] : null,
       }),
@@ -1752,15 +1847,16 @@
       // From the stop before (or the last Supercharger before it).
       const prev = stops[lowAt - 1];
       route.low = {
-        from: lowAt === 0 ? originPoint() : prev.charge ? prev.point : { address: prev.place },
-        to: { address: stops[lowAt].place },
-        before: stops[lowAt].ev ? stopKey(stops[lowAt].ev) : "home",
-        place: stops[lowAt].ev ? stops[lowAt].ev.place : home.address,
+        from: lowAt === 0 ? originPoint() : prev.charge || prev.via ? prev.point : { address: prev.place },
+        to: stops[lowAt].via ? stops[lowAt].point : { address: stops[lowAt].place },
+        before: keyOf(stops[lowAt]),
+        place: stops[lowAt].ev ? stops[lowAt].ev.place : stops[lowAt].via ? stops[lowAt].via.name : home.address,
         level: levels[lowAt].arrive,
         startLevel: lowAt === 0 ? departLevel() : (levels[lowAt - 1].chargeTo ?? levels[lowAt - 1].arrive),
         end: lowAt === stops.length - 1,
       };
-      if (route.autoCharge && !route.planning) planCharges(route.low);
+      // Planned once the toll-free points are known (they change the road).
+      if (route.autoCharge && !route.planning && !route.viasLoading) planCharges(route.low);
     }
     const firstAt = stops.findIndex((stop) => stop.ev);
     const firstEv = firstAt >= 0 ? stops[firstAt].ev : null;
@@ -1843,6 +1939,9 @@
       if (n) parts.push(`${n} recharge${n > 1 ? "s" : ""} (${hours(charging)})`);
       const end = levels && levels[lastAt] ? Math.max(0, levels[lastAt].arrive) : null;
       if (end !== null) parts.push(`${end} % à la fin`);
+      if (route.tollFree && route.vias.length)
+        parts.push(`sans péage par ${route.vias.map((v) => v.name).join(", ")}`);
+      else if (route.tollFree && !route.viasLoading) parts.push("péages gardés (route gratuite trop lente)");
       sum.append(el("p", "route-sum-facts", parts.join(" · ")));
       const kmpp = kmPerPercent();
       if (kmpp)
@@ -1914,6 +2013,31 @@
     };
 
     // The Superchargers, each shown just before the stop it leads to.
+    // The toll-free points of a leg, each after the Superchargers before it,
+    // then the Superchargers before the stop itself.
+    const insertedBefore = (key) => {
+      for (const stop of stops) {
+        if (!stop.via || stop.via.before !== key) continue;
+        chargersBefore(stop.key);
+        const row = el("div", "route-stop route-via");
+        row.append(el("span", "route-dot via", "↪"));
+        const text = el("span", "route-text");
+        const extra = stop.via.freeMinutes - stop.via.fastMinutes;
+        text.append(
+          el("span", "route-title", `Par ${stop.via.name}`),
+          el(
+            "span",
+            "route-place",
+            `Route sans péage (${stop.via.km} km) · ${extra > 0 ? `+${extra} min` : `${extra} min`} par rapport à l'autoroute`,
+          ),
+        );
+        const line = etaLine(etaOf.get(stop.key));
+        if (line) text.append(line);
+        row.append(text);
+        box.append(row);
+      }
+      chargersBefore(key);
+    };
     const chargersBefore = (key) =>
       stops.forEach((stop, i) => {
         if (!stop.charge || stop.site.before !== key) return;
@@ -1987,7 +2111,7 @@
     }
     for (const ev of routeStops(route.day)) {
       const key = stopKey(ev);
-      if (route.picked.has(key)) chargersBefore(key);
+      if (route.picked.has(key)) insertedBefore(key);
       const row = el("label", "route-stop");
       const box2 = el("input");
       box2.type = "checkbox";
@@ -2007,7 +2131,7 @@
       box.append(row);
     }
     if (home.address) {
-      if (route.home) chargersBefore("home");
+      if (route.home) insertedBefore("home");
       const row = el("label", "route-stop");
       const box3 = el("input");
       box3.type = "checkbox";
@@ -2058,7 +2182,7 @@
         el(
           "p",
           "note",
-          `${n} recharge${n > 1 ? "s" : ""} incluse${n > 1 ? "s" : ""}${total !== null ? ` (≈ ${total} min en tout)` : ""} dans les horaires. Estimation avec l'autonomie de la voiture moins 10 %.`,
+          `${n} recharge${n > 1 ? "s" : ""} incluse${n > 1 ? "s" : ""}${total !== null ? ` (≈ ${total} min en tout)` : ""} dans les horaires.`,
         ),
       );
     }
@@ -6928,7 +7052,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       if (!origin || !stops.length) throw new Error("Choisissez le départ et au moins une étape.");
       const points = [
         origin,
-        ...stops.map((stop) => (stop.charge ? stop.point : { address: stop.place })),
+        ...stops.map((stop) => (stop.charge || stop.via ? stop.point : { address: stop.place })),
       ];
       const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
       if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
@@ -6979,14 +7103,25 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       const last = route.last;
       if (!last || !last.schedule) throw new Error("Attendez le calcul des temps de trajet.");
       const events = [];
-      const kmText = (km) => String(km).replace(".", ",");
+      const kmText = (km) => String(Math.round(km * 10) / 10).replace(".", ",");
+      // A point to drive through is not a stop: its legs make one drive.
+      let carry = null;
       last.stops.forEach((stop, i) => {
         const eta = last.schedule[i];
         if (!eta || !eta.leg || !eta.arrive) return;
         const battery = last.levels ? last.levels[i] : null;
-        const leave = eta.arrive - eta.leg.minutes * 60_000;
+        const leave = carry ? carry.leave : eta.arrive - eta.leg.minutes * 60_000;
+        const km = (carry ? carry.km : 0) + eta.leg.km;
+        if (stop.via) {
+          carry = { leave, km, via: [...(carry ? carry.via : []), stop.via.name] };
+          return;
+        }
+        const through = carry ? carry.via : [];
+        carry = null;
+        const minutes = Math.round((eta.arrive - leave) / 60_000);
         const to = stop.charge ? `⚡ ${stop.site.name}` : stop.ev ? stop.ev.title : "la maison";
-        const notes = [`≈ ${eta.leg.minutes} min · ${kmText(eta.leg.km)} km`];
+        const notes = [`≈ ${minutes} min · ${kmText(km)} km`];
+        if (through.length) notes.push(`par ${through.join(", ")} (sans péage)`);
         if (last.traffic) notes.push("avec le trafic prévu par Google Maps");
         if (battery) notes.push(`arrivée avec ${Math.max(0, battery.arrive)} % de batterie`);
         events.push({

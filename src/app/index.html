@@ -298,6 +298,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .route-sum .route-sum-big{font-size:22px;font-weight:700;color:var(--ink);line-height:1.2;margin-bottom:2px}
 .route-sum .route-sum-facts{color:var(--ink);font-size:14px;margin-top:6px}
 .route-sum .route-sum-small{font-size:12px;margin-top:2px}
+#loc-desc,#loc-time{display:none}
 .route-settings{margin:4px 0 8px}
 .route-tesla{margin:0 0 10px;padding:12px 14px;border:1px solid #3a6df0;border-radius:14px;background:rgba(58,109,240,.08);display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
 .route-tesla p{margin:0}
@@ -315,6 +316,8 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .route-stop input,.route-dot{position:relative;z-index:1}
 .route-dot{width:22px;height:22px;flex:none;border-radius:50%;border:3px solid var(--accent);background:var(--bg,#0d0d10);display:flex;align-items:center;justify-content:center;font-size:12px;margin-top:1px}
 .route-dot.charge{border-color:#f5b000;color:#f5b000}
+.route-dot.via{border-color:#3fae6a;color:#3fae6a;font-size:12px}
+.route-via{cursor:default}
 .route-apps{margin-top:8px;row-gap:8px}
 .rdv-go{width:44px;height:44px;border-radius:10px;background:var(--card2);border:1px solid var(--edge);display:grid;place-items:center;color:var(--accent-ink);flex:none}
 .topcar{position:relative;width:min(70%,260px);margin:8px auto 0;aspect-ratio:200/420}
@@ -718,7 +721,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
   </div>
   <div class="loc-sheet" id="loc-sheet">
     <button type="button" class="loc-grab" id="loc-grab" aria-label="Agrandir ou réduire le panneau"></button>
-    <div class="t" id="loc-desc">—</div><div class="d" id="loc-time"></div>
+    <div class="t" id="loc-desc" hidden>—</div><div class="d" id="loc-time" hidden></div>
     <div class="search"><input type="text" id="dest" placeholder="Naviguer" autocomplete="off" aria-label="Destination"><button type="button" class="btn primary" data-run="sendDest">Envoyer</button></div>
     <div class="seg loc-tabs"><button type="button" class="sel" data-loctab="route">Trajet</button><button type="button" data-loctab="agenda">Agenda</button><button type="button" data-loctab="recent">Récents</button><button type="button" data-loctab="carnet">Carnet</button></div>
     <div id="loc-route">
