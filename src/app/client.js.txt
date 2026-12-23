@@ -247,6 +247,7 @@
     let chargeText = CHARGE_LABELS[c.charging_state] || c.charging_state || "—";
     if (charging && num(c.charger_power)) chargeText += ` · ${c.charger_power} kW`;
     $("m-charge").textContent = num(c.battery_level) ? `${c.battery_level} % · ${chargeText}` : chargeText;
+    $("mm-charge").textContent = $("m-charge").textContent;
     const guard = [v.locked === true ? "Verrouillée" : v.locked === false ? "Déverrouillée" : ""];
     if (v.sentry_mode) guard.push("Sentinelle activée");
     $("m-security").textContent = guard.filter(Boolean).join(" · ") || "—";
@@ -378,6 +379,13 @@
     fitControls();
     $("m-controls").textContent = shut.join(" · ") || "Ouvrants, climat, média";
     $("m-controls").classList.toggle("warn", v.locked === false || Boolean(v.ft || v.rt) || windowsOpen);
+    // The same state on the Commandes menu, and the cabin on its Climat row.
+    $("mm-controls").textContent = shut.join(" · ") || "Portes, coffres, prise, vitres";
+    $("mm-controls").classList.toggle("warn", $("m-controls").classList.contains("warn"));
+    const cabin = (d && d.climate_state) || {};
+    $("mm-climate").textContent = num(cabin.inside_temp)
+      ? `${Math.round(cabin.inside_temp)} °C à l'intérieur${cabin.is_climate_on ? " · climatisation en marche" : ""}`
+      : "Température, sièges, dégivrage";
 
     renderLocation(g);
     for (const t of TIRES) {
@@ -7307,18 +7315,21 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   const PAGE_TITLES = {
     home: "Statut",
     daily: "Au quotidien",
-    controls: "Commandes",
-    climate: "Commandes",
-    media: "Commandes",
+    mcontrols: "Commandes",
+    controls: "Ouvrants",
+    climate: "Climat",
+    media: "Média",
     location: "Trajets",
+    mcharge: "Recharge",
     charge: "Recharge",
-    bornes: "Recharge",
-    suivi: "Recharge",
+    bornes: "Bornes",
+    suivi: "Suivi",
     security: "Sécurité",
     vehicle: "Véhicule",
-    settings: "Réglages",
-    notifs: "Réglages",
-    raccourcis: "Réglages",
+    msettings: "Réglages",
+    settings: "Appli",
+    notifs: "Notifications",
+    raccourcis: "Widget et Siri",
   };
   // Pages that share a menu entry, reached by the tabs under the title.
   const PAGE_GROUPS = [
@@ -7340,8 +7351,11 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   ];
   // Names of pages before the menu was reorganised.
   const PAGE_ALIASES = { schedule: "charge" };
+  // The pages of a group now open from their own menu, like the home page:
+  // the tabs are no longer shown.
+  const GROUP_TABS = false;
   function groupTabs(page) {
-    const group = PAGE_GROUPS.find((tabs) => tabs.some(([name]) => name === page));
+    const group = GROUP_TABS && PAGE_GROUPS.find((tabs) => tabs.some(([name]) => name === page));
     const bar = $("group-tabs");
     bar.hidden = !group;
     if (!group) return;
