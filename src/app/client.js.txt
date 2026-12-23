@@ -1101,7 +1101,9 @@
     home: true,
     origin: "car",
     originText: "",
-    when: "now",
+    // « Pour être à l'heure » unless the owner chose otherwise: the departure
+    // is the time worked out for the first appointment.
+    when: store.get("voiture.trajet-auto") === "0" ? "now" : "time",
     time: "",
     timing: null,
     traffic: store.get(TRAFFIC_KEY) === "1",
@@ -1523,6 +1525,7 @@
       chip.type = "button";
       chip.addEventListener("click", () => {
         route.when = key === "now" ? "now" : "time";
+        route.userNow = key === "now";
         if (key !== "now") {
           route.autoDepart = key === "auto";
           store.set("voiture.trajet-auto", route.autoDepart ? null : "0");
@@ -1795,6 +1798,19 @@
         const off = route.time ? Math.abs(dayAt(route.day, route.time) - rounded.getTime()) : Infinity;
         // Only a time on the day itself (a long trip may need to leave the day before).
         const sameDay = dayKey(rounded) === route.day;
+        // Auto: never « maintenant » unless chosen, and not a time already past.
+        if (route.autoDepart && route.when === "now" && !route.userNow && rounded.getTime() > Date.now()) {
+          route.when = "time";
+          route.time = "";
+          return renderRoute();
+        }
+        if (route.autoDepart && route.when === "time" && rounded.getTime() <= Date.now() && route.day === dayKey(new Date())) {
+          // Already too late to leave on time: leave now.
+          if (route.when !== "now") {
+            route.when = "now";
+            return renderRoute();
+          }
+        }
         if (
           route.when === "time" &&
           sameDay &&
