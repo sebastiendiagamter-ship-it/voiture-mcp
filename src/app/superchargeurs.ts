@@ -122,13 +122,24 @@ export async function handleAppSuperchargers(
 // Charging plan along a leg
 
 type PlanAsk = { level: number; kmPerPercent: number; endLevel?: unknown };
-/** Arriving at a Supercharger with at least this much battery (%). */
+/** Arriving at a Supercharger with at least this much battery (%), plus a
+ * small margin for the estimate. */
 const ARRIVE_MIN = 10;
-/** Charging past this is slow: the plan stops at 80 % and charges again later. */
-const CHARGE_MAX = 80;
-const MAX_SITES = 6;
+const MARGIN = 2;
+/** Minutes lost at each stop besides charging: leaving the road, parking, plugging in. */
+const STOP_MINUTES = 5;
+/** Minutes per percent at a Supercharger, by band of 10 % (Model Y, estimate):
+ * fast at low charge, slow past 80 %. */
+// About 27 min from 10 to 80 % on a V3 Supercharger, as Tesla announces for a Model Y.
+export const CHARGE_CURVE = [0.25, 0.25, 0.28, 0.28, 0.36, 0.36, 0.5, 0.65, 1.0, 1.8];
+export function chargeMinutes(from: number, to: number): number {
+  let minutes = 0;
+  for (let p = Math.max(0, Math.floor(from)); p < Math.min(100, Math.ceil(to)); p++)
+    minutes += CHARGE_CURVE[Math.min(9, Math.floor(p / 10))] ?? 1;
+  return minutes;
+}
 
-type Road = { points: Coords[]; along: number[]; km: number; approx?: boolean };
+type Road = { points: Coords[]; along: number[]; km: number; minutes?: number; approx?: boolean };
 
 /** The road between two points (OSRM, simplified), with the distance driven
  * at each of its points, scaled to the road length. */
@@ -140,7 +151,7 @@ async function roadBetween(from: Coords, to: Coords, fetcher: typeof fetch): Pro
   ).catch(() => null);
   if (!response?.ok) return null;
   const answer = (await response.json().catch(() => null)) as {
-    routes?: { distance?: number; geometry?: { coordinates?: [number, number][] } }[];
+    routes?: { distance?: number; duration?: number; geometry?: { coordinates?: [number, number][] } }[];
   } | null;
   const road = answer?.routes?.[0];
   const coords = road?.geometry?.coordinates;
@@ -155,7 +166,38 @@ async function roadBetween(from: Coords, to: Coords, fetcher: typeof fetch): Pro
     along.push(driven);
   });
   const scale = driven > 0 ? road.distance / 1000 / driven : 1;
-  return { points, along: along.map((km) => km * scale), km: road.distance / 1000 };
+  return {
+    points,
+    along: along.map((km) => km * scale),
+    km: road.distance / 1000,
+    ...(typeof road.duration === "number" && { minutes: road.duration / 60 }),
+  };
+}
+
+/** The point of the road after `km` driven. */
+function pointAt(road: Road, km: number): Coords {
+  const last = road.points.length - 1;
+  for (let i = 1; i <= last; i++) {
+    const end = road.along[i] ?? 0;
+    if (end >= km || i === last) {
+      const start = road.along[i - 1] ?? 0;
+      const t = end > start ? Math.max(0, Math.min(1, (km - start) / (end - start))) : 0;
+      const a = road.points[i - 1] as Coords;
+      const b = road.points[i] as Coords;
+      return { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t };
+    }
+  }
+  return road.points[0] as Coords;
+}
+
+/** The extra km to go through a station instead of staying on the road: from
+ * 40 km before to 40 km after it, through the station (a station on a
+ * parallel motorway costs little). */
+export function detourKm(road: Road, site: Coords, alongKm: number): number {
+  const a = pointAt(road, Math.max(0, alongKm - 40));
+  const b = pointAt(road, Math.min(road.km, alongKm + 40));
+  const extra = kmBetween(a, site) + kmBetween(site, b) - kmBetween(a, b);
+  return Math.max(0, extra * 1.25);
 }
 
 /** Where a station is along the road: km driven to its nearest point, and how
@@ -285,35 +327,88 @@ export async function allSuperchargers(env: Env, fetcher: typeof fetch, now = Da
   throw new Error("overpass unavailable");
 }
 
-/** The stations to stop at, in order: each time the farthest one reached with
- * 10 % left, until the rest of the leg fits in one charge to 80 %. */
-export function chooseStops(
-  road: { km: number },
-  sites: (Site & { alongKm: number; offKm: number })[],
+type Placed = Site & { alongKm: number; offKm: number; detourKm: number };
+
+/** The fastest way to the end of the leg: which stations to stop at and how
+ * much to charge at each, so that driving, detours, stops and charging take
+ * the least time in all (like Tesla's trip planner: short stops at a low
+ * charge, where charging is fastest). Every arrival keeps 10 % (+2), the end
+ * the level asked. A shortest path over (station, battery on arriving). */
+export function optimizeStops(
+  road: { km: number; minutes?: number },
+  sites: Placed[],
   level: number,
   kmPerPercent: number,
   endLevel: number,
-): { stops: (Site & { alongKm: number; offKm: number })[]; complete: boolean } {
-  const stops: (Site & { alongKm: number; offKm: number })[] = [];
-  let at = 0;
-  let battery = level;
-  while (stops.length < MAX_SITES) {
-    if ((road.km - at) / kmPerPercent <= battery - endLevel) return { stops, complete: true };
-    const reach = (battery - ARRIVE_MIN) * kmPerPercent;
-    const choice = sites
-      .filter((site) => site.alongKm > at + 20 && site.alongKm - at + site.offKm * 1.3 <= reach)
-      // The farthest, a station right on the road first (3 km of road for each km off it).
-      .sort((a, b) => b.alongKm - b.offKm * 3 - (a.alongKm - a.offKm * 3))[0];
-    if (!choice) return { stops, complete: false };
-    stops.push(choice);
-    at = choice.alongKm;
-    // A high arrival wanted: the last charge may go up to 100 %.
-    const lastCap = endLevel > 50 ? 100 : CHARGE_MAX;
-    // Back from the station to the road, then the rest of the way.
-    const back = (choice.offKm * 1.3) / kmPerPercent;
-    battery = ((road.km - at) / kmPerPercent <= lastCap - endLevel - back ? lastCap : CHARGE_MAX) - back;
+): { stops: (Placed & { arrive: number; chargeTo: number; minutes: number })[]; complete: boolean; minutes: number } {
+  const perKm = road.minutes && road.km > 0 ? road.minutes / road.km : 0.6;
+  // Start, the stations in road order, the end.
+  const nodes: { along: number; detour: number; site: Placed | null }[] = [
+    { along: 0, detour: 0, site: null },
+    ...[...sites]
+      .filter((site) => site.alongKm > 5 && site.alongKm < road.km - 5)
+      .sort((a, b) => a.alongKm - b.alongKm)
+      .map((site) => ({ along: site.alongKm, detour: site.detourKm, site })),
+    { along: road.km, detour: 0, site: null },
+  ];
+  const end = nodes.length - 1;
+  const best: number[][] = nodes.map(() => new Array(101).fill(Number.POSITIVE_INFINITY));
+  const from: ({ node: number; soc: number; chargeTo: number; minutes: number } | null)[][] = nodes.map(() =>
+    new Array(101).fill(null),
+  );
+  const start = Math.max(0, Math.min(100, Math.round(level)));
+  (best[0] as number[])[start] = 0;
+  for (let i = 0; i < end; i++) {
+    const row = best[i] as number[];
+    const here = nodes[i] as (typeof nodes)[number];
+    for (let soc = 0; soc <= 100; soc++) {
+      const time = row[soc] as number;
+      if (!Number.isFinite(time)) continue;
+      for (let j = i + 1; j <= end; j++) {
+        const there = nodes[j] as (typeof nodes)[number];
+        // Half of each station's detour on either side of it.
+        const km = there.along - here.along + here.detour / 2 + there.detour / 2;
+        const need = km / kmPerPercent;
+        const keep = j === end ? endLevel : ARRIVE_MIN + MARGIN;
+        if ((there.along - here.along) / kmPerPercent > 100) break; // the rest is out of reach
+        if (need + keep > 100) continue;
+        const wanted = Math.ceil(need + keep);
+        let chargeTo = soc;
+        let minutes = 0;
+        if (soc < wanted) {
+          if (i === 0) continue; // no charging before leaving
+          chargeTo = wanted;
+          minutes = STOP_MINUTES + chargeMinutes(soc, wanted);
+        }
+        const drive = (there.along - here.along) * perKm + ((here.detour + there.detour) / 2) * 1.1;
+        const arrive = Math.max(0, Math.floor(chargeTo - need));
+        const total = time + minutes + drive;
+        const target = best[j] as number[];
+        if (total < (target[arrive] as number)) {
+          target[arrive] = total;
+          (from[j] as (typeof from)[number])[arrive] = { node: i, soc, chargeTo, minutes };
+        }
+      }
+    }
   }
-  return { stops, complete: false };
+  // The quickest arrival at the end.
+  const last = best[end] as number[];
+  let soc = -1;
+  for (let k = 0; k <= 100; k++)
+    if (Number.isFinite(last[k]) && (soc < 0 || (last[k] as number) < (last[soc] as number))) soc = k;
+  if (soc < 0) return { stops: [], complete: false, minutes: 0 };
+  const stops: (Placed & { arrive: number; chargeTo: number; minutes: number })[] = [];
+  let node = end;
+  let at = soc;
+  while (node > 0) {
+    const step = (from[node] as (typeof from)[number])[at];
+    if (!step) break;
+    const site = (nodes[step.node] as (typeof nodes)[number]).site;
+    if (site) stops.unshift({ ...site, arrive: step.soc, chargeTo: step.chargeTo, minutes: Math.round(step.minutes) });
+    node = step.node;
+    at = step.soc;
+  }
+  return { stops, complete: true, minutes: Math.round(last[soc] as number) };
 }
 
 /** Superchargers found by Nominatim in boxes along the road (one request a
@@ -411,13 +506,14 @@ async function planSites(
   const road = found ?? straightRoad(from, to);
   const stations = sites ?? (await sitesBySearch(env, road, fetcher, wait).catch(() => null));
   if (!stations?.length) return Response.json({ error: "unavailable" }, { status: 502 });
-  // Along a straight line the motorway can be some way off.
-  // Tesla's planner goes up to some 20 km off the fastest road for a station.
-  const corridor = road.approx ? 35 : 25;
+  // Stations up to 35 km off the road; the detour each costs is counted.
   const placed = stations
-    .map((site) => ({ ...site, ...placeOnRoad(road, site) }))
-    .filter((site) => site.offKm <= corridor);
-  const { stops, complete } = chooseStops(road, placed, level, kmPerPercent, endLevel);
+    .map((site) => {
+      const on = placeOnRoad(road, site);
+      return { ...site, ...on, detourKm: detourKm(road, site, on.alongKm) };
+    })
+    .filter((site) => site.offKm <= 35 && site.detourKm <= 60);
+  const { stops, complete } = optimizeStops(road, placed, level, kmPerPercent, endLevel);
   // The car's GPS needs a Google place id (5 s at most), the card an address.
   const [ids, addresses] = await Promise.all([
     Promise.all(
@@ -437,7 +533,10 @@ async function planSites(
       lat: site.lat,
       lng: site.lng,
       alongKm: Math.round(site.alongKm),
-      detourKm: Math.round(site.offKm * 2 * 1.3),
+      detourKm: Math.round(site.detourKm),
+      arrive: site.arrive,
+      chargeTo: site.chargeTo,
+      chargeMinutes: site.minutes,
       placeId: ids[i],
       address: addresses[i] || "",
     })),
