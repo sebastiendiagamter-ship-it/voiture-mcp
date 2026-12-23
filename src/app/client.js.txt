@@ -1950,13 +1950,23 @@
       box.append(start);
       // Warm the car for the departure: at the time chosen, or right now.
       const later = route.when === "time" && route.time;
+      // Once done, the button says so (until the day or time changes).
+      const warmKey = later ? `${route.day}|${route.time}` : "now";
+      const done = route.warmed === warmKey;
       const warm = el(
         "button",
-        "btn wide route-warm",
-        later ? `🔥 Préchauffer la voiture pour ${route.time.replace(":", " h ")}` : "🔥 Préchauffer la voiture maintenant",
+        `btn wide route-warm${done ? " done" : ""}`,
+        done
+          ? later
+            ? `✓ Préchauffage programmé pour ${route.time.replace(":", " h ")}`
+            : "✓ Préchauffage lancé"
+          : later
+            ? `🔥 Préchauffer pour ${route.time.replace(":", " h ")}`
+            : "🔥 Préchauffer maintenant",
       );
       warm.type = "button";
       warm.dataset.run = later ? "prepareTrip" : "warmNow";
+      warm.disabled = done;
       box.append(warm);
     }
     for (const ev of routeStops(route.day)) {
@@ -6861,6 +6871,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     },
     async warmNow() {
       if (!climate().is_climate_on) await command("tesla_climate_start");
+      route.warmed = "now";
+      renderRoute();
       return "Préchauffage lancé : la voiture chauffe l'habitacle.";
     },
     async prepareTrip() {
@@ -6877,6 +6889,8 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         latitude: g.latitude,
         longitude: g.longitude,
       });
+      route.warmed = `${route.day}|${route.time}`;
+      renderRoute();
       return `Voiture préparée pour un départ à ${route.time.replace(":", " h ")} : l'habitacle sera à température.`;
     },
     async retryCharges() {
