@@ -513,7 +513,14 @@ async function planSites(
       return { ...site, ...on, detourKm: detourKm(road, site, on.alongKm) };
     })
     .filter((site) => site.offKm <= 35 && site.detourKm <= 60);
-  const { stops, complete } = optimizeStops(road, placed, level, kmPerPercent, endLevel);
+  // The level asked at the end, or the best one reachable (5 % less each try).
+  let reached = endLevel;
+  let plan = optimizeStops(road, placed, level, kmPerPercent, reached);
+  while (!plan.complete && reached > ARRIVE_MIN) {
+    reached = Math.max(ARRIVE_MIN, reached - 5);
+    plan = optimizeStops(road, placed, level, kmPerPercent, reached);
+  }
+  const { stops, complete } = plan;
   // The car's GPS needs a Google place id (5 s at most), the card an address.
   const [ids, addresses] = await Promise.all([
     Promise.all(
@@ -541,6 +548,8 @@ async function planSites(
       address: addresses[i] || "",
     })),
     complete,
+    // The level the plan reaches at the end, when less than asked.
+    endLevel: reached,
     km: Math.round(road.km),
   });
 }
