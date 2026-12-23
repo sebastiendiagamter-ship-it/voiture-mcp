@@ -1563,6 +1563,7 @@
     if (levels) route.stays = levels.map((level) => level.minutes || 0);
     loadTimings(stops, levels ? route.stays : route.stays && route.stays.length === stops.length ? route.stays : null);
     const schedule = routeSchedule(stops, levels);
+    route.last = { stops, schedule, levels, traffic: Boolean(route.timing && route.timing.traffic) };
     const etaOf = new Map();
     stops.forEach((stop, i) =>
       etaOf.set(stop.charge ? stop.site : stop.ev ? stopKey(stop.ev) : "home", {
@@ -1785,6 +1786,12 @@
         apps.append(open);
       }
       box.append(apps);
+      const save = el("button", "btn wide", "Enregistrer le trajet dans mon agenda");
+      save.type = "button";
+      save.dataset.run = "saveTripAgenda";
+      save.style.marginTop = "8px";
+      save.disabled = !schedule || !schedule.some((eta) => eta && eta.arrive);
+      box.append(save);
     }
     if (route.origin !== "car" && found)
       box.append(
@@ -6537,6 +6544,56 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       route.charges = [];
       renderRoute();
       return "Superchargeurs retirés du trajet.";
+    },
+    async saveTripAgenda() {
+      const last = route.last;
+      if (!last || !last.schedule) throw new Error("Attendez le calcul des temps de trajet.");
+      const events = [];
+      const kmText = (km) => String(km).replace(".", ",");
+      last.stops.forEach((stop, i) => {
+        const eta = last.schedule[i];
+        if (!eta || !eta.leg || !eta.arrive) return;
+        const battery = last.levels ? last.levels[i] : null;
+        const leave = eta.arrive - eta.leg.minutes * 60_000;
+        const to = stop.charge ? `⚡ ${stop.site.name}` : stop.ev ? stop.ev.title : "la maison";
+        const notes = [`≈ ${eta.leg.minutes} min · ${kmText(eta.leg.km)} km`];
+        if (last.traffic) notes.push("avec le trafic prévu par Google Maps");
+        if (battery) notes.push(`arrivée avec ${Math.max(0, battery.arrive)} % de batterie`);
+        events.push({
+          title: stop.ev || stop.charge ? `🚗 Trajet → ${to}` : "🚗 Retour à la maison",
+          start: new Date(leave).toISOString(),
+          end: new Date(eta.arrive).toISOString(),
+          place: stop.charge ? `${stop.site.name} (${stop.point.lat}, ${stop.point.lng})` : stop.place,
+          notes: notes.join(" · "),
+          alarm: 10,
+        });
+        if (stop.charge && eta.leave && eta.leave > eta.arrive)
+          events.push({
+            title: `⚡ Recharge · ${stop.site.name}`,
+            start: new Date(eta.arrive).toISOString(),
+            end: new Date(eta.leave).toISOString(),
+            place: `${stop.site.name} (${stop.point.lat}, ${stop.point.lng})`,
+            notes: battery && battery.minutes ? `De ${Math.max(0, battery.arrive)} à ${battery.chargeTo} % · ≈ ${battery.minutes} min` : "",
+          });
+      });
+      if (!events.length) throw new Error("Choisissez l'heure de départ pour avoir les horaires du trajet.");
+      const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+      if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+      const response = await fetch("/app/trajet-agenda", {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: JSON.stringify({ events }),
+      });
+      if (response.status === 403) {
+        lockApp(false);
+        throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+      }
+      if (!response.ok) throw new Error("Enregistrement dans l'agenda indisponible pour l'instant.");
+      const { url } = await response.json();
+      // The iPhone opens the .ics file: « Tout ajouter », then choose the calendar.
+      location.assign(url);
+      return `${events.length} événement${events.length > 1 ? "s" : ""} prêt${events.length > 1 ? "s" : ""} : touchez « Tout ajouter », puis choisissez votre agenda.`;
     },
     async sendRoute() {
       const ids = routePlan()

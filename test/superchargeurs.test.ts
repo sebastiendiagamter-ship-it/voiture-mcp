@@ -98,7 +98,8 @@ describe("Superchargers for a long leg", () => {
             { type: "node", lat: 47.0, lon: 0.5, tags: { name: "Trop loin de la route" } },
           ],
         });
-      if (url.hostname === "script.google.com") return Response.json({ ok: true, placeId: "ChIJN1t_tDeuEmsRUsoyG83frY4" });
+      if (url.hostname === "script.google.com")
+        return Response.json({ ok: true, placeId: "ChIJN1t_tDeuEmsRUsoyG83frY4" });
       return Response.json([]);
     }) as typeof fetch;
     const answer = (await (
