@@ -82,7 +82,9 @@ export async function trafficLegs(
   const points = asked.map((point, i) => {
     if (!point) return null;
     const r = (raw[i] ?? {}) as Record<string, unknown>;
-    return { ...point, start: instant(r.start), end: instant(r.end) };
+    // stay: minutes spent there (a charging stop), so the next leg leaves later.
+    const stay = finite(r.stay) && r.stay > 0 && r.stay <= 180 ? Math.round(r.stay) : undefined;
+    return { ...point, start: instant(r.start), end: instant(r.end), ...(stay && { stay }) };
   });
   const result = await callScript(env, { trajet: JSON.stringify({ depart, points }) }, fetcher).catch(() => null);
   if (!result || "error" in result || !Array.isArray(result.answer.legs)) return null;

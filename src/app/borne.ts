@@ -25,7 +25,7 @@ export const APP_BORNE_PATH = "/app/borne";
 // Overpass servers often turn away requests from shared cloud addresses: all
 // are asked at once and the first good answer wins. When none answers,
 // Nominatim (OpenStreetMap's search) is asked for each kind of place instead.
-const OVERPASS = [
+export const OVERPASS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",

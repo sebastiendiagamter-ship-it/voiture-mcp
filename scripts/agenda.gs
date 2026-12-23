@@ -112,8 +112,8 @@ function identifiantLieu(adresse) {
 // Temps de trajet avec le trafic (Google Maps)
 // ---------------------------------------------------------------------------
 
-// demande : { depart: date ISO ou rien (maintenant), points: [{lat, lng} ou
-// {address, start, end}] }. Chaque étape part à l'heure où l'on quitte la
+// demande : { depart: date ISO ou rien (maintenant), points: [{lat, lng, stay}
+// ou {address, start, end}] }. Chaque étape part à l'heure où l'on quitte la
 // précédente : arrivée, ou fin du rendez-vous s'il commence plus tard.
 function trajet(texte) {
   let demande;
@@ -136,6 +136,9 @@ function trajet(texte) {
     const debut = Date.parse(points[i].start || "");
     const fin = Date.parse(points[i].end || points[i].start || "");
     if (Number.isFinite(debut) && Number.isFinite(fin)) t = Math.max(t, debut) + Math.max(0, fin - debut);
+    // Arrêt sans rendez-vous (une recharge) : sa durée en minutes.
+    const arret = Number(points[i].stay);
+    if (Number.isFinite(arret) && arret > 0 && arret <= 180) t += arret * 60000;
   }
   return { ok: true, legs };
 }
