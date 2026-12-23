@@ -124,3 +124,54 @@ describe("trip timeline", () => {
     expect([401, 403]).toContain(response.status);
   });
 });
+
+describe("trip on the map", () => {
+  it("draws the road through the points, or straight lines when the router fails", async () => {
+    const shape = (fetcher: typeof fetch) =>
+      handleAppRoute(
+        new Request("https://tesla-mcp.example/app/route", {
+          method: "POST",
+          body: JSON.stringify({
+            points: [
+              { lat: 44.7, lng: -0.6 },
+              { lat: 46.6, lng: 0.3 },
+            ],
+            shape: true,
+          }),
+        }),
+        env,
+        fetcher,
+        async () => {},
+      );
+    const road = (async () =>
+      Response.json({
+        routes: [
+          {
+            geometry: {
+              coordinates: [
+                [-0.6, 44.7],
+                [-0.2, 45.5],
+                [0.3, 46.6],
+              ],
+            },
+          },
+        ],
+      })) as unknown as typeof fetch;
+    const answer = (await (await shape(road)).json()) as { path: number[][]; road: boolean };
+    expect(answer.road).toBe(true);
+    expect(answer.path).toEqual([
+      [44.7, -0.6],
+      [45.5, -0.2],
+      [46.6, 0.3],
+    ]);
+    const down = (async () => new Response("busy", { status: 503 })) as unknown as typeof fetch;
+    const straight = (await (await shape(down)).json()) as { path: number[][]; road: boolean };
+    expect(straight).toMatchObject({
+      road: false,
+      path: [
+        [44.7, -0.6],
+        [46.6, 0.3],
+      ],
+    });
+  });
+});

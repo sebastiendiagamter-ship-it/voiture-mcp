@@ -1112,6 +1112,9 @@
       : null,
     autoCharge: store.get("voiture.trajet-recharge") !== "0",
     settingsOpen: false,
+    // The departure time worked out to be on time at the first appointment.
+    autoDepart: store.get("voiture.trajet-auto") !== "0",
+    autoTries: 0,
     // Battery wanted at the end of the trip (%).
     endLevel: ["10", "20", "30", "40", "50", "60", "70", "80", "90", "100"].includes(store.get("voiture.trajet-arrivee"))
       ? Number(store.get("voiture.trajet-arrivee"))
@@ -1369,7 +1372,10 @@
         : route.origin === "other"
           ? `de ${route.originText || "une autre adresse"}`
           : "de la voiture";
-    const when = route.when === "now" || !route.time ? "maintenant" : `à ${route.time.replace(":", " h ")}`;
+    const when =
+      route.when === "now" || !route.time
+        ? "maintenant"
+        : `à ${route.time.replace(":", " h ")}${route.autoDepart ? " (pour être à l'heure)" : ""}`;
     const start = route.startLevel !== null ? `${route.startLevel} %` : now !== null ? `${now} %` : "?";
     const line = el("button", "route-settings-line");
     line.type = "button";
@@ -1427,13 +1433,21 @@
     const seg = el("div", "seg");
     for (const [key, label] of [
       ["now", "Maintenant"],
+      ["auto", "Pour être à l'heure"],
       ["time", "À une heure"],
     ]) {
       if (key === "now" && !today) continue;
-      const chip = el("button", route.when === key ? "sel" : "", label);
+      const mode = route.when === "now" ? "now" : route.autoDepart ? "auto" : "time";
+      const chip = el("button", mode === key ? "sel" : "", label);
       chip.type = "button";
       chip.addEventListener("click", () => {
-        route.when = key;
+        route.when = key === "now" ? "now" : "time";
+        if (key !== "now") {
+          route.autoDepart = key === "auto";
+          store.set("voiture.trajet-auto", route.autoDepart ? null : "0");
+          route.autoTries = 0;
+          if (route.autoDepart) route.time = "";
+        }
         renderRoute();
       });
       seg.append(chip);
@@ -1445,7 +1459,10 @@
       input.value = route.time;
       input.setAttribute("aria-label", "Heure de départ");
       input.addEventListener("change", () => {
+        // A time typed by hand: the app no longer moves it.
         route.time = input.value;
+        route.autoDepart = false;
+        store.set("voiture.trajet-auto", "0");
         renderRoute();
       });
       when.append(input);
@@ -1615,6 +1632,8 @@
       route.charges = [];
       route.asked = new Set();
       route.planNote = "";
+      route.autoTries = 0;
+      if (route.autoDepart) route.time = "";
     }
 
     // The timeline: driving times from the departure place (with the time
@@ -1686,12 +1705,26 @@
       if (firstEv && firstLeg) {
         const latest = new Date(firstEv.start).getTime() - (firstLeg.minutes + 5) * 60_000;
         const rounded = new Date(Math.floor(latest / 300_000) * 300_000);
-        if (route.when === "time" && !route.time) {
+        // « Pour être à l'heure »: the departure follows the latest time, worked
+        // out again with the traffic at that time (a few rounds at most).
+        const off = route.time ? Math.abs(dayAt(route.day, route.time) - rounded.getTime()) : Infinity;
+        // Only a time on the day itself (a long trip may need to leave the day before).
+        const sameDay = dayKey(rounded) === route.day;
+        if (
+          route.when === "time" &&
+          sameDay &&
+          (!route.time || (route.autoDepart && off >= 5 * 60_000 && route.autoTries < 4))
+        ) {
+          route.autoTries += 1;
           route.time = hm(rounded);
           return renderRoute();
         }
         sum.append(
-          el("p", "route-sum-big", `Partez avant ${hm(new Date(latest))}`),
+          el(
+            "p",
+            "route-sum-big",
+            `Partez avant ${hm(new Date(latest))}${dayKey(new Date(latest)) !== route.day ? " la veille" : ""}`,
+          ),
           el("p", "", `pour être à ${hm(new Date(firstEv.start))} à ${firstEv.title}`),
         );
       } else if (lastEta && lastEta.arrive) {
@@ -1886,6 +1919,13 @@
     buttons.append(send);
     buttons.classList.add("route-buttons");
     box.append(buttons);
+    if (plan.length) {
+      const show = el("button", "btn wide", "Voir le trajet sur la carte");
+      show.type = "button";
+      show.dataset.run = "showRouteMap";
+      show.style.marginTop = "8px";
+      box.append(show);
+    }
     if (plan.length) {
       const apps = el("div", "two route-apps");
       for (const [label, link] of [
@@ -2980,6 +3020,13 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       $("map-track-a").setAttribute("cy", a[1]);
       $("map-track-b").setAttribute("cx", b[0]);
       $("map-track-b").setAttribute("cy", b[1]);
+      // The stops of a planned trip: Superchargers in yellow.
+      $("map-track-stops").innerHTML = (map.trackStops || [])
+        .map(
+          (stop) =>
+            `<circle class="${stop.charge ? "charge" : ""}" r="6" cx="${(stop.w[0] * ws - left).toFixed(1)}" cy="${(stop.w[1] * ws - top).toFixed(1)}"/>`,
+        )
+        .join("");
     }
     const car = $("map-car");
     // A trip shown: its start and end, without the car's arrow on top.
@@ -3810,33 +3857,39 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     try {
       const { path } = await carnetRequest({ id: trip.id });
       if (!path || path.length < 2) throw new Error("Pas assez de positions pour dessiner ce trajet.");
-      map.track = path.map(([lat, lng]) => toWorld(lat, lng));
-      const xs = map.track.map((p) => p[0]);
-      const ys = map.track.map((p) => p[1]);
-      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const box = $("map-tiles");
-      const W = box.clientWidth || 360;
-      const H = box.clientHeight || 600;
-      // Between the trip's card at the top (about 120 px) and the sheet.
-      const CARD = 120;
-      const visible = H - Math.min(map.inset, H * 0.6) - CARD;
-      const fit = Math.min((W - 70) / Math.max(x1 - x0, 1e-9) / 256, (visible - 50) / Math.max(y1 - y0, 1e-9) / 256);
-      map.z = clampZoom(Math.floor(Math.log2(fit) * 4) / 4);
-      map.mx = (x0 + x1) / 2;
-      map.my = (y0 + y1) / 2 - CARD / 2 / (256 * 2 ** map.z);
-      map.follow = false;
-      $("track-title").textContent = tripTitle(trip);
-      $("track-desc").textContent = tripDetail(trip);
-      $("track-card").hidden = false;
-      $("site-card").hidden = true;
-      setSheet(sheet.low, true);
-      paintMap();
+      showPath(path, tripTitle(trip), tripDetail(trip), []);
     } catch (error) {
       toast(error.message);
     }
   }
+  /** A line on the map, framed between the card at the top and the sheet. */
+  function showPath(path, title, detail, stops) {
+    map.track = path.map(([lat, lng]) => toWorld(lat, lng));
+    map.trackStops = stops.map((stop) => ({ ...stop, w: toWorld(stop.lat, stop.lng) }));
+    const xs = map.track.map((p) => p[0]);
+    const ys = map.track.map((p) => p[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const box = $("map-tiles");
+    const W = box.clientWidth || 360;
+    const H = box.clientHeight || 600;
+    // Between the trip's card at the top (about 120 px) and the sheet.
+    const CARD = 120;
+    const visible = H - Math.min(map.inset, H * 0.6) - CARD;
+    const fit = Math.min((W - 70) / Math.max(x1 - x0, 1e-9) / 256, (visible - 50) / Math.max(y1 - y0, 1e-9) / 256);
+    map.z = clampZoom(Math.floor(Math.log2(fit) * 4) / 4);
+    map.mx = (x0 + x1) / 2;
+    map.my = (y0 + y1) / 2 - CARD / 2 / (256 * 2 ** map.z);
+    map.follow = false;
+    $("track-title").textContent = title;
+    $("track-desc").textContent = detail;
+    $("track-card").hidden = false;
+    $("site-card").hidden = true;
+    setSheet(sheet.low, true);
+    paintMap();
+  }
   $("track-x").addEventListener("click", () => {
     map.track = null;
+    map.trackStops = [];
     $("track-card").hidden = true;
     paintMap();
   });
@@ -6664,6 +6717,47 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       route.charges = [];
       renderRoute();
       return "Superchargeurs retirés du trajet.";
+    },
+    async showRouteMap() {
+      const origin = originPoint();
+      const stops = routeLegsPlan();
+      if (!origin || !stops.length) throw new Error("Choisissez le départ et au moins une étape.");
+      const points = [
+        origin,
+        ...stops.map((stop) => (stop.charge ? stop.point : { address: stop.place })),
+      ];
+      const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
+      if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
+      const response = await fetch("/app/route", {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: JSON.stringify({ points, shape: true }),
+      });
+      if (response.status === 403) {
+        lockApp(false);
+        throw new Error("Appli verrouillée : déverrouillez-la avec Face ID.");
+      }
+      if (!response.ok) throw new Error("Carte du trajet indisponible pour l'instant.");
+      const answer = await response.json();
+      if (!Array.isArray(answer.path) || answer.path.length < 2) throw new Error("Adresses du trajet introuvables sur la carte.");
+      // The stops in between (the start and the end have their own dots).
+      const marks = [];
+      (answer.points || []).forEach((point, i) => {
+        if (!point || i === 0 || i === stops.length) return;
+        marks.push({ lat: point.lat, lng: point.lng, charge: Boolean(stops[i - 1].charge) });
+      });
+      const legs = (route.timing && route.timing.legs) || [];
+      const km = Math.round(legs.filter(Boolean).reduce((total, leg) => total + leg.km, 0));
+      const n = route.charges.length;
+      const last = stops[stops.length - 1];
+      showPath(
+        answer.path,
+        `Trajet vers ${last.ev ? last.ev.title : last.charge ? last.site.name : "la maison"}`,
+        `${km ? `${km} km` : ""}${n ? ` · ${n} recharge${n > 1 ? "s" : ""}` : ""}${answer.road ? "" : " · tracé approximatif"}`,
+        marks,
+      );
+      return "Trajet affiché sur la carte.";
     },
     async saveTripAgenda() {
       const last = route.last;
