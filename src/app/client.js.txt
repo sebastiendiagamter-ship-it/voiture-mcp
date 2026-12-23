@@ -1087,6 +1087,7 @@
       ? Number(store.get("voiture.trajet-batterie"))
       : null,
     autoCharge: store.get("voiture.trajet-recharge") !== "0",
+    settingsOpen: false,
     // Battery wanted at the end of the trip (%).
     endLevel: ["10", "20", "30", "40", "50", "60", "70", "80", "90", "100"].includes(store.get("voiture.trajet-arrivee"))
       ? Number(store.get("voiture.trajet-arrivee"))
@@ -1334,6 +1335,38 @@
       renderRoute();
     }
   }
+  /** The trip's settings in one line; the choices themselves when opened. */
+  function settingsBlock() {
+    const wrap = el("div", "route-settings");
+    const now = num(charge().battery_level) ? Math.round(charge().battery_level) : null;
+    const from =
+      route.origin === "home"
+        ? "de la maison"
+        : route.origin === "other"
+          ? `de ${route.originText || "une autre adresse"}`
+          : "de la voiture";
+    const when = route.when === "now" || !route.time ? "maintenant" : `à ${route.time.replace(":", " h ")}`;
+    const start = route.startLevel !== null ? `${route.startLevel} %` : now !== null ? `${now} %` : "?";
+    const line = el("button", "route-settings-line");
+    line.type = "button";
+    line.setAttribute("aria-expanded", route.settingsOpen ? "true" : "false");
+    line.append(
+      el("span", "route-settings-text", `Départ ${from} ${when} · 🔋 ${start} → ${route.endLevel} % mini`),
+      el(
+        "span",
+        "route-settings-sub",
+        `${route.traffic ? "Avec le trafic" : "Sans trafic"} · ${route.autoCharge ? "recharges incluses" : "sans recharge"}`,
+      ),
+      el("span", "route-settings-edit", route.settingsOpen ? "Fermer" : "Modifier"),
+    );
+    line.addEventListener("click", () => {
+      route.settingsOpen = !route.settingsOpen;
+      renderRoute();
+    });
+    wrap.append(line);
+    if (route.settingsOpen) wrap.append(departBlock());
+    return wrap;
+  }
   function departBlock() {
     const wrap = el("div", "route-depart");
     wrap.append(el("div", "route-label", "Départ"));
@@ -1366,7 +1399,6 @@
       wrap.append(input);
     }
     const today = route.day === dayKey(new Date());
-    if (!today) route.when = "time";
     const when = el("div", "route-when");
     const seg = el("div", "seg");
     for (const [key, label] of [
@@ -1537,7 +1569,10 @@
       chips.append(chip);
     }
     box.append(chips);
-    box.append(departBlock());
+    if (route.origin === "other" && !route.originText) route.settingsOpen = true;
+    // Another day: a departure time, not « maintenant ».
+    if (route.day !== dayKey(new Date())) route.when = "time";
+    box.append(settingsBlock());
 
     // The Superchargers were planned for one trip: another day, other stops,
     // another start or battery, and they are planned again.
@@ -1609,32 +1644,61 @@
             stops.slice(0, firstAt).reduce((sumMin, _stop, i) => sumMin + ((levels && levels[i].minutes) || 0), 0),
         };
     }
-    const sum = el("p", "route-sum");
+    const sum = el("div", "route-sum");
+    const lastAt = stops.length - 1;
+    const lastEta = schedule && lastAt >= 0 ? schedule[lastAt] : null;
     if (!originPoint()) {
-      sum.textContent =
-        route.origin === "other" ? "Tapez l'adresse de départ." : "Position de départ inconnue : réveillez la voiture.";
-    } else if (route.timing && route.timing.loading) sum.textContent = "Calcul des temps de trajet…";
-    else if (route.timing && route.timing.error) sum.textContent = "Temps de trajet indisponibles pour l'instant.";
-    else if (firstEv && firstLeg) {
-      const latest = new Date(firstEv.start).getTime() - (firstLeg.minutes + 5) * 60_000;
-      const rounded = new Date(Math.floor(latest / 300_000) * 300_000);
-      if (route.when === "time" && !route.time) {
-        route.time = hm(rounded);
-        return renderRoute();
-      }
       sum.append(
-        "Pour être à l'heure au premier rendez-vous (",
-        el("b", "", hm(new Date(firstEv.start))),
-        "), partez au plus tard à ",
-        el("b", "", hm(new Date(latest))),
-        route.timing.traffic
-          ? ". Avec le trafic prévu par Google Maps."
-          : route.traffic
-            ? ". Trafic indisponible pour l'instant : temps sans trafic."
-            : ". Temps estimés sans trafic.",
+        el(
+          "p",
+          "",
+          route.origin === "other" ? "Tapez l'adresse de départ." : "Position de départ inconnue : réveillez la voiture.",
+        ),
+      );
+    } else if (!stops.length) sum.append(el("p", "", "Cochez au moins une étape."));
+    else if (route.timing && route.timing.loading) sum.append(el("p", "", "Calcul des temps de trajet…"));
+    else if (route.timing && route.timing.error) sum.append(el("p", "", "Temps de trajet indisponibles pour l'instant."));
+    else if (route.timing && route.timing.legs) {
+      if (firstEv && firstLeg) {
+        const latest = new Date(firstEv.start).getTime() - (firstLeg.minutes + 5) * 60_000;
+        const rounded = new Date(Math.floor(latest / 300_000) * 300_000);
+        if (route.when === "time" && !route.time) {
+          route.time = hm(rounded);
+          return renderRoute();
+        }
+        sum.append(
+          el("p", "route-sum-big", `Partez avant ${hm(new Date(latest))}`),
+          el("p", "", `pour être à ${hm(new Date(firstEv.start))} à ${firstEv.title}`),
+        );
+      } else if (lastEta && lastEta.arrive) {
+        sum.append(el("p", "route-sum-big", `Arrivée à ${hm(new Date(lastEta.arrive))}`));
+      }
+      // The whole trip: distance, driving, charging.
+      const legs = route.timing.legs.filter(Boolean);
+      const km = Math.round(legs.reduce((total, leg) => total + leg.km, 0));
+      const drive = legs.reduce((total, leg) => total + leg.minutes, 0);
+      const charging = levels ? levels.reduce((total, level) => total + (level.minutes || 0), 0) : 0;
+      const hours = (minutes) =>
+        minutes >= 60 ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}` : `${minutes} min`;
+      const parts = [`${km} km`, `${hours(drive)} de route`];
+      const n = route.charges.length;
+      if (n) parts.push(`${n} recharge${n > 1 ? "s" : ""} (${hours(charging)})`);
+      const end = levels && levels[lastAt] ? Math.max(0, levels[lastAt].arrive) : null;
+      if (end !== null) parts.push(`${end} % à la fin`);
+      sum.append(el("p", "route-sum-facts", parts.join(" · ")));
+      sum.append(
+        el(
+          "p",
+          "route-sum-small",
+          route.timing.traffic
+            ? "Avec le trafic prévu par Google Maps."
+            : route.traffic
+              ? "Trafic indisponible pour l'instant : temps sans trafic."
+              : "Temps estimés sans trafic.",
+        ),
       );
     }
-    if (sum.textContent) box.append(sum);
+    if (sum.childNodes.length) box.append(sum);
     const etaLine = (eta) => {
       if (!eta || !eta.leg) return null;
       const parts = [`≈ ${eta.leg.minutes} min · ${String(eta.leg.km).replace(".", ",")} km`];
@@ -1656,6 +1720,7 @@
       const level = levels ? levels[i] : null;
       const eta = etaOf.get(stop.site);
       const row = el("div", "route-stop route-charge");
+      row.append(el("span", "route-dot charge", "⚡"));
       const text = el("span", "route-text");
       const what = level
         ? level.minutes
@@ -1663,7 +1728,7 @@
           : "Pas besoin de recharger ici"
         : `Recharge ≈ ${CHARGE_STOP_MIN} min`;
       text.append(
-        el("span", "route-title", `⚡ ${stop.site.name}`),
+        el("span", "route-title", stop.site.name),
         el(
           "span",
           "route-place",
@@ -1679,6 +1744,21 @@
       row.append(text);
       box.append(row);
       });
+    // The start of the timeline.
+    if (originPoint()) {
+      const start = el("div", "route-stop route-start");
+      start.append(el("span", "route-dot", ""));
+      const text = el("span", "route-text");
+      const from =
+        route.origin === "home" ? "Maison" : route.origin === "other" ? route.originText : "Position de la voiture";
+      const level = departLevel();
+      text.append(
+        el("span", "route-title", `Départ ${route.when === "now" || !route.time ? "maintenant" : route.time}`),
+        el("span", "route-place", `${from}${level === null ? "" : ` · ${Math.round(level)} %`}`),
+      );
+      start.append(text);
+      box.append(start);
+    }
     for (const ev of routeStops(route.day)) {
       const key = stopKey(ev);
       if (route.picked.has(key)) chargersBefore(key);
@@ -1794,25 +1874,26 @@
         open.rel = "noopener";
         apps.append(open);
       }
-      box.append(apps);
-      const save = el("button", "btn wide", "Enregistrer le trajet dans mon agenda");
+      const save = el("button", "btn", "Mon agenda");
       save.type = "button";
       save.dataset.run = "saveTripAgenda";
-      save.style.marginTop = "8px";
       save.disabled = !schedule || !schedule.some((eta) => eta && eta.arrive);
-      box.append(save);
+      apps.append(save);
+      const prep = el(
+        "button",
+        "btn",
+        route.when === "time" && route.time ? `Préparer à ${route.time.replace(":", " h ")}` : "Préparer la voiture",
+      );
+      prep.type = "button";
+      prep.dataset.run = "prepareTrip";
+      prep.disabled = !(route.when === "time" && route.time);
+      apps.append(prep);
+      box.append(apps);
     }
     if (route.origin !== "car" && found)
       box.append(
         el("p", "note", "La voiture calcule son trajet depuis l'endroit où elle se trouve ; Apple Plans et Google Maps partent du départ choisi."),
       );
-    if (route.when === "time" && route.time) {
-      const prep = el("button", "btn wide", `Préparer la voiture pour ${route.time.replace(":", " h ")}`);
-      prep.type = "button";
-      prep.dataset.run = "prepareTrip";
-      prep.style.marginTop = "8px";
-      box.append(prep);
-    }
   }
 
   // ---------------------------------------------------------------- Apple Watch
