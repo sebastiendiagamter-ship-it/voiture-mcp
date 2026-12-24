@@ -443,6 +443,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
 .map-zoom .mz+.mz{border-top:1px solid var(--edge)}
 .map-loc{position:absolute;right:12px;top:170px;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--card2);border:1px solid var(--edge);color:var(--ink);padding:0}
 .map-loc.on{color:var(--accent-ink);border-color:var(--accent)}
+.map-theme{top:224px;font-size:17px;font-weight:700}
 .map-attr{position:absolute;left:6px;top:6px;font-size:10px;color:#9a9497;background:rgba(0,0,0,.5);padding:1px 4px;border-radius:4px;pointer-events:none}
 /* Localisation, like Tesla's app: the map fills the page under the header and
    the sheet lies over it; dragged up it covers the map, its lists then scroll
@@ -715,6 +716,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:inherit;text-
     <a class="map-btn" id="loc-link" href="https://maps.apple.com/" target="_blank" rel="noopener" ><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg><span class="vh">Ouvrir dans Plans</span></a>
     <div class="map-zoom"><button type="button" class="mz" id="map-plus" aria-label="Zoomer">+</button><button type="button" class="mz" id="map-minus" aria-label="Dézoomer">−</button></div>
     <button type="button" class="map-loc on" id="map-center" aria-label="Recentrer sur la voiture"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button type="button" class="map-loc map-theme" id="map-theme" aria-label="Carte : automatique (jour ou nuit)"><span id="map-theme-ico">A</span></button>
     <span class="map-attr">© OpenMapTiles © OpenStreetMap</span>
     <div class="site-card" id="track-card" hidden><div class="site-txt"><div class="t" id="track-title">—</div><div class="d" id="track-desc"></div></div><button type="button" class="site-x" id="track-x" aria-label="Fermer le trajet">×</button></div>
     <div class="site-card" id="site-card" hidden><div class="site-txt"><div class="t" id="site-name">—</div><div class="d" id="site-desc"></div></div><button type="button" class="btn site-info" id="site-info">Infos</button><button type="button" class="btn primary site-go" id="site-go" data-run="navTo">Y aller</button><button type="button" class="site-x" id="site-x" aria-label="Fermer">×</button></div>
