@@ -3249,11 +3249,33 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       });
     return glLoading;
   }
-  /** Light by day (7 h – 20 h), dark at night. */
+  /** The map's look chosen: "auto" (light 7 h – 20 h, dark at night), "jour" or "nuit". */
+  const GL_THEMES = ["auto", "jour", "nuit"];
+  function glTheme() {
+    try {
+      const kept = localStorage.getItem("voiture.carte-theme");
+      return GL_THEMES.includes(kept) ? kept : "auto";
+    } catch {
+      return "auto";
+    }
+  }
   const glStyle = () => {
+    const theme = glTheme();
     const hour = new Date().getHours();
-    return `https://tiles.openfreemap.org/styles/${hour >= 7 && hour < 20 ? "liberty" : "dark"}`;
+    const light = theme === "jour" || (theme === "auto" && hour >= 7 && hour < 20);
+    return `https://tiles.openfreemap.org/styles/${light ? "liberty" : "dark"}`;
   };
+  /** The theme button: its letter or symbol, and what it says. */
+  function showTheme() {
+    const theme = glTheme();
+    const button = $("map-theme");
+    if (!button) return;
+    $("map-theme-ico").textContent = theme === "jour" ? "☀︎" : theme === "nuit" ? "☾" : "A";
+    button.setAttribute(
+      "aria-label",
+      theme === "jour" ? "Carte : jour" : theme === "nuit" ? "Carte : nuit" : "Carte : automatique (jour ou nuit)",
+    );
+  }
   /** A MapLibre map filling `box`, under what the box already holds. */
   async function glMapIn(box) {
     const gl = await loadGl();
@@ -4116,6 +4138,18 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     );
     $("map-plus").addEventListener("click", () => zoomAt(1, el.clientWidth / 2, mapMid(el.clientHeight)));
     $("map-minus").addEventListener("click", () => zoomAt(-1, el.clientWidth / 2, mapMid(el.clientHeight)));
+    showTheme();
+    $("map-theme").addEventListener("click", () => {
+      const next = GL_THEMES[(GL_THEMES.indexOf(glTheme()) + 1) % GL_THEMES.length];
+      try {
+        localStorage.setItem("voiture.carte-theme", next);
+      } catch {
+        // kept for this visit only
+      }
+      showTheme();
+      map.gl?.setStyle(glStyle());
+      toast(next === "jour" ? "Carte : jour" : next === "nuit" ? "Carte : nuit" : "Carte : automatique (jour de 7 h à 20 h)");
+    });
     $("map-center").addEventListener("click", () => {
       map.follow = true;
       map.z = 17;
