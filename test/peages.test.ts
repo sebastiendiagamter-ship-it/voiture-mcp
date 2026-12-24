@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { handleAppRoute } from "../src/app/route";
 
-/** Google's polyline encoding, for the fake OSRM answers. */
+/** Google's polyline encoding, for the fake answers. */
 function encode(points: [number, number][]): string {
   let out = "";
   let plat = 0;
@@ -104,24 +104,44 @@ const free = (minutes: number) => ({
   ],
 });
 
+type Fixture = typeof motorway;
+
+/** A route as the owner's script gives it (Google Maps). */
+const google = (route: Fixture) => {
+  const steps = route.legs[0]?.steps ?? [];
+  return {
+    minutes: route.duration / 60,
+    km: route.distance / 1000,
+    tolls: steps.some((step) => (step.intersections ?? []).some((x) => x.classes.includes("toll"))),
+    line: route.geometry,
+    steps: steps.map((step) => [
+      step.maneuver.location[1],
+      step.maneuver.location[0],
+      step.distance,
+      step.duration,
+      (step.intersections ?? []).some((x) => x.classes.includes("toll")),
+    ]),
+  };
+};
+
 function services(freeMinutes: number) {
   return (async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
-    if (url.hostname === "router.project-osrm.org")
-      return Response.json({ routes: [url.searchParams.get("exclude") === "toll" ? free(freeMinutes) : motorway] });
+    if (url.hostname === "script.google.com" && url.searchParams.get("peage"))
+      return Response.json({ ok: true, fast: google(motorway), free: google(free(freeMinutes) as Fixture) });
     if (url.hostname === "nominatim.openstreetmap.org") return Response.json({ address: { city: "Angoulême" } });
     return Response.json({ ok: true, placeId: "ChIJN1t_tDeuEmsRUsoyG83frY4" });
   }) as typeof fetch;
 }
 
 describe("toll-free sections", () => {
-  it("takes the free road where it costs at most 10 % more time", async () => {
-    // 2 h on the toll motorway, 2 h 10 on the free road: +8 %, kept.
-    const answer = (await (await ask(services(130))).json()) as {
+  it("takes the free road where it costs at most 15 % more time", async () => {
+    // 2 h on the toll motorway, 2 h 15 on the free road: +12.5 %, kept.
+    const answer = (await (await ask(services(135))).json()) as {
       vias: { name: string; placeId: string; fastMinutes: number; freeMinutes: number }[];
     };
     expect(answer.vias).toHaveLength(1);
-    expect(answer.vias[0]).toMatchObject({ name: "Angoulême", fastMinutes: 120, freeMinutes: 130 });
+    expect(answer.vias[0]).toMatchObject({ name: "Angoulême", fastMinutes: 120, freeMinutes: 135 });
     expect(answer.vias[0]?.placeId).toBe("ChIJN1t_tDeuEmsRUsoyG83frY4");
   });
 

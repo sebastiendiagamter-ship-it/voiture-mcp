@@ -1,27 +1,28 @@
 // Sans péage: where the toll-free road costs little more time than the
-// motorway, section by section. Two OSRM routes between the same points, the
-// fastest and the one without tolls; where they part, the toll-free section
-// is kept when it takes at most 10 % more time than the toll section it
+// motorway, section by section. Two Google Maps routes between the same points
+// (through the owner's script: OSRM's public server no longer avoids tolls),
+// the fastest and the one without tolls; where they part, the toll-free section
+// is kept when it takes at most 15 % more time than the toll section it
 // replaces (Bordeaux → Poitiers by the N10 and Angoulême, say), and the
 // motorway elsewhere. Each section kept becomes a point to drive through, so
 // that the car, Google Maps and the timeline follow it.
 
 import type { Env } from "../env";
-import { geocode } from "./agenda";
-import { USER_AGENT } from "./route";
+import { callScript, geocode } from "./agenda";
 import { kmBetween, townAt } from "./widget";
 
 type Coords = { lat: number; lng: number };
-type Step = {
-  distance?: number;
-  duration?: number;
-  maneuver?: { location?: [number, number] };
-  intersections?: { classes?: string[] }[];
+/** A route as the script gives it: steps are [lat, lng, metres, seconds, toll]. */
+export type GoogleRoute = {
+  minutes?: number;
+  km?: number;
+  tolls?: boolean;
+  line?: string;
+  steps?: [number, number, number, number, boolean?][];
 };
-type OsrmRoute = { distance?: number; duration?: number; geometry?: string; legs?: { steps?: Step[] }[] };
 
 /** How much more time a toll-free section may take. */
-export const TOLL_FREE_SLACK = 1.1;
+export const TOLL_FREE_SLACK = 1.15;
 const MIN_SECTION_KM = 5;
 const MAX_VIAS = 5;
 
@@ -60,9 +61,9 @@ type Shape = {
   steps: { at: Coords; km: number; min: number; toll: boolean }[];
 };
 
-export function shapeOf(route: OsrmRoute | undefined): Shape | null {
-  if (!route || typeof route.geometry !== "string" || typeof route.distance !== "number") return null;
-  const line = decodePolyline(route.geometry);
+export function shapeOf(route: GoogleRoute | null | undefined): Shape | null {
+  if (!route || typeof route.line !== "string" || typeof route.km !== "number") return null;
+  const line = decodePolyline(route.line);
   if (line.length < 2) return null;
   const along = [0];
   let driven = 0;
@@ -70,24 +71,26 @@ export function shapeOf(route: OsrmRoute | undefined): Shape | null {
     driven += kmBetween(line[i - 1] as Coords, line[i] as Coords);
     along.push(driven);
   }
-  const km = route.distance / 1000;
-  const scale = driven > 0 ? km / driven : 1;
+  const scale = driven > 0 ? route.km / driven : 1;
+  const raw = Array.isArray(route.steps) ? route.steps : [];
+  // Google marks a toll step in its directions; if none is marked but the
+  // route has tolls, every step may be one.
+  const marked = raw.some((step) => step[4] === true);
   const steps: Shape["steps"] = [];
   let kmAt = 0;
   let minAt = 0;
-  for (const step of route.legs?.[0]?.steps ?? []) {
-    const loc = step.maneuver?.location;
-    if (!loc) continue;
-    steps.push({
-      at: { lat: loc[1], lng: loc[0] },
-      km: kmAt,
-      min: minAt,
-      toll: (step.intersections ?? []).some((x) => (x.classes ?? []).includes("toll")),
-    });
-    kmAt += (step.distance ?? 0) / 1000;
-    minAt += (step.duration ?? 0) / 60;
+  for (const step of raw) {
+    const [lat, lng, metres, seconds, toll] = step;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    steps.push({ at: { lat, lng }, km: kmAt, min: minAt, toll: marked ? toll === true : route.tolls === true });
+    kmAt += (Number(metres) || 0) / 1000;
+    minAt += (Number(seconds) || 0) / 60;
   }
-  return { line, along: along.map((v) => v * scale), km, minutes: (route.duration ?? 0) / 60, steps };
+  // The time with traffic, spread over the steps in proportion.
+  const minutes = typeof route.minutes === "number" ? route.minutes : minAt;
+  const factor = minAt > 0 ? minutes / minAt : 1;
+  for (const step of steps) step.min *= factor;
+  return { line, along: along.map((v) => v * scale), km: route.km, minutes, steps };
 }
 
 /** Km driven to the point of the line nearest to `p`, and how far off it is. */
@@ -146,7 +149,7 @@ function pointAt(shape: Shape, km: number): Coords {
 
 export type Section = { via: Coords; fastMinutes: number; freeMinutes: number; km: number };
 
-/** The sections where the toll-free road is worth it (at most 10 % slower
+/** The sections where the toll-free road is worth it (at most 15 % slower
  * than the toll road it replaces). */
 export function tollFreeSections(fast: Shape, free: Shape): Section[] {
   // Where the toll-free line leaves the fastest one (more than 1 km away) and
@@ -195,18 +198,6 @@ export function tollFreeSections(fast: Shape, free: Shape): Section[] {
   return sections;
 }
 
-async function osrm(from: Coords, to: Coords, fetcher: typeof fetch, exclude: string): Promise<OsrmRoute | null> {
-  const path = `${from.lng.toFixed(5)},${from.lat.toFixed(5)};${to.lng.toFixed(5)},${to.lat.toFixed(5)}`;
-  const params = `overview=simplified&geometries=polyline&steps=true${exclude ? `&exclude=${exclude}` : ""}`;
-  const response = await fetcher(`https://router.project-osrm.org/route/v1/driving/${path}?${params}`, {
-    headers: { "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(15_000),
-  }).catch(() => null);
-  if (!response?.ok) return null;
-  const answer = (await response.json().catch(() => null)) as { routes?: OsrmRoute[] } | null;
-  return answer?.routes?.[0] ?? null;
-}
-
 /** The points to drive through to skip the tolls worth skipping between two
  * points, with a town name and a Google place id for the car's GPS. */
 export async function tollFreeVias(
@@ -216,10 +207,13 @@ export async function tollFreeVias(
   fetcher: typeof fetch,
   wait: (ms: number) => Promise<void>,
 ): Promise<{ vias: (Section & { name: string; placeId: string })[] } | null> {
-  const [fastRoute, freeRoute] = await Promise.all([osrm(from, to, fetcher, ""), osrm(from, to, fetcher, "toll")]);
-  const fast = shapeOf(fastRoute ?? undefined);
-  const free = shapeOf(freeRoute ?? undefined);
+  const asked = await callScript(env, { peage: JSON.stringify({ from, to }) }, fetcher).catch(() => null);
+  if (!asked || !("answer" in asked) || asked.answer.ok !== true) return null;
+  const answer = asked.answer as { fast?: GoogleRoute | null; free?: GoogleRoute | null };
+  const fast = shapeOf(answer.fast);
+  const free = shapeOf(answer.free);
   if (!fast || !free) return null;
+  if (!answer.fast?.tolls) return { vias: [] };
   const sections = tollFreeSections(fast, free);
   const vias: (Section & { name: string; placeId: string })[] = [];
   for (const section of sections) {
