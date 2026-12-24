@@ -3235,16 +3235,55 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   }
 
   // ---------------------------------------------------------------- localisation
-  /** A tile of IGN's Plan IGN (Géoplateforme, free, no key). */
-  const planIgn = (z, x, y) =>
-    `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX=${z}&TILECOL=${x}&TILEROW=${y}&FORMAT=image/png`;
-  // A real slippy map: Plan IGN tiles, that follow the
+  // ------------------------------------------------ vector map (MapLibre)
+  // OpenFreeMap's vector map (OpenStreetMap data, free, no key), drawn by
+  // MapLibre (served by the app). The app's own gestures, pins and lines stay
+  // on top; MapLibre only follows the centre and zoom.
+  const GL_MODULE = "/carte/maplibre-6.23.1/maplibre-gl.mjs";
+  let glLoading = null;
+  function loadGl() {
+    if (!glLoading)
+      glLoading = import(GL_MODULE).catch((error) => {
+        glLoading = null;
+        throw error;
+      });
+    return glLoading;
+  }
+  /** Light by day (7 h – 20 h), dark at night. */
+  const glStyle = () => {
+    const hour = new Date().getHours();
+    return `https://tiles.openfreemap.org/styles/${hour >= 7 && hour < 20 ? "liberty" : "dark"}`;
+  };
+  /** A MapLibre map filling `box`, under what the box already holds. */
+  async function glMapIn(box) {
+    const gl = await loadGl();
+    const div = document.createElement("div");
+    div.className = "gl-map";
+    box.prepend(div);
+    return new gl.Map({
+      container: div,
+      style: glStyle(),
+      interactive: false,
+      attributionControl: false,
+      fadeDuration: 0,
+      center: [0, 0],
+      zoom: 1,
+    });
+  }
+  /** Longitude and latitude of a world point (0 to 1, Web Mercator). */
+  const fromWorld = (x, y) => [x * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI];
+  /** MapLibre's tiles are 512 px, the app's world 256 px wide at zoom 0. */
+  function glFollow(gl, x, y, z) {
+    gl.jumpTo({ center: fromWorld(x, y), zoom: Math.max(0, z - 1) });
+  }
+
+  // A real slippy map: OpenFreeMap's vector map, that follow the
   // finger (drag, pinch, double tap, wheel, + / − buttons). The car arrow is
   // turned to its heading; « recentrer » brings the view back to the car.
   // Tiles load only while the Localisation page is open.
   const MIN_ZOOM = 3;
   const MAX_ZOOM = 19;
-  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, tiles: new Map(), drawn: false, sites: [], inset: 0, track: null };
+  const map = { z: 17, mx: 0.5, my: 0.5, car: null, heading: 0, follow: true, drawn: false, gl: null, glAsked: false, glSize: "", sites: [], inset: 0, track: null };
   // The point (mx, my) sits in the middle of the map left visible above the
   // sheet at rest, not under it.
   const mapMid = (H) => (H - Math.min(map.inset, H * 0.6)) / 2;
@@ -3265,37 +3304,26 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const H = box.clientHeight;
     if (!W || !$("v-location").classList.contains("show")) return;
     map.drawn = true;
-    const tz = Math.round(map.z);
-    const n = 2 ** tz;
     const ws = 256 * 2 ** map.z;
-    const ts = ws / n;
     const left = map.mx * ws - W / 2;
     const top = map.my * ws - mapMid(H);
-    const keep = new Set();
-    for (let x = Math.floor(left / ts); x <= Math.floor((left + W) / ts); x++) {
-      for (let y = Math.max(0, Math.floor(top / ts)); y <= Math.min(n - 1, Math.floor((top + H) / ts)); y++) {
-        const key = `${tz}/${x}/${y}`;
-        keep.add(key);
-        let img = map.tiles.get(key);
-        if (!img) {
-          img = document.createElement("img");
-          img.alt = "";
-          img.decoding = "async";
-          img.draggable = false;
-          img.referrerPolicy = "origin";
-          img.src = planIgn(tz, ((x % n) + n) % n, y);
-          map.tiles.set(key, img);
-          box.append(img);
-        }
-        img.style.width = img.style.height = `${ts + 0.5}px`;
-        img.style.transform = `translate(${x * ts - left}px,${y * ts - top}px)`;
+    if (map.gl) {
+      if (map.glSize !== `${W}x${H}`) {
+        map.glSize = `${W}x${H}`;
+        map.gl.resize();
       }
-    }
-    for (const [key, img] of map.tiles) {
-      if (!keep.has(key)) {
-        img.remove();
-        map.tiles.delete(key);
-      }
+      // The point at the middle of the box (the car sits lower than that).
+      glFollow(map.gl, map.mx, map.my + (H / 2 - mapMid(H)) / ws, map.z);
+    } else if (!map.glAsked) {
+      map.glAsked = true;
+      glMapIn(box)
+        .then((gl) => {
+          map.gl = gl;
+          if (!mapFrame) mapFrame = requestAnimationFrame(drawMap);
+        })
+        .catch(() => {
+          map.glAsked = false;
+        });
     }
     for (const site of map.sites) {
       site.el.hidden = Boolean(map.track);
@@ -3889,6 +3917,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   }
   function chargerMap(sites, boxId) {
     const box = $(boxId);
+    // One WebGL map per box: the old one goes first.
+    box.gl?.remove();
+    box.gl = null;
     box.replaceChildren();
     const shown = sites.slice(0, 9);
     box.hidden = !shown.length;
@@ -3905,18 +3936,13 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     const ws = 256 * 2 ** z;
     const left = ((Math.max(...xs) + Math.min(...xs)) / 2) * ws - W / 2;
     const top = ((Math.max(...ys) + Math.min(...ys)) / 2) * ws - H / 2;
-    const n = 2 ** z;
-    for (let x = Math.floor(left / 256); x <= Math.floor((left + W) / 256); x++) {
-      for (let y = Math.max(0, Math.floor(top / 256)); y <= Math.min(n - 1, Math.floor((top + H) / 256)); y++) {
-        const img = document.createElement("img");
-        img.alt = "";
-        img.decoding = "async";
-        img.referrerPolicy = "origin";
-        img.src = planIgn(z, ((x % n) + n) % n, y);
-        img.style.transform = `translate(${x * 256 - left}px,${y * 256 - top}px)`;
-        box.append(img);
-      }
-    }
+    glMapIn(box)
+      .then((gl) => {
+        box.gl = gl;
+        glFollow(gl, (left + W / 2) / ws, (top + H / 2) / ws, z);
+      })
+      .catch(() => {});
+    box.append(el("span", "map-attr", "© OpenMapTiles © OpenStreetMap"));
     shown.forEach((s, i) => {
       const [wx, wy] = toWorld(s.location.lat, s.location.long);
       const pin = el("span", `mm-pin${s.kind === "Superchargeur" ? "" : " dc"}`, String(i + 1));
