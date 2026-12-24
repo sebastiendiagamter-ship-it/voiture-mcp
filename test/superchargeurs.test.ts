@@ -16,6 +16,8 @@ const post = (body: unknown, fetcher: typeof fetch) =>
     { ...env, AGENDA_URL: "https://script.google.com/macros/s/test/exec", AGENDA_KEY: "cle" },
     fetcher,
     async () => {},
+    undefined,
+    [],
   );
 
 describe("Supercharger on the way", () => {
@@ -285,5 +287,34 @@ describe("Overpass's table of stations", () => {
       { lat: 49.355, lon: 0.815, tags: { name: "Bourg-Achard", brand: "Tesla", "brand:wikidata": "Q17089620" } },
     ]);
     expect(() => elementsOfCsv("@lat\t@lon\nruntime error: Query timed out")).toThrow();
+  });
+});
+
+describe("The stations shipped with the app", () => {
+  it("finds Bourg-Achard for 80 % at Étoutteville, every map service down", async () => {
+    for (const prefix of ["sc:", "geo:"]) {
+      const listed = await env.OAUTH_KV.list({ prefix });
+      for (const key of listed.keys) await env.OAUTH_KV.delete(key.name);
+    }
+    const fetcher = (async () => new Response("busy", { status: 503 })) as typeof fetch;
+    const response = await handleAppSuperchargers(
+      new Request("https://tesla-mcp.example/app/superchargeurs", {
+        method: "POST",
+        body: JSON.stringify({
+          from: { lat: 48.0328, lng: 0.1765 },
+          to: { lat: 49.676, lng: 0.789 },
+          level: 99,
+          kmPerPercent: 3,
+          endLevel: 80,
+        }),
+      }),
+      { ...env, AGENDA_URL: "https://script.google.com/macros/s/test/exec", AGENDA_KEY: "cle" },
+      fetcher,
+      async () => {},
+    );
+    const answer = (await response.json()) as { sites: { name: string }[]; complete: boolean; endLevel: number };
+    expect(answer.complete).toBe(true);
+    expect(answer.endLevel).toBe(80);
+    expect(answer.sites.map((site) => site.name).join(" ")).toMatch(/Bourg-Achard|Rouen/);
   });
 });
