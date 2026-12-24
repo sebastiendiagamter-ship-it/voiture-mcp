@@ -3235,7 +3235,10 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   }
 
   // ---------------------------------------------------------------- localisation
-  // A real slippy map: CARTO Voyager tiles (OpenStreetMap data), sharp on retina, that follow the
+  /** A tile of IGN's Plan IGN (Géoplateforme, free, no key). */
+  const planIgn = (z, x, y) =>
+    `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX=${z}&TILECOL=${x}&TILEROW=${y}&FORMAT=image/png`;
+  // A real slippy map: Plan IGN tiles, that follow the
   // finger (drag, pinch, double tap, wheel, + / − buttons). The car arrow is
   // turned to its heading; « recentrer » brings the view back to the car.
   // Tiles load only while the Localisation page is open.
@@ -3280,7 +3283,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
           img.decoding = "async";
           img.draggable = false;
           img.referrerPolicy = "origin";
-          img.src = `https://${"abcd"[(x + y) & 3]}.basemaps.cartocdn.com/rastertiles/voyager/${tz}/${((x % n) + n) % n}/${y}@2x.png`;
+          img.src = planIgn(tz, ((x % n) + n) % n, y);
           map.tiles.set(key, img);
           box.append(img);
         }
@@ -3909,7 +3912,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         img.alt = "";
         img.decoding = "async";
         img.referrerPolicy = "origin";
-        img.src = `https://${"abcd"[(x + y) & 3]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${((x % n) + n) % n}/${y}@2x.png`;
+        img.src = planIgn(z, ((x % n) + n) % n, y);
         img.style.transform = `translate(${x * 256 - left}px,${y * 256 - top}px)`;
         box.append(img);
       }
