@@ -188,6 +188,8 @@ describe("a long trip with several toll motorways", () => {
       [25, 45, 40, 55, 30, 30],
       [false, true, true, true, true, true],
     );
+    // As Google answers in French: no warning about tolls, only the toll steps.
+    fast.tolls = false;
     // N10 by Angoulême (2 h 35 to Poitiers, +11 %), then slow roads to Tours (+60 %).
     const free = through(
       [leognan, cubzac, [45.65, 0.16], [46.03, 0.18], croutelle, [46.9, 0.3], tours],
