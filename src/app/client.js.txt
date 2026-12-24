@@ -1123,7 +1123,7 @@
       : null,
     autoCharge: store.get("voiture.trajet-recharge") !== "0",
     endReach: null,
-    // Skip the tolls where the free road costs at most 10 % more time: the
+    // Skip the tolls where the free road costs at most 15 % more time: the
     // points to drive through, per leg between two real stops.
     tollFree: store.get("voiture.trajet-peage") === "1",
     viaCache: new Map(),
@@ -1544,7 +1544,7 @@
         "span",
         "route-settings-sub",
         `${route.traffic ? "Avec le trafic" : "Sans trafic"} · ${route.autoCharge ? "recharges incluses" : "sans recharge"}${
-          route.tollFree ? " · sans péage si ≤ +10 %" : ""
+          route.tollFree ? " · sans péage si ≤ +15 %" : ""
         }`,
       ),
       el("span", "route-settings-edit", route.settingsOpen ? "Fermer" : "Modifier"),
@@ -1647,7 +1647,7 @@
     const tolls = el("div", "seg route-tolls");
     for (const [on, label] of [
       [false, "Autoroute"],
-      [true, "Sans péage (≤ +10 %)"],
+      [true, "Sans péage (≤ +15 %)"],
     ]) {
       const chip = el("button", route.tollFree === on ? "sel" : "", label);
       chip.type = "button";

@@ -35,6 +35,8 @@ function doGet(e) {
   if (p.adresse) return reponse({ ok: true, placeId: identifiantLieu(String(p.adresse).slice(0, 300)) });
   // ?trajet={depart, points} : temps de trajet étape par étape, avec le trafic.
   if (p.trajet) return reponse(trajet(String(p.trajet).slice(0, 8000)));
+  // ?peage={from, to, depart} : l'itinéraire le plus rapide et celui sans péage.
+  if (p.peage) return reponse(peage(String(p.peage).slice(0, 2000)));
   const jours = Math.min(14, Math.max(1, Number(p.jours) || 7));
   // ?frais=1 : l'appli demande les agendas à jour (pas la copie en cache).
   const frais = p.frais === "1";
@@ -141,6 +143,55 @@ function trajet(texte) {
     if (Number.isFinite(arret) && arret > 0 && arret <= 180) t += arret * 60000;
   }
   return { ok: true, legs };
+}
+
+// Les deux itinéraires d'un point à un autre : le plus rapide et celui qui
+// évite les péages (Google Maps, avec le trafic prévu au départ).
+function peage(texte) {
+  let demande;
+  try {
+    demande = JSON.parse(texte);
+  } catch (_erreur) {
+    return { ok: false, erreur: "peage" };
+  }
+  const de = lieuTrajet(demande.from);
+  const vers = lieuTrajet(demande.to);
+  if (!de || !vers) return { ok: false, erreur: "peage" };
+  const departDemande = Date.parse(demande.depart || "");
+  const depart = new Date(Math.max(Date.now(), Number.isFinite(departDemande) ? departDemande : Date.now()));
+  return { ok: true, fast: itineraire(de, vers, depart, false), free: itineraire(de, vers, depart, true) };
+}
+
+function itineraire(de, vers, depart, sansPeage) {
+  try {
+    let recherche = Maps.newDirectionFinder()
+      .setOrigin(de)
+      .setDestination(vers)
+      .setMode(Maps.DirectionFinder.Mode.DRIVING)
+      .setRegion("fr")
+      .setLanguage("fr")
+      .setDepart(depart);
+    if (sansPeage) recherche = recherche.setAvoid(Maps.DirectionFinder.Avoid.TOLLS);
+    const resultat = recherche.getDirections();
+    const route = resultat.routes && resultat.routes[0];
+    const leg = route && route.legs[0];
+    if (!leg) return null;
+    return {
+      minutes: Math.round((leg.duration_in_traffic || leg.duration).value / 60),
+      km: Math.round(leg.distance.value / 100) / 10,
+      tolls: (route.warnings || []).some((alerte) => /péage|toll/i.test(alerte)),
+      line: route.overview_polyline.points,
+      steps: leg.steps.map((pas) => [
+        pas.start_location.lat,
+        pas.start_location.lng,
+        pas.distance.value,
+        pas.duration.value,
+        /péage|toll/i.test(pas.html_instructions || ""),
+      ]),
+    };
+  } catch (_erreur) {
+    return null;
+  }
 }
 
 function lieuTrajet(point) {
