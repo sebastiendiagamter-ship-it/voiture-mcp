@@ -216,6 +216,8 @@ input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
 label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
 .inline{display:flex;gap:8px}
+.inline>input,.inline>select{flex:1 1 auto;min-width:0}
+.inline>.btn,.inline>button{flex:none;padding-left:14px;padding-right:14px}
 .bilan-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .bilan-head .btn{padding:6px 14px}
 #bilan-img{display:block;width:100%;border-radius:12px;margin-top:10px}

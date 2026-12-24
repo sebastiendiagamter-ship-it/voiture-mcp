@@ -7829,17 +7829,25 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
     });
   // Words are never cut in a button: a label too wide for its button gets a
   // slightly smaller font instead (down to 9 px), checked after each change.
-  const FIT = ".btn, .seg button, .tile .lab, .seat, .lock .big";
+  // Every button with words, on every page: the text shrinks to fit (to 10 px
+  // at most), then goes on two lines rather than spill out of the button.
+  const FIT = "button, .btn, .tile .lab, .seat, .lock .big";
   let fitFrame = 0;
   function fitLabels() {
     fitFrame = 0;
     for (const node of document.querySelectorAll(FIT)) {
-      if (!node.offsetParent) continue;
+      if (!node.offsetParent || !node.textContent.trim() || node.closest(".map")) continue;
       node.style.fontSize = "";
+      node.style.whiteSpace = "";
       let size = Number.parseFloat(getComputedStyle(node).fontSize) || 14;
-      while (node.scrollWidth > node.clientWidth && size > 9) {
+      const floor = Math.min(size, 10);
+      while (node.scrollWidth > node.clientWidth + 1 && size > floor) {
         size -= 0.5;
         node.style.fontSize = `${size}px`;
+      }
+      if (node.scrollWidth > node.clientWidth + 1) {
+        node.style.whiteSpace = "normal";
+        node.style.fontSize = `${Math.max(size, 11)}px`;
       }
     }
   }
