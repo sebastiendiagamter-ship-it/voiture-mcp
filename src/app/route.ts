@@ -14,7 +14,7 @@ import { readBoundedBody } from "../body";
 import type { Env } from "../env";
 import { callScript } from "./agenda";
 import { cleanAddress } from "./home";
-import { tollFreeVias } from "./peages";
+import { decodePolyline, tollFreeVias } from "./peages";
 
 export const APP_ROUTE_PATH = "/app/route";
 const MAX_BODY_BYTES = 8_192;
@@ -223,6 +223,17 @@ export async function routeShape(
   const found = points.filter((point): point is Coords => point !== null);
   const straight = found.map((p): [number, number] => [p.lat, p.lng]);
   if (found.length < 2) return { path: straight, points, road: false };
+  // Google Maps through the owner's script (OSRM's public server often turns
+  // the Worker away, and the map then showed straight lines).
+  const google = await callScript(
+    env,
+    { chemin: JSON.stringify({ points: found.slice(0, 25).map((p) => ({ lat: p.lat, lng: p.lng })) }) },
+    fetcher,
+  ).catch(() => null);
+  if (google && "answer" in google && google.answer.ok === true) {
+    const drawn = decodePolyline(String((google.answer as { line?: unknown }).line ?? ""));
+    if (drawn.length >= 2) return { path: drawn.map((p): [number, number] => [p.lat, p.lng]), points, road: true };
+  }
   const path = found.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(";");
   const response = await fetcher(
     `https://router.project-osrm.org/route/v1/driving/${path}?overview=simplified&geometries=geojson`,
