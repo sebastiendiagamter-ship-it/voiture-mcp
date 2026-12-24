@@ -7897,6 +7897,90 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   }
 
   $("tpms").addEventListener("click", () => openPage("vehicle"));
+
+  // The car of the home screen, touched: the camera rises above it and the
+  // car turns to the view from above (Ouvrants), full screen.
+  function flyToTop() {
+    const from = $("carphoto").hidden ? document.querySelector(".scene-art") : $("carphoto");
+    const start = from?.getBoundingClientRect();
+    const quiet = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!start || !start.width || quiet || !document.body.animate) return openPage("controls");
+    // The side view, copied above the page.
+    const side = from.cloneNode(true);
+    side.removeAttribute("id");
+    Object.assign(side.style, {
+      position: "fixed",
+      left: `${start.left}px`,
+      top: `${start.top}px`,
+      width: `${start.width}px`,
+      height: `${start.height}px`,
+      bottom: "auto",
+      margin: "0",
+      zIndex: "60",
+      pointerEvents: "none",
+    });
+    const veil = el("div", "fly-veil");
+    document.body.append(veil, side);
+    openPage("controls");
+    const view = $("v-controls");
+    view.classList.remove("slide");
+    view.classList.add("from-car");
+    const target = view.querySelector(".topcar");
+    const end = target.getBoundingClientRect();
+    // The view from above, starting where the car was, nose to the left like it.
+    const photo = $("topphoto");
+    const top = (photo.hidden ? target.querySelector(".topcar-art") : photo).cloneNode(true);
+    top.removeAttribute("id");
+    top.removeAttribute("hidden");
+    Object.assign(top.style, {
+      position: "fixed",
+      left: `${end.left}px`,
+      top: `${end.top}px`,
+      width: `${end.width}px`,
+      height: `${end.height}px`,
+      zIndex: "61",
+      pointerEvents: "none",
+    });
+    document.body.append(top);
+    target.style.visibility = "hidden";
+    const dx = start.left + start.width / 2 - (end.left + end.width / 2);
+    const dy = start.top + start.height / 2 - (end.top + end.height / 2);
+    // The car's length on screen: the side view's width, the top view's height.
+    const scale = Math.min(1.2, start.width / end.height);
+    const ease = "cubic-bezier(.2,.75,.2,1)";
+    const timing = { duration: 720, easing: ease, fill: "forwards" };
+    side.animate(
+      [
+        { transform: "none", opacity: 1, filter: "blur(0)" },
+        { transform: "translateY(-6%) scale(1.08) rotateX(55deg)", opacity: 0, filter: "blur(3px)", offset: 0.55 },
+        { transform: "translateY(-6%) scale(1.08) rotateX(55deg)", opacity: 0, filter: "blur(3px)" },
+      ],
+      timing,
+    );
+    veil.animate([{ opacity: 0 }, { opacity: 1, offset: 0.4 }, { opacity: 0 }], { duration: 720, easing: "ease-out" });
+    const flight = top.animate(
+      [
+        { transform: `translate(${dx}px,${dy}px) rotate(-90deg) scale(${scale * 0.92})`, opacity: 0 },
+        { transform: `translate(${dx * 0.6}px,${dy * 0.6}px) rotate(-70deg) scale(${scale})`, opacity: 1, offset: 0.35 },
+        { transform: "none", opacity: 1 },
+      ],
+      timing,
+    );
+    const done = () => {
+      target.style.visibility = "";
+      side.remove();
+      top.remove();
+      veil.remove();
+      setTimeout(() => view.classList.remove("from-car"), 400);
+    };
+    flight.onfinish = done;
+    flight.oncancel = done;
+  }
+  for (const node of [$("carphoto"), document.querySelector(".scene-art")]) {
+    if (!node) continue;
+    node.style.cursor = "pointer";
+    node.addEventListener("click", flyToTop);
+  }
   for (const row of document.querySelectorAll("[data-page]")) {
     row.addEventListener("click", () => openPage(row.dataset.page));
   }
