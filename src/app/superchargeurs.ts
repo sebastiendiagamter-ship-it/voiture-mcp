@@ -18,6 +18,7 @@ import type { Env } from "../env";
 import { geocode } from "./agenda";
 import { OVERPASS as OVERPASS_SERVERS } from "./borne";
 import { locate, readPoint, USER_AGENT } from "./route";
+import { KNOWN_SUPERCHARGERS } from "./superchargeurs-liste";
 import { kmBetween } from "./widget";
 
 export const APP_SUPERCHARGERS_PATH = "/app/superchargeurs";
@@ -78,6 +79,8 @@ export async function handleAppSuperchargers(
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   // Work that may go on after the answer (the Worker's ctx.waitUntil).
   later: (work: Promise<unknown>) => void = (work) => void work.catch(() => {}),
+  // The stations always known (the list shipped with the app).
+  known: Site[] = KNOWN_SUPERCHARGERS,
 ): Promise<Response> {
   const raw = await readBoundedBody(request, 2_048);
   if (raw === null) return Response.json({ error: "too_large" }, { status: 413 });
@@ -92,7 +95,7 @@ export async function handleAppSuperchargers(
   const to = await coords(env, body.to, fetcher, () => wait(1100));
   if (!from || !to) return Response.json({ error: "not_found" }, { status: 404 });
   if (typeof body.level === "number" && typeof body.kmPerPercent === "number")
-    return planSites(env, from, to, body as PlanAsk, fetcher, () => wait(1100), later);
+    return planSites(env, from, to, body as PlanAsk, fetcher, () => wait(1100), later, known);
   const span = kmBetween(from, to);
   const middle = { lat: (from.lat + to.lat) / 2, lng: (from.lng + to.lng) / 2 };
   let sites: Site[];
@@ -539,6 +542,7 @@ async function planSites(
   fetcher: typeof fetch,
   wait: () => Promise<void>,
   later: (work: Promise<unknown>) => void,
+  known: Site[],
 ): Promise<Response> {
   const level = Math.max(0, Math.min(100, ask.level));
   const kmPerPercent = Math.max(0.5, Math.min(10, ask.kmPerPercent));
@@ -555,14 +559,16 @@ async function planSites(
       if (!kept.fresh) later(refreshSuperchargers(env, fetcher, now));
       return kept.sites;
     }
+    // OpenStreetMap's list adds the stations opened since the list shipped
+    // with the app; 4 s at most the first time, then it keeps loading.
     const loading = refreshSuperchargers(env, fetcher, now).catch(() => null);
     later(loading);
-    return within(loading, 8_000, null);
+    return within(loading, 4_000, null);
   };
   const [found, sites] = await Promise.all([roadBetween(from, to, fetcher).catch(() => null), stationsNow()]);
   const road = found ?? straightRoad(from, to);
-  const stations = sites ?? (await sitesBySearch(env, road, fetcher, wait).catch(() => null));
-  if (!stations?.length) return Response.json({ error: "unavailable" }, { status: 502 });
+  const stations: Site[] = [...known];
+  for (const site of sites ?? []) if (!stations.some((other) => kmBetween(other, site) < 0.5)) stations.push(site);
   // Stations up to 35 km off the road; the detour each costs is counted.
   const placed = stations
     .map((site) => {
@@ -573,7 +579,7 @@ async function planSites(
   // The level asked at the end, or the best one reachable (5 % less each try).
   let reached = endLevel;
   let plan = optimizeStops(road, placed, level, kmPerPercent, reached);
-  if (!plan.complete && sites) {
+  if (!plan.complete) {
     // Out of reach with the list: OpenStreetMap's search along the road may
     // know stations the list missed (tagged another way).
     const more = await sitesBySearch(env, road, fetcher, wait).catch(() => []);
