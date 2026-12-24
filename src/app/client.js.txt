@@ -1129,6 +1129,7 @@
     viaCache: new Map(),
     vias: [],
     viasLoading: false,
+    viasFailed: false,
     settingsOpen: false,
     // The departure time worked out to be on time at the first appointment.
     autoDepart: store.get("voiture.trajet-auto") !== "0",
@@ -1240,6 +1241,7 @@
     if (!route.tollFree) {
       route.vias = [];
       route.viasLoading = false;
+      route.viasFailed = false;
       return;
     }
     const origin = originPoint();
@@ -1250,6 +1252,7 @@
     if (!origin || !real.length) return;
     const vias = [];
     let loading = false;
+    let failed = false;
     let from = origin;
     for (const stop of real) {
       const ask = JSON.stringify([from, stop.point]);
@@ -1258,7 +1261,8 @@
         loading = true;
         route.viaCache.set(ask, "pending");
         (async () => {
-          let found = [];
+          // null: the toll-free route could not be asked (shown as such).
+          let found = null;
           try {
             const headers = { "Content-Type": "application/json", "X-Voiture-App": "1" };
             if (unlock.token) headers["X-Voiture-Unlock"] = unlock.token;
@@ -1276,6 +1280,7 @@
           renderRoute();
         })();
       } else if (kept === "pending") loading = true;
+      else if (kept === null) failed = true;
       else
         kept.forEach((v, i) =>
           vias.push({ ...v, lat: v.via.lat, lng: v.via.lng, before: stop.key, key: `via:${stop.key}:${i}` }),
@@ -1284,6 +1289,7 @@
     }
     route.vias = vias;
     route.viasLoading = loading;
+    route.viasFailed = failed;
   }
   /** The battery wanted at the end: the level chosen, or the best the
    * Superchargers on the way allow when that one cannot be reached. */
@@ -1941,6 +1947,7 @@
       if (end !== null) parts.push(`${end} % à la fin`);
       if (route.tollFree && route.vias.length)
         parts.push(`sans péage par ${route.vias.map((v) => v.name).join(", ")}`);
+      else if (route.tollFree && route.viasFailed) parts.push("route sans péage indisponible pour l'instant");
       else if (route.tollFree && !route.viasLoading) parts.push("péages gardés (route gratuite trop lente)");
       sum.append(el("p", "route-sum-facts", parts.join(" · ")));
       const kmpp = kmPerPercent();
