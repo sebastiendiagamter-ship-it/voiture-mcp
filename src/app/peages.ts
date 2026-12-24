@@ -217,7 +217,9 @@ export async function tollFreeVias(
   const fast = shapeOf(answer.fast);
   const free = shapeOf(answer.free);
   if (!fast || !free) return null;
-  if (!answer.fast?.tolls) return { vias: [] };
+  // Google's warning about tolls is not always there: a toll step tells too.
+  const tolled = answer.fast?.tolls === true || (answer.fast?.steps ?? []).some((step) => step[4] === true);
+  if (!tolled) return { vias: [] };
   const sections = tollFreeSections(fast, free);
   const vias: (Section & { name: string; placeId: string })[] = [];
   for (const section of sections) {
