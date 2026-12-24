@@ -37,6 +37,8 @@ function doGet(e) {
   if (p.trajet) return reponse(trajet(String(p.trajet).slice(0, 8000)));
   // ?peage={from, to, depart} : l'itinéraire le plus rapide et celui sans péage.
   if (p.peage) return reponse(peage(String(p.peage).slice(0, 2000)));
+  // ?chemin={points} : le tracé de la route par ces points, pour la carte.
+  if (p.chemin) return reponse(chemin(String(p.chemin).slice(0, 6000)));
   const jours = Math.min(14, Math.max(1, Number(p.jours) || 7));
   // ?frais=1 : l'appli demande les agendas à jour (pas la copie en cache).
   const frais = p.frais === "1";
@@ -160,6 +162,32 @@ function peage(texte) {
   const departDemande = Date.parse(demande.depart || "");
   const depart = new Date(Math.max(Date.now(), Number.isFinite(departDemande) ? departDemande : Date.now()));
   return { ok: true, fast: itineraire(de, vers, depart, false), free: itineraire(de, vers, depart, true) };
+}
+
+// Le tracé de la route (Google Maps) par les points dans l'ordre : départ,
+// étapes (25 au plus), arrivée.
+function chemin(texte) {
+  let demande;
+  try {
+    demande = JSON.parse(texte);
+  } catch (_erreur) {
+    return { ok: false, erreur: "chemin" };
+  }
+  const points = (Array.isArray(demande.points) ? demande.points : []).map(lieuTrajet).filter(Boolean).slice(0, 25);
+  if (points.length < 2) return { ok: false, erreur: "chemin" };
+  try {
+    const recherche = Maps.newDirectionFinder()
+      .setOrigin(points[0])
+      .setDestination(points[points.length - 1])
+      .setMode(Maps.DirectionFinder.Mode.DRIVING)
+      .setRegion("fr");
+    for (const point of points.slice(1, -1)) recherche.addWaypoint(point);
+    const route = recherche.getDirections().routes[0];
+    if (!route) return { ok: false, erreur: "chemin" };
+    return { ok: true, line: route.overview_polyline.points };
+  } catch (_erreur) {
+    return { ok: false, erreur: "chemin" };
+  }
 }
 
 function itineraire(de, vers, depart, sansPeage) {

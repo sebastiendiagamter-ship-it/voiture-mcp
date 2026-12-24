@@ -3235,7 +3235,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
   }
 
   // ---------------------------------------------------------------- localisation
-  // A real slippy map: OpenStreetMap tiles, darkened by CSS, that follow the
+  // A real slippy map: CARTO Voyager tiles (OpenStreetMap data), sharp on retina, that follow the
   // finger (drag, pinch, double tap, wheel, + / − buttons). The car arrow is
   // turned to its heading; « recentrer » brings the view back to the car.
   // Tiles load only while the Localisation page is open.
@@ -3280,7 +3280,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
           img.decoding = "async";
           img.draggable = false;
           img.referrerPolicy = "origin";
-          img.src = `https://tile.openstreetmap.org/${tz}/${((x % n) + n) % n}/${y}.png`;
+          img.src = `https://${"abcd"[(x + y) & 3]}.basemaps.cartocdn.com/rastertiles/voyager/${tz}/${((x % n) + n) % n}/${y}@2x.png`;
           map.tiles.set(key, img);
           box.append(img);
         }
@@ -3909,7 +3909,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
         img.alt = "";
         img.decoding = "async";
         img.referrerPolicy = "origin";
-        img.src = `https://tile.openstreetmap.org/${z}/${((x % n) + n) % n}/${y}.png`;
+        img.src = `https://${"abcd"[(x + y) & 3]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${((x % n) + n) % n}/${y}@2x.png`;
         img.style.transform = `translate(${x * 256 - left}px,${y * 256 - top}px)`;
         box.append(img);
       }
