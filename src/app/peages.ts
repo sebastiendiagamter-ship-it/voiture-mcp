@@ -25,6 +25,10 @@ export type GoogleRoute = {
 export const TOLL_FREE_SLACK = 1.15;
 const MIN_SECTION_KM = 5;
 const MAX_VIAS = 5;
+/** The toll-free road rejoins the motorway where it passes within 3 km of it
+ * (through the town the motorway skirts: Poitiers for the A10 and the N10),
+ * so that each part of a long trip is judged on its own. */
+const TOUCH_KM = 3;
 
 /** Google's encoded polyline (precision 5) as points. */
 export function decodePolyline(text: string): Coords[] {
@@ -152,9 +156,9 @@ export type Section = { via: Coords; fastMinutes: number; freeMinutes: number; k
 /** The sections where the toll-free road is worth it (at most 15 % slower
  * than the toll road it replaces). */
 export function tollFreeSections(fast: Shape, free: Shape): Section[] {
-  // Where the toll-free line leaves the fastest one (more than 1 km away) and
+  // Where the toll-free line leaves the fastest one (more than 3 km away) and
   // joins it again.
-  const offRoad = free.line.map((point) => project(fast, point).off > 1);
+  const offRoad = free.line.map((point) => project(fast, point).off > TOUCH_KM);
   const sections: Section[] = [];
   let k = 0;
   while (k < free.line.length && sections.length < MAX_VIAS) {

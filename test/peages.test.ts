@@ -151,3 +151,75 @@ describe("toll-free sections", () => {
     expect(answer.vias).toEqual([]);
   });
 });
+
+/** A route through points, each part with its minutes and whether it is tolled. */
+function through(points: [number, number][], minutes: number[], tolled: boolean[]) {
+  const km = (a: [number, number], b: [number, number]) => {
+    const rad = Math.PI / 180;
+    const x = (b[1] - a[1]) * rad * Math.cos(((a[0] + b[0]) / 2) * rad);
+    const y = (b[0] - a[0]) * rad;
+    return 6371 * Math.hypot(x, y);
+  };
+  const parts = points.slice(1).map((point, i) => km(points[i] as [number, number], point));
+  return {
+    minutes: minutes.reduce((a, b) => a + b, 0),
+    km: parts.reduce((a, b) => a + b, 0),
+    tolls: tolled.some(Boolean),
+    line: encode(points),
+    steps: parts.map((part, i) => [
+      (points[i] as [number, number])[0],
+      (points[i] as [number, number])[1],
+      part * 1000,
+      (minutes[i] ?? 0) * 60,
+      tolled[i] ?? false,
+    ]),
+  };
+}
+
+describe("a long trip with several toll motorways", () => {
+  it("takes the N10 by Angoulême as far as Poitiers, and the A10 after", async () => {
+    const leognan: [number, number] = [44.73, -0.6];
+    const cubzac: [number, number] = [45.01, -0.42];
+    const croutelle: [number, number] = [46.55, 0.29];
+    const tours: [number, number] = [47.39, 0.69];
+    // A10 by Saintes and Niort: 2 h 20 to Poitiers, 1 h on to Tours.
+    const fast = through(
+      [leognan, cubzac, [45.75, -0.63], [46.32, -0.42], croutelle, [46.81, 0.55], tours],
+      [25, 45, 40, 55, 30, 30],
+      [false, true, true, true, true, true],
+    );
+    // N10 by Angoulême (2 h 35 to Poitiers, +11 %), then slow roads to Tours (+60 %).
+    const free = through(
+      [leognan, cubzac, [45.65, 0.16], [46.03, 0.18], croutelle, [46.9, 0.3], tours],
+      [25, 55, 30, 70, 50, 46],
+      [false, false, false, false, false, false],
+    );
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === "script.google.com" && url.searchParams.get("peage"))
+        return Response.json({ ok: true, fast, free });
+      if (url.hostname === "nominatim.openstreetmap.org") return Response.json({ address: { city: "Angoulême" } });
+      return Response.json({ ok: true, placeId: "ChIJN1t_tDeuEmsRUsoyG83frY4" });
+    }) as typeof fetch;
+    const answer = (await (
+      await handleAppRoute(
+        new Request("https://tesla-mcp.example/app/route", {
+          method: "POST",
+          body: JSON.stringify({
+            points: [
+              { lat: leognan[0], lng: leognan[1] },
+              { lat: tours[0], lng: tours[1] },
+            ],
+            tollFree: true,
+          }),
+        }),
+        { ...env, AGENDA_URL: "https://script.google.com/macros/s/test/exec", AGENDA_KEY: "cle" },
+        fetcher,
+        async () => {},
+      )
+    ).json()) as { vias: { name: string; via: { lat: number }; fastMinutes: number; freeMinutes: number }[] };
+    expect(answer.vias).toHaveLength(1);
+    expect(answer.vias[0]?.name).toBe("Angoulême");
+    expect(answer.vias[0]?.via.lat).toBeLessThan(46.55);
+  });
+});
