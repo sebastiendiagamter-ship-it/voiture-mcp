@@ -619,7 +619,7 @@
 
   function showFaceIdStatus() {
     $("faceid-desc").textContent = enrolled
-      ? `Activé (${enrolled} appareil${enrolled > 1 ? "s" : ""}). Demandé à chaque ouverture de l'appli.`
+      ? `Activé (${enrolled} appareil${enrolled > 1 ? "s" : ""}). Demandé une fois par semaine sur ce téléphone.`
       : "Pas encore activé.";
     $("faceid-box").classList.toggle("on", enrolled > 0);
   }
@@ -660,6 +660,7 @@
 
   function lockApp(auto) {
     unlock.token = null;
+    store.set(KEPT_UNLOCK, null);
     stopAlways();
     if (!locking) locking = openLock(auto).finally(() => (locking = null));
     return locking;
@@ -707,8 +708,21 @@
     if (status === 200) unlock.options = data;
   }
 
-  function opened(token) {
+  // Face ID once a week on this iPhone: the unlock is kept on the phone until
+  // the server lets it expire (7 days), so KIT opens straight away meanwhile.
+  const KEPT_UNLOCK = "voiture.unlock";
+  function keptUnlock() {
+    try {
+      const kept = JSON.parse(store.get(KEPT_UNLOCK) || "null");
+      return kept && typeof kept.token === "string" && kept.until > Date.now() ? kept.token : null;
+    } catch {
+      return null;
+    }
+  }
+  function opened(token, expiresIn) {
     unlock.token = token;
+    if (Number.isFinite(expiresIn) && expiresIn > 0)
+      store.set(KEPT_UNLOCK, JSON.stringify({ token, until: Date.now() + (expiresIn - 60) * 1000 }));
     $("lockscreen").classList.remove("open");
     // A sleeping car is woken right away, so the first tap acts at once.
     refresh().then((state) => {
@@ -765,7 +779,7 @@
         prefetchAuth().catch(() => {});
         throw new Error("Face ID refusé par le serveur.");
       }
-      opened(data.token);
+      opened(data.token, data.expiresIn);
     } finally {
       unlock.busy = false;
     }
@@ -818,7 +832,7 @@
     enrolled = data.enrolled;
     showFaceIdStatus();
     toast("✓ Face ID activé. Il sera demandé à chaque ouverture.");
-    opened(data.token);
+    opened(data.token, data.expiresIn);
   }
 
   async function faceIdReset() {
@@ -8034,7 +8048,7 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       if (lockAction === "faceid") prefetchAuth().catch(() => {});
       return;
     }
-    if (Date.now() - hiddenAt > RELOCK_AFTER_MS) lockApp(true);
+    if (Date.now() - hiddenAt > RELOCK_AFTER_MS && !keptUnlock()) lockApp(true);
     else {
       refresh(true);
       startAlways();
@@ -8105,6 +8119,9 @@ else { const w = new ListWidget(); w.addText("KIT : pas de connexion"); Script.s
       () => lockApp(true),
       () => lockApp(true),
     );
+  } else if (keptUnlock()) {
+    // Opened with Face ID less than a week ago: straight in.
+    opened(keptUnlock());
   } else {
     lockApp(true);
   }
