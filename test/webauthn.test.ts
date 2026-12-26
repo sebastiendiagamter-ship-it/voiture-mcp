@@ -217,7 +217,7 @@ describe("Face ID lock at app opening", () => {
     const authenticator = await new Authenticator().init();
     const enrolled = await enroll(authenticator);
     expect(enrolled.data.enrolled).toBe(1);
-    expect(enrolled.data.expiresIn).toBe(12 * 3600);
+    expect(enrolled.data.expiresIn).toBe(7 * 24 * 3600);
     expect((await callTool("tesla_auth_status", enrolled.data.token as string)).status).toBe(200);
     const agenda = (unlock?: string) =>
       SELF.fetch(`${BASE}/app/agenda`, {

@@ -15,7 +15,8 @@ export const WEBAUTHN_PREFIX = "/app/webauthn/";
 export const UNLOCK_HEADER = "X-Voiture-Unlock";
 const CREDENTIALS_KEY = "webauthn:credentials";
 const CHALLENGE_TTL_SECONDS = 300;
-const UNLOCK_TTL_SECONDS = 12 * 60 * 60;
+// Face ID once a week: the phone keeps the unlock this long.
+const UNLOCK_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_BODY_BYTES = 16_384;
 const MAX_CREDENTIALS = 10;
 
